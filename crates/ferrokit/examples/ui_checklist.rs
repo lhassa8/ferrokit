@@ -5935,9 +5935,14 @@ fn tree_state_checks(events: Rc<RefCell<Vec<AppEvent>>>) {
                     tv.scrollRangeToVisible(end);
                     let (m, bw) = (m.clone(), bw.clone());
                     let m0 = m.clone();
-                    until(move || (m0.text_view().frame().size.width - width).abs() < 1.0, 3000, move || {
+                    // Wrapped, the text runs to many lines, so a vertical
+                    // scroller can appear and narrow the visible width (by
+                    // its width when scrollers always show, as on some CI
+                    // machines): compare with the width visible now.
+                    until(move || (m0.text_view().frame().size.width - m0.scroll_view().contentSize().width).abs() < 1.0, 3000, move || {
                         let back = m.text_view().frame().size.width;
-                        check("editor-wraps", long > width * 2.0 && scroller && !m.scroll_view().hasHorizontalScroller() && (back - width).abs() < 1.0 && m.wraps(), format!("an editor {width} wide: not wrapping, the text is {long} wide with a scroller {scroller}; wrapping again, {back}"));
+                        let visible = m.scroll_view().contentSize().width;
+                        check("editor-wraps", long > width * 2.0 && scroller && !m.scroll_view().hasHorizontalScroller() && (back - visible).abs() < 1.0 && m.wraps(), format!("an editor {width} wide: not wrapping, the text is {long} wide with a scroller {scroller}; wrapping again, {back} of {visible} visible"));
                         ferrokit::close_window(&bw);
                     });
                 });
