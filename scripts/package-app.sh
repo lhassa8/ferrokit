@@ -18,7 +18,8 @@
 #   --sign <identity>       Code-signing identity (default: "-", ad hoc). A Developer ID
 #                           identity also gets a secure timestamp, as notarisation needs.
 #   --entitlements <file>   Entitlements plist for codesign.
-#   --universal             arm64 + x86_64 (needs: rustup target add x86_64-apple-darwin).
+#   --universal             arm64 + x86_64 (needs both Rust targets installed);
+#                           without it, the architecture of this Mac.
 #   --zip                   Also write "<name>.zip" next to the app (ditto, for sharing).
 #   --notarize <profile>    Notarise with Apple and staple the ticket (needs a Developer ID
 #                           --sign and a profile saved once with
@@ -72,7 +73,9 @@ fi
 [ -z "$notarize" ] || [ "$identity" != - ] || die "--notarize needs a Developer ID identity (--sign \"Developer ID Application: …\")"
 
 # Build: one binary per architecture, merged with lipo for --universal.
+# Without --universal, the architecture of the Mac it runs on.
 triples="aarch64-apple-darwin"
+[ "$(uname -m)" = x86_64 ] && triples="x86_64-apple-darwin"
 [ -z "$universal" ] || triples="aarch64-apple-darwin x86_64-apple-darwin"
 installed=$(rustup target list --installed 2>/dev/null || true)
 binaries=
