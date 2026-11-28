@@ -186,6 +186,8 @@ if [ -z "$debug" ]; then
   step notes_sandbox_bundle scripts/package-app.sh -p ferrokit --example notes --name "Notes Sandboxed" --id dev.ferrokit.notes-sandboxed --entitlements scripts/sandbox.entitlements
   suite notes_sandboxed CHECK=all "target/apps/Notes Sandboxed.app/Contents/MacOS/notes"
 fi
+# A universal app's Intel half starts (natively, or through Rosetta).
+[ -z "$debug" ] && suite universal_intel UNIVERSAL=1 scripts/check-universal.sh
 # (cargo ferrokit's templates build their own debug apps already.)
 [ -z "$debug" ] && suite cargo_ferrokit FERROKIT_E2E=1 scripts/check-ferrokit.sh
 

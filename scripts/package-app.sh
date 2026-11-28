@@ -81,7 +81,10 @@ installed=$(rustup target list --installed 2>/dev/null || true)
 binaries=
 for t in $triples; do
   echo "$installed" | grep -qx "$t" || die "Rust target $t isn't installed: rustup target add $t"
-  cargo build --release -p "$package" "--$kind" "$target" --target "$t"
+  # Built for the macOS it says it needs: Rust's default for Intel (10.12)
+  # makes the linker load Swift's libraries by @rpath, and the app stops at
+  # launch on Intel Macs.
+  MACOSX_DEPLOYMENT_TARGET=$min cargo build --release -p "$package" "--$kind" "$target" --target "$t"
   dir="target/$t/release"
   [ "$kind" = example ] && dir="$dir/examples"
   binaries="$binaries $dir/$target"

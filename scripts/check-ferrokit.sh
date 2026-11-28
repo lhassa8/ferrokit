@@ -63,6 +63,22 @@ elif pkg=$(cd e2e-app && cargo ferrokit bundle --app-store --dry-run --build 7 2
     echo "[check] app-store-dry-run FAIL archs '$archs', build '$build', sandbox $sandboxed, package holds the app $holds"
     failed=$((failed + 1))
   fi
+  # Each half is built for the app's min-macos (15.0), not Rust's Intel
+  # default (10.12), which loads Swift's libraries by @rpath and stops the
+  # Intel half at launch (scripts/check-universal.sh starts one).
+  bin="$app/Contents/MacOS/e2e-app"
+  bad=
+  for a in x86_64 arm64; do
+    minos=$(otool -arch $a -l "$bin" 2>/dev/null | awk '/LC_BUILD_VERSION/{b=1} b&&/minos/{print $2; exit}')
+    rpath=$(otool -arch $a -L "$bin" 2>/dev/null | grep -c '@rpath/libswift' || true)
+    [ "$minos" = 15.0 ] && [ "$rpath" = 0 ] || bad="$bad $a: macOS $minos, $rpath @rpath Swift libraries;"
+  done
+  if [ -z "$bad" ]; then
+    echo "[check] universal-runs-on-intel PASS both halves built for macOS 15 (min-macos), no Swift library by @rpath"
+  else
+    echo "[check] universal-runs-on-intel FAIL$bad"
+    failed=$((failed + 1))
+  fi
 else
   echo "[check] app-store-dry-run FAIL"
   tail -20 "$dir/store.log"

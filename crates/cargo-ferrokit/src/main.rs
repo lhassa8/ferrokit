@@ -228,6 +228,23 @@ fn sh(program: &str, args: &[&str], dir: Option<&Path>) -> Result<()> {
     if status.success() { Ok(()) } else { Err(format!("{program} {} failed ({status})", args.first().copied().unwrap_or_default())) }
 }
 
+/// Runs `cargo build args…` for the app, compiled and linked for the
+/// macOS it says it needs (`min-macos`, as in its Info.plist). Without it,
+/// Rust's default for Intel is macOS 10.12, older than Swift in the system:
+/// the linker then loads Swift's libraries (CoreMedia's, through
+/// AVFoundation) by `@rpath`, and the Intel half of a universal app stops
+/// at launch ("Library not loaded: @rpath/libswiftCoreMedia.dylib").
+fn cargo_build(p: &Project, args: &[&str]) -> Result<()> {
+    eprintln!("    \x1b[2mMACOSX_DEPLOYMENT_TARGET={} cargo {}\x1b[0m", p.min_macos, args.join(" "));
+    let status = Command::new(cargo())
+        .args(args)
+        .current_dir(&p.dir)
+        .env("MACOSX_DEPLOYMENT_TARGET", &p.min_macos)
+        .status()
+        .map_err(|e| format!("couldn't run cargo: {e}"))?;
+    if status.success() { Ok(()) } else { Err(format!("cargo build failed ({status})")) }
+}
+
 /// Runs `program args…` like [`sh`], its output shown with the commands'
 /// (on stderr), so stdout keeps only what `cargo ferrokit` prints.
 fn sh_quiet(program: &str, args: &[&str]) -> Result<()> {
@@ -710,7 +727,7 @@ fn bundle(p: &Project, o: &BundleOptions) -> Result<PathBuf> {
         if o.release {
             args.push("--release");
         }
-        sh(&cargo(), &args, Some(&p.dir))?;
+        cargo_build(p, &args)?;
         binaries.push(p.target_dir.join(profile).join(&p.bin));
     } else {
         let installed = output("rustup", &["target", "list", "--installed"], None).unwrap_or_default();
@@ -723,7 +740,7 @@ fn bundle(p: &Project, o: &BundleOptions) -> Result<PathBuf> {
             if o.release {
                 args.push("--release");
             }
-            sh(&cargo(), &args, Some(&p.dir))?;
+            cargo_build(p, &args)?;
             binaries.push(p.target_dir.join(t).join(profile).join(&p.bin));
         }
     }

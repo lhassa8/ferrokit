@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: the Intel half of a universal app stopped at launch** ("Library not loaded: @rpath/libswiftCoreMedia.dylib") when the app used video or other AVFoundation views. `cargo ferrokit bundle` now builds for the app's `min-macos` (15.0 unless set) instead of Rust's default for Intel, macOS 10.12, for which the linker loads Swift's libraries by `@rpath`. Rebuild and resubmit apps you've shipped universal. Found by CI's first run on an Intel Mac: Rowboat 1.0 and 1.1 in the App Store had it.
+- **Added: CI on an Intel Mac** (`macos-15-intel`), and a check that starts a universal app's Intel half (`scripts/check-universal.sh`, in check-all).
+- **Added: the `menu_bar_timer` example**, an app that lives only in the menu bar.
+
 ## 0.15.1 (2026-11-27): a guide chapter for egui, Iced and Slint users
 
 - **Added: guide chapter 15, "Coming from egui, Iced or Slint"**: the ideas side by side, one counter in all four, a to-do list in Ferrokit, and the habits to unlearn.
