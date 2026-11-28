@@ -223,6 +223,9 @@ App::new("Countdown")
 - **`App::menu_bar_only()`** makes a menu-bar app: no Dock icon and no menu
   bar of its own.
 
+The `menu_bar_timer` example is a whole menu-bar app: a focus timer whose
+time left ticks beside its icon, with a panel to start, pause and reset it.
+
 ## Files
 
 Three calls cover what a file list needs from the Finder:
