@@ -230,7 +230,9 @@ fn resource_checks(events: Rc<RefCell<Vec<AppEvent>>>) {
         }
     });
     let first = (r.state(), r.loading());
-    wait(150, move || {
+    // (Until it's loaded, not a fixed wait: CI's Intel runner can take
+    // longer than 150 ms to start a 20 ms load.)
+    until(move || !r.loading(), 2000, move || {
         let loaded = (r.get(), r.loading(), r.state());
         check(
             "resource-load",
@@ -600,7 +602,9 @@ fn async_resource_checks(events: Rc<RefCell<Vec<AppEvent>>>) {
         }
     });
     let first = (r.state(), r.loading());
-    wait(150, move || {
+    // (Until it's loaded, not a fixed wait: CI's Intel runner can take
+    // longer than 150 ms to start a 20 ms load.)
+    until(move || !r.loading(), 2000, move || {
         let loaded = (r.get(), r.loading());
         q.set(2);
         let (stale_dropped, shown, on_main) = (stale_dropped.clone(), shown.clone(), on_main.clone());
@@ -971,8 +975,7 @@ fn styled_text_checks(events: Rc<RefCell<Vec<AppEvent>>>) {
     if let Err(Some(e)) = &drawn {
         eprintln!("styled-replace-draw exception: {e:?}");
     }
-    // (Why it couldn't be read, if it couldn't: CI's Intel runner read
-    // nothing here, and this Mac's Rosetta reads 4.)
+    // (Why it couldn't be read, if it couldn't.)
     let laid_out = match objc2::exception::catch(std::panic::AssertUnwindSafe(|| laid_out_length(&tv))) {
         Ok(n) => n,
         Err(e) => Err(format!("exception {e:?}")),
@@ -7442,8 +7445,8 @@ fn main() {
         .run();
 }
 
-/// How many characters a text view's TextKit 2 layout covers, after laying
-/// it all out.
+/// How many characters a text view's layout covers (TextKit 2's, or
+/// TextKit 1's if the view fell back to it), after laying it all out.
 fn laid_out_length(tv: &objc2_app_kit::NSTextView) -> Result<usize, String> {
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
@@ -7451,7 +7454,18 @@ fn laid_out_length(tv: &objc2_app_kit::NSTextView) -> Result<usize, String> {
     // SAFETY: TextKit 2 objects of a text view, read on the main thread.
     unsafe {
         let tlm: Option<Retained<AnyObject>> = msg_send![tv, textLayoutManager];
-        let tlm = tlm.ok_or("no TextKit 2 layout manager (the view fell back to TextKit 1)")?;
+        // CI's Intel runner (a virtual machine) gives the view TextKit 1;
+        // its layout manager says what it covers instead.
+        let Some(tlm) = tlm else {
+            let lm: Option<Retained<AnyObject>> = msg_send![tv, layoutManager];
+            let lm = lm.ok_or("neither TextKit 2 nor TextKit 1 layout")?;
+            let container: Option<Retained<AnyObject>> = msg_send![tv, textContainer];
+            let container = container.ok_or("TextKit 1 with no text container")?;
+            let _: () = msg_send![&*lm, ensureLayoutForTextContainer: &*container];
+            let glyphs: usize = msg_send![&*lm, numberOfGlyphs];
+            let range: objc2_foundation::NSRange = msg_send![&*lm, characterRangeForGlyphRange: objc2_foundation::NSRange::new(0, glyphs), actualGlyphRange: std::ptr::null_mut::<objc2_foundation::NSRange>()];
+            return Ok(range.length);
+        };
         let cm: Retained<AnyObject> = msg_send![&*tlm, textContentManager];
         let doc: Retained<AnyObject> = msg_send![&*tlm, documentRange];
         let _: () = msg_send![&*tlm, ensureLayoutForRange: &*doc];
