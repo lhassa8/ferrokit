@@ -6710,7 +6710,11 @@ fn editor_undo_and_spelling(events: Rc<RefCell<Vec<AppEvent>>>) {
         batch(|| e.notes.set(NOTES.to_string()));
         let e3 = e.clone();
         let events = events.clone();
-        spawn(|| std::thread::sleep(std::time::Duration::from_millis(1500)), move |_| {
+        // (Up to 3 s more for the spelling service's guesses: on CI's Intel
+        // runner the menu once said "No Guesses Found" after 1.5 s.)
+        let tv0 = e.model.text_view();
+        let guessed = move || context_menu_for_word(&tv0, "speling").iter().any(|t| t == "spelling");
+        spawn(|| std::thread::sleep(std::time::Duration::from_millis(1500)), move |_| until(guessed, 3000, move || {
             let e = e3.clone();
             let tv = e.model.text_view();
             let flagged = ["sentense", "speling"].map(is_misspelled);
@@ -6724,7 +6728,7 @@ fn editor_undo_and_spelling(events: Rc<RefCell<Vec<AppEvent>>>) {
             );
             let events = events.clone();
             later(move || editor_teardown(events.clone()));
-        });
+        }));
     });
 }
 
