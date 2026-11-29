@@ -971,11 +971,21 @@ fn styled_text_checks(events: Rc<RefCell<Vec<AppEvent>>>) {
     if let Err(Some(e)) = &drawn {
         eprintln!("styled-replace-draw exception: {e:?}");
     }
-    let laid_out = objc2::exception::catch(std::panic::AssertUnwindSafe(|| laid_out_length(&tv))).ok().flatten();
+    // (Why it couldn't be read, if it couldn't: CI's Intel runner read
+    // nothing here, and this Mac's Rosetta reads 4.)
+    let laid_out = match objc2::exception::catch(std::panic::AssertUnwindSafe(|| laid_out_length(&tv))) {
+        Ok(n) => n,
+        Err(e) => Err(format!("exception {e:?}")),
+    };
     check(
         "styled-replace-draw",
-        drawn.is_ok() && laid_out == Some(4) && s(0) == keyword,
-        format!("typed \"fn x\" over {all} selected characters, drawing after each key: drawn without an exception {}; layout covers {laid_out:?} characters (4); fn styled {}", drawn.is_ok(), s(0) == keyword),
+        drawn.is_ok() && laid_out == Ok(4) && s(0) == keyword,
+        format!(
+            "typed \"fn x\" over {all} selected characters, drawing after each key: drawn without an exception {}; layout covers {laid_out:?} characters (4) of {:?}; fn styled {}",
+            drawn.is_ok(),
+            model.text(),
+            s(0) == keyword
+        ),
     );
     ferrokit::close_window(&w);
     later(move || popover_teardown_check(events.clone()));
@@ -7434,20 +7444,20 @@ fn main() {
 
 /// How many characters a text view's TextKit 2 layout covers, after laying
 /// it all out.
-fn laid_out_length(tv: &objc2_app_kit::NSTextView) -> Option<usize> {
+fn laid_out_length(tv: &objc2_app_kit::NSTextView) -> Result<usize, String> {
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
     use objc2::msg_send;
     // SAFETY: TextKit 2 objects of a text view, read on the main thread.
     unsafe {
         let tlm: Option<Retained<AnyObject>> = msg_send![tv, textLayoutManager];
-        let tlm = tlm?;
+        let tlm = tlm.ok_or("no TextKit 2 layout manager (the view fell back to TextKit 1)")?;
         let cm: Retained<AnyObject> = msg_send![&*tlm, textContentManager];
         let doc: Retained<AnyObject> = msg_send![&*tlm, documentRange];
         let _: () = msg_send![&*tlm, ensureLayoutForRange: &*doc];
         let start: Retained<AnyObject> = msg_send![&*doc, location];
         let end: Retained<AnyObject> = msg_send![&*doc, endLocation];
         let n: isize = msg_send![&*cm, offsetFromLocation: &*start, toLocation: &*end];
-        usize::try_from(n).ok()
+        usize::try_from(n).map_err(|_| format!("offset {n}"))
     }
 }

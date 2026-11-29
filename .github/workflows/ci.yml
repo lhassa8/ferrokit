@@ -49,12 +49,16 @@ jobs:
         timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 60 || 35 }}
         env:
           CHECK_ALL_LOGS: ${{ runner.temp }}/check-all
+          # One suite's limit, in seconds: cargo_ferrokit builds a dozen apps.
+          CHECK_ALL_WATCHDOG: ${{ matrix.os == 'macos-15-intel' && 1500 || 600 }}
       - name: Suites as debug builds (objc2 checks every message's types)
         continue-on-error: true
         run: scripts/check-all.sh --no-lint --debug
         timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 75 || 45 }}
         env:
           CHECK_ALL_LOGS: ${{ runner.temp }}/check-all-debug
+          # One suite's limit, in seconds: cargo_ferrokit builds a dozen apps.
+          CHECK_ALL_WATCHDOG: ${{ matrix.os == 'macos-15-intel' && 1500 || 600 }}
       - name: Upload suite logs
         if: always()
         uses: actions/upload-artifact@v4

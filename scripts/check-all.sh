@@ -30,6 +30,7 @@ log=${CHECK_ALL_LOGS:-$(mktemp -d)/check-all}
 mkdir -p "$log"
 summary=
 failed=0
+watchdog=${CHECK_ALL_WATCHDOG:-600}
 
 # step <name> <command…>: runs a command, records pass or fail.
 step() {
@@ -47,6 +48,12 @@ step() {
   fi
 }
 
+# skip_suite <name> <reason>: a suite this machine can't run.
+skip_suite() {
+  printf '%-22s skip   %s\n' "$1" "$2"
+  summary="$summary\n  skip  $1: $2"
+}
+
 # suite <name> <env> <binary> [args]: an app's self-checks; also counts checks.
 suite() {
   name=$1 env=$2; shift 2
@@ -56,16 +63,17 @@ suite() {
   # it launched can crash while the suite itself passes).
   mark="$log/$name.mark"
   : >"$mark"
-  # A hung suite fails after 10 minutes instead of blocking the run; its
-  # call stacks are sampled first, to show where it hung.
+  # A hung suite fails after 10 minutes (CHECK_ALL_WATCHDOG seconds: CI's
+  # slower Intel runner sets more) instead of blocking the run; its call
+  # stacks are sampled first, to show where it hung.
   env "$env" "$@" >"$log/$name.log" 2>&1 &
   pid=$!
   (
-    sleep 600
+    sleep "$watchdog"
     if kill -0 "$pid" 2>/dev/null; then
       sample "$pid" 3 -file "$log/$name.hang.txt" >/dev/null 2>&1
       kill "$pid" 2>/dev/null
-      echo "[check] watchdog FAIL killed after 600 s; stacks in $name.hang.txt" >>"$log/$name.log"
+      echo "[check] watchdog FAIL killed after $watchdog s; stacks in $name.hang.txt" >>"$log/$name.log"
     fi
   ) &
   dog=$!
@@ -170,14 +178,24 @@ suite sql_browser_de CHECK=l10n "$ex/sql_browser" -AppleLanguages "(de)"
 # SwiftUI inside a Ferrokit window, compiled by ferrokit-build (a fixture
 # with its own workspace and target folder): the accessibility audit sees
 # inside SwiftUI's views.
+# An Intel Mac virtual machine (GitHub's macos-15-intel) has no GPU that
+# SwiftUI's renderer can use: Metal stops it at its first frame
+# ("Target device architecture is nil"). Real Intel Macs have one.
+swiftui_suite() {
+  if [ "$(uname -m)" = x86_64 ] && [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ]; then
+    skip_suite swiftui_window "an Intel virtual machine: no GPU for SwiftUI's renderer"
+  else
+    suite swiftui_window CHECK=all "$1"
+  fi
+}
 fixture=crates/ferrokit-build/tests/fixtures/swiftui-window
 fixtures_target=$PWD/target/ferrokit-build-fixtures
 if [ -n "$debug" ]; then
   step swiftui_window_build env CARGO_TARGET_DIR="$fixtures_target" cargo build --manifest-path "$fixture/Cargo.toml"
-  suite swiftui_window CHECK=all "$fixtures_target/debug/swiftui-window"
+  swiftui_suite "$fixtures_target/debug/swiftui-window"
 else
   step swiftui_window_build env CARGO_TARGET_DIR="$fixtures_target" cargo build --release --manifest-path "$fixture/Cargo.toml"
-  suite swiftui_window CHECK=all "$fixtures_target/release/swiftui-window"
+  swiftui_suite "$fixtures_target/release/swiftui-window"
 fi
 # The notes example in the App Sandbox (signed with the entitlements
 # `cargo ferrokit bundle` gives `sandbox = true`): documents, recents and
