@@ -247,3 +247,194 @@ impl View for Thumbnail {
 pub fn thumbnail(path: impl Fn() -> Option<PathBuf> + 'static) -> Thumbnail {
     Thumbnail { path: Box::new(path), size: (64.0, 64.0) }
 }
+
+// ---- a preview extension ----
+
+/// What a [`PreviewExtension`] shows for a file: its views, or why not.
+type MakePreview = dyn Fn(&std::path::Path) -> Result<crate::view::AnyView, String>;
+
+/// The extension's preview maker and its first size.
+type Installed = (Rc<MakePreview>, (f64, f64));
+
+thread_local! {
+    static PREVIEW: UiCell<Option<Installed>> = const { UiCell::new(None) };
+    /// The previews shown, each with its controller: dropped once Quick
+    /// Look lets the controller go.
+    static PREVIEWS: UiCell<Vec<(objc2::rc::Weak<PreviewController>, crate::Embedded)>> = const { UiCell::new(Vec::new()) };
+}
+
+unsafe extern "C" {
+    // Foundation's entry point for an app extension: connects to the host
+    // (Finder's Quick Look) and runs the main run loop. Never returns.
+    fn NSExtensionMain(argc: std::ffi::c_int, argv: *mut *mut std::ffi::c_char) -> std::ffi::c_int;
+    fn class_addProtocol(class: *const AnyClass, protocol: *const objc2::runtime::AnyProtocol) -> objc2::runtime::Bool;
+}
+
+define_class!(
+    // The extension's principal class (`NSExtensionPrincipalClass`): Quick
+    // Look makes one per preview and asks it to prepare the file.
+    #[unsafe(super(objc2_app_kit::NSViewController, objc2_app_kit::NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "FerrokitPreviewController"]
+    pub(crate) struct PreviewController;
+
+    impl PreviewController {
+        // No nib: a plain view, which the preview fills.
+        #[unsafe(method(loadView))]
+        fn load_view(&self) {
+            crate::failure::guard("a Quick Look preview (load_view)", (), || {
+                let mtm = self.mtm();
+                let size = PREVIEW.with_borrow(|p| p.as_ref().map_or((800.0, 600.0), |(_, s)| *s));
+                let view = objc2_app_kit::NSView::initWithFrame(objc2_app_kit::NSView::alloc(mtm), objc2_foundation::NSRect::new(objc2_foundation::NSPoint::ZERO, NSSize::new(size.0, size.1)));
+                self.setView(&view);
+                self.setPreferredContentSize(NSSize::new(size.0, size.1));
+            })
+        }
+
+        // QLPreviewingController's (view-based previews).
+        #[unsafe(method(preparePreviewOfFileAtURL:completionHandler:))]
+        fn prepare(&self, url: &NSURL, handler: &block2::DynBlock<dyn Fn(*mut NSError)>) {
+            let outcome = crate::failure::guard("a Quick Look preview", Err("the preview failed".to_string()), || self.show(url));
+            match outcome {
+                Ok(()) => handler.call((std::ptr::null_mut(),)),
+                Err(why) => {
+                    let error = preview_error(&why);
+                    handler.call((Retained::as_ptr(&error) as *mut NSError,));
+                }
+            }
+        }
+    }
+);
+
+impl PreviewController {
+    fn show(&self, url: &NSURL) -> Result<(), String> {
+        let path = url.to_file_path().ok_or("not a file")?;
+        let make = PREVIEW.with_borrow(|p| p.as_ref().map(|(m, _)| m.clone())).ok_or("no preview set up (PreviewExtension::run)")?;
+        let view = make(&path)?;
+        let embedded = crate::embed(view);
+        let content = self.view();
+        let root = embedded.ns_view();
+        root.setFrame(content.bounds());
+        root.setAutoresizingMask(objc2_app_kit::NSAutoresizingMaskOptions::ViewWidthSizable | objc2_app_kit::NSAutoresizingMaskOptions::ViewHeightSizable);
+        content.addSubview(&root);
+        PREVIEWS.with_borrow_mut(|p| {
+            // Quick Look keeps one controller per file shown; those it let
+            // go take their views with them.
+            p.retain(|(c, _)| c.load().is_some());
+            p.push((objc2::rc::Weak::from(self), embedded));
+        });
+        Ok(())
+    }
+}
+
+fn preview_error(why: &str) -> Retained<NSError> {
+    // SAFETY: Foundation's user-info key, with a string.
+    let key = unsafe { objc2_foundation::NSLocalizedDescriptionKey };
+    let info = objc2_foundation::NSDictionary::from_retained_objects(&[key], &[Retained::into_super(Retained::into_super(NSString::from_str(why)))]);
+    // SAFETY: a domain string and a dictionary of string keys.
+    unsafe { NSError::errorWithDomain_code_userInfo(&NSString::from_str("Ferrokit"), 1, Some(&info)) }
+}
+
+/// A Quick Look preview extension: what Finder shows when the user presses
+/// Space on a file of the kinds it declares, in views of your own.
+///
+/// The extension is a binary of its own in the app's package, declared
+/// under `[[package.metadata.ferrokit.extensions]]` (`kind =
+/// "quick-look-preview"`, the `bin`, and the `content-types` it previews);
+/// `cargo ferrokit bundle` builds it into the app's `Contents/PlugIns` as
+/// an `.appex`, sandboxed and signed with the app. Its `main` only runs
+/// the extension (this is the whole of it):
+///
+/// ```no_run
+/// use ferrokit::*;
+///
+/// PreviewExtension::new(|path| {
+///     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+///     Ok(vstack((text(format!("{size} bytes")).font(Font::title()), spacer())).padding(20.0))
+/// })
+/// .size(640.0, 480.0)
+/// .run()
+/// ```
+///
+/// Quick Look runs it in its own sandbox, with read access to the file
+/// shown (open it read-only), and calls `make` on the main thread for each
+/// preview: return quickly. An `Err` (or a panic) leaves the file to Quick
+/// Look's plain preview.
+pub struct PreviewExtension {
+    make: Rc<MakePreview>,
+    size: (f64, f64),
+}
+
+impl PreviewExtension {
+    /// The extension, showing `make`'s views for each file.
+    pub fn new<V: View>(make: impl Fn(&std::path::Path) -> Result<V, String> + 'static) -> Self {
+        PreviewExtension { make: Rc::new(move |path: &std::path::Path| make(path).map(crate::view::AnyView::new)), size: (800.0, 600.0) }
+    }
+
+    /// The extension's translations, as [`App::translations`](crate::App::translations)
+    /// gives an app its own (the extension runs without an `App`).
+    pub fn translations(self, tables: &[(&str, &str)]) -> Self {
+        crate::l10n::add_translations(tables);
+        self
+    }
+
+    /// The preview's size in points when Quick Look first shows it
+    /// (800 × 600 unless set); the user can resize it.
+    pub fn size(mut self, width: f64, height: f64) -> Self {
+        self.size = (width, height);
+        self
+    }
+
+    fn install(self) -> &'static AnyClass {
+        PREVIEW.with_borrow_mut(|p| *p = Some((self.make, self.size)));
+        let class = <PreviewController as objc2::ClassType>::class();
+        // Quick Look looks for the protocol (from QuickLookUI, linked above).
+        if let Some(protocol) = objc2::runtime::AnyProtocol::get(c"QLPreviewingController") {
+            // SAFETY: the class implements the protocol's one method.
+            unsafe { class_addProtocol(class, protocol) };
+        }
+        class
+    }
+
+    /// Runs this program as the extension (from its `main`): never returns.
+    pub fn run(self) -> ! {
+        self.install();
+        let args: Vec<std::ffi::CString> = std::env::args_os().filter_map(|a| std::ffi::CString::new(a.into_encoded_bytes()).ok()).collect();
+        let mut argv: Vec<*mut std::ffi::c_char> = args.iter().map(|a| a.as_ptr().cast_mut()).collect();
+        argv.push(std::ptr::null_mut());
+        // SAFETY: argv is a null-terminated array of C strings that live
+        // for the call, which doesn't return.
+        let code = unsafe { NSExtensionMain(args.len() as std::ffi::c_int, argv.as_mut_ptr()) };
+        std::process::exit(code)
+    }
+
+    /// Does what Quick Look does with `path`, in this process: makes the
+    /// extension's controller (as the principal class) and asks it to
+    /// prepare the preview. The controller (its `view()` holds the
+    /// preview), or the error Quick Look would get. For checks; the
+    /// extension made this way serves later calls too.
+    pub fn prepare(self, path: &std::path::Path) -> Result<Retained<objc2_app_kit::NSViewController>, String> {
+        let class = self.install();
+        MainThreadMarker::new().ok_or("not on the main thread")?;
+        // SAFETY: the class is an NSViewController subclass; `new` inits it.
+        let controller: Retained<objc2_app_kit::NSViewController> = unsafe { msg_send![class, new] };
+        let outcome: Rc<RefCell<Option<Result<(), String>>>> = Rc::new(RefCell::new(None));
+        let o = outcome.clone();
+        let handler = RcBlock::new(move |error: *mut NSError| {
+            // SAFETY: nil, or an NSError the controller made.
+            let error = unsafe { error.as_ref() };
+            *o.borrow_mut() = Some(error.map_or(Ok(()), |e| Err(e.localizedDescription().to_string())));
+        });
+        // Loads the view first, as Quick Look does before preparing.
+        let _ = controller.view();
+        let () = unsafe { msg_send![&*controller, preparePreviewOfFileAtURL: &*file_url(path), completionHandler: &*handler] };
+        let result = outcome.borrow_mut().take().unwrap_or_else(|| Err("the controller didn't answer".into()));
+        result.map(|()| controller)
+    }
+}
+
+impl std::fmt::Debug for PreviewExtension {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PreviewExtension").field("size", &self.size).finish_non_exhaustive()
+    }
+}

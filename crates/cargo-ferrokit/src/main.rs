@@ -90,6 +90,16 @@ Settings, in the app's Cargo.toml:
     related = [\"-journal\"]     # files beside a document it opens too (a
                                 # database's journal), reached in the sandbox
                                 # through ferrokit's related_files
+    uti = \"org.example.text\"   # a type for these extensions, declared (imported)
+                                # when macOS has none; what an extension previews
+    conforms-to = [\"public.data\"]  # the type's parents (default public.data)
+    [[package.metadata.ferrokit.extensions]]          # app extensions, in Contents/PlugIns
+    kind = \"quick-look-preview\"  # Finder's Space (ferrokit's PreviewExtension)
+    bin = \"myapp-preview\"      # the package's binary that runs it
+    content-types = [\"org.example.text\"]   # the types it previews
+    name = \"My App Preview\"    # (default: the app's name and \"Preview\")
+    id = \"com.example.myapp.preview\"  # (default: the app's id and \".preview\")
+    provisioning-profile = \"Preview.provisionprofile\"  # for --app-store
     [package.metadata.ferrokit.updates]                # updates through Sparkle 2
     feed = \"https://example.com/myapp/appcast.xml\"
     public-key = \"…\"          # what Sparkle's bin/generate_keys prints
@@ -116,6 +126,46 @@ struct DocType {
     /// "Editor" (the default) or "Viewer": an app that only reads these
     /// files (a data file opened as a table) says so.
     role: String,
+    /// A type for these files where macOS has none (SQLite's extensions
+    /// get only a dynamic one): declared as imported, with its parents.
+    uti: Option<String>,
+    conforms_to: Vec<String>,
+}
+
+/// An app extension (`[[package.metadata.ferrokit.extensions]]`): a binary
+/// of the package, bundled as an `.appex` in the app's `Contents/PlugIns`.
+#[derive(Debug, Clone, PartialEq)]
+struct Extension {
+    kind: ExtensionKind,
+    bin: String,
+    /// Its binary's `required-features`.
+    features: Option<String>,
+    name: String,
+    id: String,
+    content_types: Vec<String>,
+    /// For `--app-store`: the extension's own profile (its bundle id's).
+    provisioning_profile: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExtensionKind {
+    /// A Quick Look preview (ferrokit's `PreviewExtension`).
+    QuickLookPreview,
+}
+
+impl ExtensionKind {
+    const NAMES: [&str; 1] = ["quick-look-preview"];
+
+    fn parse(name: &str) -> Option<ExtensionKind> {
+        (name == "quick-look-preview").then_some(ExtensionKind::QuickLookPreview)
+    }
+
+    /// Its extension point and principal class (ferrokit's).
+    fn point_and_class(self) -> (&'static str, &'static str) {
+        match self {
+            ExtensionKind::QuickLookPreview => ("com.apple.quicklook.preview", "FerrokitPreviewController"),
+        }
+    }
 }
 
 fn main() -> ExitCode {
@@ -295,6 +345,7 @@ struct Project {
     min_macos: String,
     category: Option<String>,
     documents: Vec<DocType>,
+    extensions: Vec<Extension>,
     /// Languages the app speaks besides English (its translations).
     languages: Vec<String>,
     /// URL schemes the app opens (`myapp` for `myapp://…` links).
@@ -363,7 +414,7 @@ fn check_settings(m: &serde_json::Value) -> Result<()> {
     let Some(table) = m.as_object() else { return Ok(()) };
     const TEXT: [&str; 11] = ["bin", "name", "id", "icon", "min-macos", "category", "sign", "notary-profile", "app-store-sign", "installer-sign", "provisioning-profile"];
     const BOOL: [&str; 2] = ["sandbox", "network"];
-    const OTHER: [&str; 6] = ["documents", "languages", "url-schemes", "updates", "entitlements", "plist"];
+    const OTHER: [&str; 7] = ["documents", "extensions", "languages", "url-schemes", "updates", "entitlements", "plist"];
     let unknown = |section: &str, key: &str, known: &[&str]| format!("[package.metadata.ferrokit{section}] has no setting `{key}` (it has: {})", known.join(", "));
     for (key, value) in table {
         if TEXT.contains(&key.as_str()) {
@@ -390,9 +441,26 @@ fn check_settings(m: &serde_json::Value) -> Result<()> {
         }
     }
     for d in m["documents"].as_array().into_iter().flatten() {
-        const KEYS: [&str; 4] = ["name", "extensions", "related", "role"];
+        const KEYS: [&str; 6] = ["name", "extensions", "related", "role", "uti", "conforms-to"];
         if let Some(key) = d.as_object().into_iter().flat_map(|o| o.keys()).find(|k| !KEYS.contains(&k.as_str())) {
             return Err(unknown(".documents", key, &KEYS));
+        }
+    }
+    for e in m["extensions"].as_array().into_iter().flatten() {
+        const KEYS: [&str; 6] = ["kind", "bin", "name", "id", "content-types", "provisioning-profile"];
+        if let Some(key) = e.as_object().into_iter().flat_map(|o| o.keys()).find(|k| !KEYS.contains(&k.as_str())) {
+            return Err(unknown(".extensions", key, &KEYS));
+        }
+        match e["kind"].as_str() {
+            Some(k) if ExtensionKind::parse(k).is_some() => {}
+            Some(k) => return Err(format!("[[package.metadata.ferrokit.extensions]] kind \"{k}\" isn't one cargo ferrokit makes (it makes: {})", ExtensionKind::NAMES.join(", "))),
+            None => return Err(format!("[[package.metadata.ferrokit.extensions]] needs `kind` (one of: {})", ExtensionKind::NAMES.join(", "))),
+        }
+        if e["bin"].as_str().is_none() {
+            return Err("[[package.metadata.ferrokit.extensions]] needs `bin`: the package's binary that runs the extension".into());
+        }
+        if !e["content-types"].as_array().is_some_and(|l| !l.is_empty() && l.iter().all(serde_json::Value::is_string)) {
+            return Err("[[package.metadata.ferrokit.extensions]] needs `content-types`: the types it previews, such as [\"public.plain-text\"] (a document's `uti`)".into());
         }
     }
     const UPDATES: [&str; 3] = ["feed", "public-key", "sparkle"];
@@ -529,9 +597,36 @@ impl Project {
                     extensions: list("extensions"),
                     related: list("related"),
                     role: if d["role"].as_str().is_some_and(|r| r.eq_ignore_ascii_case("viewer")) { "Viewer".into() } else { "Editor".into() },
+                    uti: d["uti"].as_str().map(String::from),
+                    conforms_to: if d["conforms-to"].is_array() { list("conforms-to") } else { vec!["public.data".into()] },
                 }
             })
             .collect();
+        let id = text("id").unwrap_or_else(|| format!("com.example.{}", name.replace(['_', ' '], "-")));
+        let display = text("name").unwrap_or_else(|| bin.clone());
+        let mut extensions = Vec::new();
+        for e in m["extensions"].as_array().into_iter().flatten() {
+            let ext_bin = e["bin"].as_str().unwrap_or_default().to_string();
+            if !bins.contains(&ext_bin) {
+                return Err(format!("[[package.metadata.ferrokit.extensions]] bin \"{ext_bin}\": the package has no such binary (it has {}); add src/bin/{ext_bin}.rs", bins.join(", ")));
+            }
+            if ext_bin == bin {
+                return Err(format!("[[package.metadata.ferrokit.extensions]] bin \"{ext_bin}\" is the app's own: an extension needs a binary of its own"));
+            }
+            let ext_id = e["id"].as_str().map_or_else(|| format!("{id}.preview"), String::from);
+            if !ext_id.starts_with(&format!("{id}.")) {
+                return Err(format!("[[package.metadata.ferrokit.extensions]] id \"{ext_id}\" must start with the app's, \"{id}.\" (macOS requires it)"));
+            }
+            extensions.push(Extension {
+                kind: ExtensionKind::parse(e["kind"].as_str().unwrap_or_default()).ok_or("an extension's kind")?,
+                features: targets.iter().find(|(n, _)| *n == ext_bin).map(|(_, f)| f.join(",")).filter(|f| !f.is_empty()),
+                name: e["name"].as_str().map_or_else(|| format!("{display} Preview"), String::from),
+                id: ext_id,
+                content_types: e["content-types"].as_array().into_iter().flatten().filter_map(|t| t.as_str().map(String::from)).collect(),
+                provisioning_profile: e["provisioning-profile"].as_str().map(|p| dir.join(p)),
+                bin: ext_bin,
+            });
+        }
         let updates = Updates::from_metadata(&m["updates"], &dir)?;
         let languages = m["languages"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(String::from)).filter(|l| l != "en").collect();
         let url_schemes = m["url-schemes"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(str::to_ascii_lowercase)).collect();
@@ -540,8 +635,8 @@ impl Project {
             url_schemes,
             version: package["version"].as_str().unwrap_or("0.1.0").to_string(),
             target_dir: PathBuf::from(meta["target_directory"].as_str().unwrap_or("target")),
-            display: text("name").unwrap_or_else(|| bin.clone()),
-            id: text("id").unwrap_or_else(|| format!("com.example.{}", name.replace(['_', ' '], "-"))),
+            display,
+            id,
             icon: text("icon").map(|i| dir.join(i)),
             min_macos: text("min-macos").unwrap_or_else(|| "15.0".into()),
             category: text("category"),
@@ -554,6 +649,7 @@ impl Project {
             provisioning_profile: text("provisioning-profile").map(|p| dir.join(p)),
             updates,
             documents,
+            extensions,
             entitlements: Extra::table(m, "entitlements")?,
             plist: Extra::table(m, "plist")?,
             package: name,
@@ -681,6 +777,8 @@ struct Store {
     build: Option<String>,
     profile: Option<PathBuf>,
     entitlements: Vec<(String, String)>,
+    /// Each extension's profile and the entitlements from it, by its id.
+    extensions: Vec<(String, Option<PathBuf>, Vec<(String, String)>)>,
 }
 
 fn bundle_command(args: &[String]) -> Result<()> {
@@ -718,32 +816,49 @@ fn bundle(p: &Project, o: &BundleOptions) -> Result<PathBuf> {
         }
         (None, _) => None,
     };
-    step(&format!("Building {} ({profile})", p.bin));
-    let mut binaries = Vec::new();
     let triples: Vec<&str> = if o.universal { vec!["aarch64-apple-darwin", "x86_64-apple-darwin"] } else { vec![] };
-    if triples.is_empty() {
-        let mut args = vec!["build", "-p", &p.package, "--bin", &p.bin];
-        args.extend(p.feature_args());
-        if o.release {
-            args.push("--release");
-        }
-        cargo_build(p, &args)?;
-        binaries.push(p.target_dir.join(profile).join(&p.bin));
-    } else {
+    if !triples.is_empty() {
         let installed = output("rustup", &["target", "list", "--installed"], None).unwrap_or_default();
-        for t in &triples {
-            if !installed.lines().any(|l| l.trim() == *t) && *t != native_triple() {
-                return Err(format!("the Rust target {t} isn't installed: rustup target add {t}"));
+        if let Some(t) = triples.iter().find(|t| !installed.lines().any(|l| l.trim() == **t) && **t != native_triple()) {
+            return Err(format!("the Rust target {t} isn't installed: rustup target add {t}"));
+        }
+    }
+    // A binary of the package, for each architecture asked for.
+    let build_bin = |bin: &str, features: Option<&str>| -> Result<Vec<PathBuf>> {
+        step(&format!("Building {bin} ({profile})"));
+        let mut binaries = Vec::new();
+        for t in if triples.is_empty() { vec![None] } else { triples.iter().map(|t| Some(*t)).collect() } {
+            let mut args = vec!["build", "-p", &p.package, "--bin", bin];
+            if let Some(f) = features {
+                args.extend(["--features", f]);
             }
-            let mut args = vec!["build", "-p", &p.package, "--bin", &p.bin, "--target", t];
-            args.extend(p.feature_args());
+            if let Some(t) = t {
+                args.extend(["--target", t]);
+            }
             if o.release {
                 args.push("--release");
             }
             cargo_build(p, &args)?;
-            binaries.push(p.target_dir.join(t).join(profile).join(&p.bin));
+            binaries.push(match t {
+                Some(t) => p.target_dir.join(t).join(profile).join(bin),
+                None => p.target_dir.join(profile).join(bin),
+            });
         }
-    }
+        Ok(binaries)
+    };
+    let binaries = build_bin(&p.bin, p.features.as_deref())?;
+    let ext_binaries: Vec<Vec<PathBuf>> = p.extensions.iter().map(|e| build_bin(&e.bin, e.features.as_deref())).collect::<Result<_>>()?;
+    // One file for every architecture.
+    let place = |binaries: &[PathBuf], exe: &Path| -> Result<()> {
+        if binaries.len() == 1 {
+            std::fs::copy(&binaries[0], exe).map(|_| ()).map_err(|e| format!("{}: {e}", binaries[0].display()))
+        } else {
+            let mut args = vec!["-create".to_string()];
+            args.extend(binaries.iter().map(|b| b.to_string_lossy().into_owned()));
+            args.extend(["-output".into(), exe.to_string_lossy().into_owned()]);
+            sh("lipo", &args.iter().map(String::as_str).collect::<Vec<_>>(), None)
+        }
+    };
 
     step(&format!("Bundling {}.app", p.display));
     let out = o.out.clone().unwrap_or_else(|| p.target_dir.join(profile).join("bundle"));
@@ -755,15 +870,7 @@ fn bundle(p: &Project, o: &BundleOptions) -> Result<PathBuf> {
     }
     let (macos, resources) = (app.join("Contents/MacOS"), app.join("Contents/Resources"));
     std::fs::create_dir_all(&macos).and_then(|_| std::fs::create_dir_all(&resources)).map_err(|e| e.to_string())?;
-    let exe = macos.join(&p.bin);
-    if binaries.len() == 1 {
-        std::fs::copy(&binaries[0], &exe).map_err(|e| format!("{}: {e}", binaries[0].display()))?;
-    } else {
-        let mut args = vec!["-create".to_string()];
-        args.extend(binaries.iter().map(|b| b.to_string_lossy().into_owned()));
-        args.extend(["-output".into(), exe.to_string_lossy().into_owned()]);
-        sh("lipo", &args.iter().map(String::as_str).collect::<Vec<_>>(), None)?;
-    }
+    place(&binaries, &macos.join(&p.bin))?;
     let icon = match &p.icon {
         Some(icon) => make_icon(icon, &resources)?,
         None => Icon::None,
@@ -785,6 +892,22 @@ fn bundle(p: &Project, o: &BundleOptions) -> Result<PathBuf> {
     }
     if let Some(profile) = o.store.as_ref().and_then(|s| s.profile.as_ref()) {
         std::fs::copy(profile, app.join("Contents/embedded.provisionprofile")).map_err(|e| format!("{}: {e}", profile.display()))?;
+    }
+    // Extensions: an .appex each in PlugIns, with its own Info.plist (and
+    // its own profile for the App Store).
+    let mut appexes = Vec::new();
+    for (e, binaries) in p.extensions.iter().zip(&ext_binaries) {
+        let appex = app.join("Contents/PlugIns").join(format!("{}.appex", e.name));
+        std::fs::create_dir_all(appex.join("Contents/MacOS")).map_err(|e| e.to_string())?;
+        place(binaries, &appex.join("Contents/MacOS").join(&e.bin))?;
+        let plist = appex.join("Contents/Info.plist");
+        std::fs::write(&plist, extension_plist(p, e, build)).map_err(|e| e.to_string())?;
+        sh("plutil", &["-lint", "-s", &plist.to_string_lossy()], None)?;
+        let store = o.store.as_ref().and_then(|s| s.extensions.iter().find(|(id, _, _)| *id == e.id));
+        if let Some(profile) = store.and_then(|(_, p, _)| p.as_ref()) {
+            std::fs::copy(profile, appex.join("Contents/embedded.provisionprofile")).map_err(|e| format!("{}: {e}", profile.display()))?;
+        }
+        appexes.push((appex, store.map(|(_, _, ent)| ent.clone()).unwrap_or_default()));
     }
 
     step(if o.sign == "-" { "Signing (ad hoc)" } else { "Signing" });
@@ -821,6 +944,22 @@ fn bundle(p: &Project, o: &BundleOptions) -> Result<PathBuf> {
             a.push(&part);
             sh("codesign", &a, None)?;
         }
+    }
+    // Extensions before the app, whose signature seals them: each in the
+    // App Sandbox (as macOS requires), reading the files it's given.
+    for (appex, store_ids) in &appexes {
+        let name = appex.file_stem().map(|n| n.to_string_lossy().replace(' ', "-")).unwrap_or_default();
+        let file = out.join(format!("{name}.entitlements"));
+        let strings: Vec<(&str, &str)> = store_ids.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        std::fs::write(&file, entitlements_plist(&["com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-only"], &strings, &[])).map_err(|e| e.to_string())?;
+        let (file_s, appex_s) = (file.to_string_lossy().into_owned(), appex.to_string_lossy().into_owned());
+        let mut a = if o.store.is_some() { vec!["--force", "--sign", &o.sign] } else { vec!["--force", "--options", "runtime", "--sign", &o.sign] };
+        a.extend(["--entitlements", &file_s]);
+        if o.sign != "-" {
+            a.push("--timestamp");
+        }
+        a.push(&appex_s);
+        sh("codesign", &a, None)?;
     }
     let mut trues = if p.sandbox { sandbox_entitlements(p.network) } else { vec![] };
     if sparkle.is_some() && o.sign == "-" {
@@ -937,8 +1076,9 @@ fn info_plist(p: &Project, icon: Icon, build: Option<&str>, sparkle: bool) -> St
         s += "  <key>CFBundleDocumentTypes</key><array>\n";
         for d in &p.documents {
             let exts: String = d.extensions.iter().map(|e| format!("<string>{}</string>", xml(e))).collect();
+            let types = d.uti.as_ref().map_or(String::new(), |u| format!("<key>LSItemContentTypes</key><array><string>{}</string></array>", xml(u)));
             s += &format!(
-                "    <dict><key>CFBundleTypeName</key><string>{}</string><key>CFBundleTypeRole</key><string>{}</string><key>LSHandlerRank</key><string>Alternate</string><key>CFBundleTypeExtensions</key><array>{exts}</array></dict>\n",
+                "    <dict><key>CFBundleTypeName</key><string>{}</string><key>CFBundleTypeRole</key><string>{}</string><key>LSHandlerRank</key><string>Alternate</string>{types}<key>CFBundleTypeExtensions</key><array>{exts}</array></dict>\n",
                 xml(&d.name),
                 xml(&d.role)
             );
@@ -955,10 +1095,60 @@ fn info_plist(p: &Project, icon: Icon, build: Option<&str>, sparkle: bool) -> St
         }
         s += "  </array>\n";
     }
+    let declared: Vec<&DocType> = p.documents.iter().filter(|d| d.uti.is_some()).collect();
+    if !declared.is_empty() {
+        // Imported, not exported: the app reads a kind of file others own
+        // too; an app that exports the type wins over this.
+        s += "  <key>UTImportedTypeDeclarations</key><array>\n";
+        for d in declared {
+            let exts: String = d.extensions.iter().map(|e| format!("<string>{}</string>", xml(e))).collect();
+            let parents: String = d.conforms_to.iter().map(|c| format!("<string>{}</string>", xml(c))).collect();
+            s += &format!(
+                "    <dict><key>UTTypeIdentifier</key><string>{}</string><key>UTTypeDescription</key><string>{}</string><key>UTTypeConformsTo</key><array>{parents}</array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array>{exts}</array></dict></dict>\n",
+                xml(d.uti.as_deref().unwrap_or_default()),
+                xml(&d.name)
+            );
+        }
+        s += "  </array>\n";
+    }
     // The app's own keys last (a usage description, export compliance).
     for (k, v) in &p.plist {
         s += &Extra::xml(k, v);
     }
+    s += "</dict></plist>\n";
+    s
+}
+
+/// An extension's Info.plist: its identity (versioned with the app), and
+/// what it extends.
+fn extension_plist(p: &Project, e: &Extension, build: Option<&str>) -> String {
+    let key = |k: &str, v: &str| format!("  <key>{k}</key><string>{}</string>\n", xml(v));
+    let mut s = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n",
+    );
+    s += &key("CFBundleDevelopmentRegion", "en");
+    s += &key("CFBundleIdentifier", &e.id);
+    s += &key("CFBundleName", &e.name);
+    s += &key("CFBundleDisplayName", &e.name);
+    s += &key("CFBundleExecutable", &e.bin);
+    s += &key("CFBundleInfoDictionaryVersion", "6.0");
+    // An extension is an XPC service's kind of bundle.
+    s += &key("CFBundlePackageType", "XPC!");
+    s += &key("CFBundleShortVersionString", &p.version);
+    s += &key("CFBundleVersion", build.unwrap_or(&p.version));
+    s += &key("LSMinimumSystemVersion", &p.min_macos);
+    if !p.languages.is_empty() {
+        let langs: String = std::iter::once("en").chain(p.languages.iter().map(String::as_str)).map(|l| format!("<string>{}</string>", xml(l))).collect();
+        s += &format!("  <key>CFBundleLocalizations</key><array>{langs}</array>\n");
+    }
+    let (point, class) = e.kind.point_and_class();
+    let types: String = e.content_types.iter().map(|t| format!("<string>{}</string>", xml(t))).collect();
+    let attributes = match e.kind {
+        ExtensionKind::QuickLookPreview => format!("<key>QLSupportedContentTypes</key><array>{types}</array><key>QLSupportsSearchableItems</key><false/>"),
+    };
+    s += &format!(
+        "  <key>NSExtension</key><dict><key>NSExtensionAttributes</key><dict>{attributes}</dict><key>NSExtensionPointIdentifier</key><string>{point}</string><key>NSExtensionPrincipalClass</key><string>{class}</string></dict>\n"
+    );
     s += "</dict></plist>\n";
     s
 }
@@ -1152,6 +1342,18 @@ fn app_store(p: &Project, build: Option<&str>, dry_run: bool, out: Option<PathBu
         }
         None if dry_run => notes.push(missing("a provisioning profile", "provisioning-profile")),
         None => return Err(missing("a provisioning profile", "provisioning-profile")),
+    }
+    for e in &p.extensions {
+        let missing = format!("the Mac App Store needs a provisioning profile for the extension {} ({}): set `provisioning-profile` in its [[package.metadata.ferrokit.extensions]]", e.name, e.id);
+        match &e.provisioning_profile {
+            Some(path) => {
+                let (app, team) = read_profile(path, &e.id)?;
+                let ids = vec![("com.apple.application-identifier".into(), app), ("com.apple.developer.team-identifier".into(), team)];
+                store.extensions.push((e.id.clone(), Some(path.clone()), ids));
+            }
+            None if dry_run => notes.push(missing),
+            None => return Err(missing),
+        }
     }
     let app = bundle(p, &BundleOptions { release: true, universal: true, sign: sign.clone(), out, store: Some(store) })?;
     let pkg = app.with_extension("pkg");
@@ -1669,34 +1871,40 @@ mod tests {
         assert!(Args::parse(&s(&["--sign", "-"]), &["--sign"], &[]).is_ok(), "ad hoc is");
     }
 
+    /// The project the plist tests start from.
+    fn project() -> Project {
+        Project {
+        package: "notes".into(),
+        version: "1.2.0".into(),
+        dir: PathBuf::new(),
+        target_dir: PathBuf::new(),
+        bin: "notes".into(),
+        features: None,
+        display: "Notes & More".into(),
+        id: "com.example.notes".into(),
+        icon: None,
+        min_macos: "15.0".into(),
+        category: None,
+        extensions: vec![],
+        documents: vec![DocType { name: "Text".into(), extensions: vec!["txt".into(), "md".into()], related: vec![], role: "Editor".into(), uti: None, conforms_to: vec![] }],
+        languages: vec!["de".into()],
+        url_schemes: vec![],
+        sign: None,
+        notary_profile: None,
+        sandbox: false,
+        network: false,
+        app_store_sign: None,
+        installer_sign: None,
+        provisioning_profile: None,
+        updates: None,
+        entitlements: vec![("com.apple.security.print".into(), Extra::Bool(true))],
+        plist: vec![("ITSAppUsesNonExemptEncryption".into(), Extra::Bool(false)), ("NSHumanReadableCopyright".into(), Extra::Text("© 2026 A & B".into()))],
+    }
+    }
+
     #[test]
     fn plist() {
-        let p = Project {
-            package: "notes".into(),
-            version: "1.2.0".into(),
-            dir: PathBuf::new(),
-            target_dir: PathBuf::new(),
-            bin: "notes".into(),
-            features: None,
-            display: "Notes & More".into(),
-            id: "com.example.notes".into(),
-            icon: None,
-            min_macos: "15.0".into(),
-            category: None,
-            documents: vec![DocType { name: "Text".into(), extensions: vec!["txt".into(), "md".into()], related: vec![], role: "Editor".into() }],
-            languages: vec!["de".into()],
-            url_schemes: vec![],
-            sign: None,
-            notary_profile: None,
-            sandbox: false,
-            network: false,
-            app_store_sign: None,
-            installer_sign: None,
-            provisioning_profile: None,
-            updates: None,
-            entitlements: vec![("com.apple.security.print".into(), Extra::Bool(true))],
-            plist: vec![("ITSAppUsesNonExemptEncryption".into(), Extra::Bool(false)), ("NSHumanReadableCopyright".into(), Extra::Text("© 2026 A & B".into()))],
-        };
+        let p = project();
         let plist = info_plist(&p, Icon::File, None, false);
         assert!(info_plist(&p, Icon::File, Some("42"), false).contains("<key>CFBundleVersion</key><string>42</string>"));
         assert!(plist.contains("<key>CFBundleName</key><string>Notes &amp; More</string>"));
@@ -1720,14 +1928,53 @@ mod tests {
         assert!(info_plist(&p, Icon::File, None, false).contains("<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>com.example.notes</string><key>CFBundleURLSchemes</key><array><string>notes</string><string>notes-beta</string></array></dict></array>"));
         // Related files: their extensions, declared as related items.
         p.documents = vec![
-            DocType { name: "Database".into(), extensions: vec!["sqlite".into(), "db".into()], related: vec!["-wal".into(), "-journal".into()], role: "Editor".into() },
-            DocType { name: "Data File".into(), extensions: vec!["csv".into()], related: vec![], role: "Viewer".into() },
+            DocType { name: "Database".into(), extensions: vec!["sqlite".into(), "db".into()], related: vec!["-wal".into(), "-journal".into()], role: "Editor".into(), uti: None, conforms_to: vec![] },
+            DocType { name: "Data File".into(), extensions: vec!["csv".into()], related: vec![], role: "Viewer".into(), uti: None, conforms_to: vec![] },
         ];
         let plist = info_plist(&p, Icon::File, None, false);
         assert!(plist.contains("<key>CFBundleTypeName</key><string>Database (related)</string>"), "{plist}");
         // A viewer's role.
         assert!(plist.contains("<key>CFBundleTypeName</key><string>Data File</string><key>CFBundleTypeRole</key><string>Viewer</string>"), "{plist}");
         assert!(plist.contains("<key>NSIsRelatedItemType</key><true/><key>CFBundleTypeExtensions</key><array><string>sqlite-wal</string><string>sqlite-journal</string><string>db-wal</string><string>db-journal</string></array>"), "{plist}");
+    }
+
+    #[test]
+    fn extensions_and_types() {
+        let mut p = project();
+        p.id = "com.example.rowboat".into();
+        p.version = "1.2.0".into();
+        p.documents = vec![DocType {
+            name: "SQLite Database".into(),
+            extensions: vec!["sqlite".into(), "db".into()],
+            related: vec![],
+            role: "Editor".into(),
+            uti: Some("org.sqlite.sqlite3".into()),
+            conforms_to: vec!["public.data".into(), "public.database".into()],
+        }];
+        let plist = info_plist(&p, Icon::None, None, false);
+        assert!(plist.contains("<key>LSItemContentTypes</key><array><string>org.sqlite.sqlite3</string></array>"), "{plist}");
+        assert!(plist.contains("<key>UTImportedTypeDeclarations</key><array>\n    <dict><key>UTTypeIdentifier</key><string>org.sqlite.sqlite3</string><key>UTTypeDescription</key><string>SQLite Database</string><key>UTTypeConformsTo</key><array><string>public.data</string><string>public.database</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>sqlite</string><string>db</string></array></dict></dict>"), "{plist}");
+        let e = Extension {
+            kind: ExtensionKind::QuickLookPreview,
+            bin: "rowboat-preview".into(),
+            features: None,
+            name: "Rowboat Preview".into(),
+            id: "com.example.rowboat.preview".into(),
+            content_types: vec!["org.sqlite.sqlite3".into()],
+            provisioning_profile: None,
+        };
+        let x = extension_plist(&p, &e, Some("7"));
+        assert!(x.contains("<key>CFBundlePackageType</key><string>XPC!</string>"));
+        assert!(x.contains("<key>CFBundleExecutable</key><string>rowboat-preview</string>"));
+        assert!(x.contains("<key>CFBundleVersion</key><string>7</string>") && x.contains("<key>CFBundleShortVersionString</key><string>1.2.0</string>"));
+        assert!(x.contains("<key>NSExtensionAttributes</key><dict><key>QLSupportedContentTypes</key><array><string>org.sqlite.sqlite3</string></array><key>QLSupportsSearchableItems</key><false/></dict><key>NSExtensionPointIdentifier</key><string>com.apple.quicklook.preview</string><key>NSExtensionPrincipalClass</key><string>FerrokitPreviewController</string>"), "{x}");
+        // Checked settings: an unknown kind, a missing bin or types.
+        let bad = |e: serde_json::Value| check_settings(&serde_json::json!({ "extensions": [e] })).unwrap_err();
+        assert!(bad(serde_json::json!({"kind": "share", "bin": "a", "content-types": ["x"]})).contains("quick-look-preview"));
+        assert!(bad(serde_json::json!({"kind": "quick-look-preview", "content-types": ["x"]})).contains("needs `bin`"));
+        assert!(bad(serde_json::json!({"kind": "quick-look-preview", "bin": "a"})).contains("needs `content-types`"));
+        assert!(bad(serde_json::json!({"kind": "quick-look-preview", "bin": "a", "content-types": ["x"], "icon": "y"})).contains("no setting `icon`"));
+        assert!(check_settings(&serde_json::json!({ "extensions": [{"kind": "quick-look-preview", "bin": "a", "content-types": ["x"]}], "documents": [{"name": "D", "uti": "x", "conforms-to": ["public.data"]}] })).is_ok());
     }
 
     #[test]

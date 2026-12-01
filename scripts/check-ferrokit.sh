@@ -46,7 +46,22 @@ done
 # The Mac App Store, as far as it goes without Apple's identities: a dry
 # run makes a universal, sandboxed app with the build number, and an
 # unsigned installer package holding it.
-printf 'sandbox = true\ncategory = "public.app-category.productivity"\n' >>e2e-app/Cargo.toml
+printf 'sandbox = true\ncategory = "public.app-category.productivity"\nbin = "e2e-app"\n' >>e2e-app/Cargo.toml
+# With a Quick Look preview extension (ferrokit's PreviewExtension), built
+# into PlugIns, sandboxed, signed inside the app.
+mkdir -p e2e-app/src/bin
+cat >e2e-app/src/bin/e2e-preview.rs <<'RS'
+use ferrokit::*;
+
+fn main() {
+    PreviewExtension::new(|path| {
+        let text_of = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        Ok(vstack((text(text_of), spacer())).padding(20.0))
+    })
+    .run()
+}
+RS
+printf '\n[[package.metadata.ferrokit.extensions]]\nkind = "quick-look-preview"\nbin = "e2e-preview"\ncontent-types = ["public.plain-text"]\n' >>e2e-app/Cargo.toml
 other=x86_64-apple-darwin
 [ "$(uname -m)" = x86_64 ] && other=aarch64-apple-darwin
 if ! rustup target list --installed 2>/dev/null | grep -qx "$other"; then
@@ -63,6 +78,37 @@ elif pkg=$(cd e2e-app && cargo ferrokit bundle --app-store --dry-run --build 7 2
     echo "[check] app-store-dry-run FAIL archs '$archs', build '$build', sandbox $sandboxed, package holds the app $holds"
     failed=$((failed + 1))
   fi
+  appex="$app/Contents/PlugIns/E2e App Preview.appex"
+  x_archs=$(lipo -archs "$appex/Contents/MacOS/e2e-preview" 2>/dev/null || true)
+  x_point=$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$appex/Contents/Info.plist" 2>/dev/null || true)
+  x_class=$(plutil -extract NSExtension.NSExtensionPrincipalClass raw "$appex/Contents/Info.plist" 2>/dev/null || true)
+  x_id=$(plutil -extract CFBundleIdentifier raw "$appex/Contents/Info.plist" 2>/dev/null || true)
+  x_build=$(plutil -extract CFBundleVersion raw "$appex/Contents/Info.plist" 2>/dev/null || true)
+  x_sandboxed=$(codesign -d --entitlements - --xml "$appex" 2>/dev/null | grep -c app-sandbox || true)
+  x_class_in=$(nm "$appex/Contents/MacOS/e2e-preview" 2>/dev/null | grep -c 'FerrokitPreviewController\|NSExtensionMain' || true)
+  if [ "$x_archs" = "x86_64 arm64" ] && [ "$x_point" = com.apple.quicklook.preview ] && [ "$x_class" = FerrokitPreviewController ] && [ "$x_id" = com.example.e2e-app.preview ] && [ "$x_build" = 7 ] && [ "$x_sandboxed" -ge 1 ] && codesign --verify --deep --strict "$app" 2>/dev/null; then
+    echo "[check] preview-extension-bundled PASS $(basename "$appex"): universal, $x_point, $x_class, $x_id build $x_build, sandboxed, sealed in the app's signature"
+  else
+    echo "[check] preview-extension-bundled FAIL archs '$x_archs', point '$x_point', class '$x_class', id '$x_id', build '$x_build', sandbox $x_sandboxed, symbols $x_class_in"
+    codesign --verify --deep --strict "$app" || true
+    failed=$((failed + 1))
+  fi
+  # macOS takes it as a Quick Look extension (registered, then removed).
+  # Right after the bundle is made again, pluginkit drops the first add:
+  # it's added again each second until listed.
+  listed=no
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    pluginkit -a "$appex" 2>/dev/null || true
+    sleep 1
+    pluginkit -m -p com.apple.quicklook.preview -i com.example.e2e-app.preview 2>/dev/null | grep -q e2e-app.preview && { listed=yes; break; }
+  done
+  if [ "$listed" = yes ]; then
+    echo "[check] preview-extension-registers PASS pluginkit lists com.example.e2e-app.preview"
+  else
+    echo "[check] preview-extension-registers FAIL pluginkit doesn't list it: $(pluginkit -m -p com.apple.quicklook.preview -i com.example.e2e-app.preview 2>&1)"
+    failed=$((failed + 1))
+  fi
+  pluginkit -r "$appex" 2>/dev/null || true
   # Each half is built for the app's min-macos (15.0), not Rust's Intel
   # default (10.12), which loads Swift's libraries by @rpath and stops the
   # Intel half at launch (scripts/check-universal.sh starts one).

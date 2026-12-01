@@ -13,6 +13,7 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 ## App and windows (lib)
 
 - `pub fn right_to_left() -> bool`: Whether the app lays out right to left: its language is Arabic, Hebrew, Persian or Urdu (the app's localisation and the user's languages), or the `NSForceRightToLeftWritingDirection` default is set. Ferrokit mirrors its layout then, as AppKit mirrors its own.
+- `pub fn embed(view: impl View) -> Embedded`: Builds `view` into a new `Embedded` `NSView` (on the main thread), at the view's ideal size until it's given another.
 - `pub fn open_tab(beside: &WindowRef, window: Window) -> WindowRef`: Opens `window` as a new tab of `beside` (the tab bar's + and a "New Tab" command use this).
 - `pub fn toggle_full_screen(window: &crate::WindowRef)`: Puts `window` into full screen, or takes it out (as the green button and View ▸ Enter Full Screen do).
 - `pub fn is_full_screen(window: &crate::WindowRef) -> bool`: Whether `window` is in full screen.
@@ -109,6 +110,12 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 - `pub fn on_error(self, f: impl Fn(&Failure) + 'static) -> Self`: Calls `f` when something fails where AppKit called into the app (an action, a menu item, a timer, a notification, a sheet's completion): an Objective-C exception or a Rust panic, caught there so the app goes on (it's also printed to stderr). Log it, or tell the user.
 - `pub fn on_event(self, f: impl Fn(AppEvent) + 'static) -> Self`: Calls `f` for every `AppEvent`.
 - `pub fn run(self)`: Creates the menu bar and windows, then runs the AppKit run loop. Does not return while the app is running.
+
+### `Embedded`
+
+`pub struct Embedded`: Ferrokit views in an `NSView` of their own, for a place that isn't a Ferrokit window: an app extension's view controller (see `PreviewExtension`), or a view an AppKit program made itself.
+
+- `pub fn ns_view(&self) -> Retained<NSView>`: The `NSView` holding the views (flipped: its origin is top left).
 
 ### `Appearance`
 
@@ -1490,6 +1497,16 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 - `pub fn is_quick_look_open() -> bool`: Whether the Quick Look panel is open.
 - `pub fn quick_look(paths: Vec<PathBuf>, index: usize)`: Opens the Quick Look panel on `paths`, at `paths[index]`, as Space does in Finder (or shows them in the panel if it's open): the arrow keys move between them, and the panel offers Open With and Share.
 - `pub fn thumbnail(path: impl Fn() -> Option<PathBuf> + 'static) -> Thumbnail`: A file's thumbnail, as Finder and the Open panel draw it: a page of a PDF, a frame of a video, a picture, a document's first page. Its icon shows until the thumbnail is made (on a worker thread); it follows `path()`'s signals, and VoiceOver reads the file's name.
+
+### `PreviewExtension`
+
+`pub struct PreviewExtension`: A Quick Look preview extension: what Finder shows when the user presses Space on a file of the kinds it declares, in views of your own.
+
+- `pub fn new<V: View>(make: impl Fn(&std::path::Path) -> Result<V, String> + 'static) -> Self`: The extension, showing `make`'s views for each file.
+- `pub fn translations(self, tables: &[(&str, &str)]) -> Self`: The extension's translations, as `App::translations` gives an app its own (the extension runs without an `App`).
+- `pub fn size(mut self, width: f64, height: f64) -> Self`: The preview's size in points when Quick Look first shows it (800 × 600 unless set); the user can resize it.
+- `pub fn run(self) -> !`: Runs this program as the extension (from its `main`): never returns.
+- `pub fn prepare(self, path: &std::path::Path) -> Result<Retained<objc2_app_kit::NSViewController>, String>`: Does what Quick Look does with `path`, in this process: makes the extension's controller (as the principal class) and asks it to prepare the preview. The controller (its `view()` holds the preview), or the error Quick Look would get. For checks; the extension made this way serves later calls too.
 
 ### `Thumbnail`
 

@@ -399,7 +399,85 @@ mod self_checks {
                 let c3 = c2.clone();
                 wait_for(2000, || !is_quick_look_open(), move |closed| {
                     c3("quick-look-close", closed, format!("closed {closed}"));
-                    clip_phase(w, s, days_left, c3, failed);
+                    let c4 = c3.clone();
+                    preview_extension_phase(c3, move || clip_phase(w, s, days_left, c4, failed));
+                });
+            });
+        });
+    }
+
+    /// R9.4: a Quick Look preview extension, driven as Quick Look drives
+    /// it: the principal class made, its view loaded, the file prepared.
+    fn preview_extension_phase(check: Check, next: impl FnOnce() + 'static) {
+        let label = Signal::new(String::from("first"));
+        let runs = Rc::new(Cell::new(0u32));
+        let make = {
+            let runs = runs.clone();
+            move || {
+                let runs = runs.clone();
+                PreviewExtension::new(move |path| {
+                    if path.extension().is_some_and(|e| e == "bad") {
+                        return Err(format!("not a report: {}", path.display()));
+                    }
+                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let runs = runs.clone();
+                    Ok(vstack((
+                        text(name).font(Font::title()),
+                        text(move || {
+                            runs.set(runs.get() + 1);
+                            format!("label {}", label.get())
+                        }),
+                        spacer(),
+                    ))
+                    .alignment(Align::Start)
+                    .padding(20.0))
+                })
+                .size(640.0, 400.0)
+            }
+        };
+        let report = super::report_path();
+        let first = make().prepare(&report);
+        let Ok(controller) = first else {
+            check("preview-extension", false, format!("prepare failed: {first:?}"));
+            return next();
+        };
+        let view = controller.view();
+        let root = view.subviews().firstObject();
+        let texts = texts_in(&view);
+        let size = controller.preferredContentSize();
+        let fills = root.as_ref().is_some_and(|r| r.frame().size.width == 640.0 && r.frame().size.height == 400.0);
+        // Laid out inside the preview: the title at the top left, under the padding.
+        let title = all_in(&view).into_iter().filter_map(|v| v.downcast::<objc2_app_kit::NSTextField>().ok()).find(|f| f.stringValue().to_string() == "Lofoten report.pdf");
+        let placed = title.as_ref().is_some_and(|t| {
+            let f = t.convertRect_toView(t.bounds(), root.as_deref());
+            (f.origin.x - 20.0).abs() < 1.0 && (f.origin.y - 20.0).abs() < 1.0 && f.size.width > 50.0
+        });
+        let ok = texts.contains(&"Lofoten report.pdf".to_string()) && texts.contains(&"label first".to_string()) && size.width == 640.0 && size.height == 400.0 && fills && placed;
+        check("preview-extension", ok, format!("texts {texts:?}; preferred {size:?}; fills {fills}; title placed at the padding {placed}"));
+        // Signals update it in place (after the batch), and a resize lays
+        // it out again.
+        label.set("second".into());
+        view.setFrameSize(objc2_foundation::NSSize::new(900.0, 500.0));
+        let wide = root.as_ref().is_some_and(|r| r.frame().size.width == 900.0);
+        let v = view.clone();
+        wait_for(2000, move || texts_in(&v).contains(&"label second".to_string()), move |updated| {
+            check("preview-extension-updates", updated && wide, format!("label updated {updated}; follows the resize {wide}"));
+            // An error goes back to Quick Look (its plain preview shows).
+            let bad = make().prepare(&std::env::temp_dir().join("x.bad"));
+            check("preview-extension-error", matches!(&bad, Err(e) if e.contains("not a report")), format!("{:?}", bad.as_ref().map(|_| ())));
+            // A controller Quick Look let go takes its views with it: once
+            // the next preview is made, only that one's label follows.
+            drop((controller, view, root, title));
+            let second = make().prepare(&report);
+            let ok = second.is_ok();
+            later_ms(100, move || {
+                let before = runs.get();
+                label.set("third".into());
+                later_ms(200, move || {
+                    let ran = runs.get() - before;
+                    check("preview-extension-released", ok && ran == 1, format!("labels updated after the first controller went: {ran} (1: the first's views are gone)"));
+                    drop(second);
+                    next();
                 });
             });
         });

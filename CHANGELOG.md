@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Added: Quick Look preview extensions, in Rust.** `PreviewExtension::new(|path| Ok(view)).run()` is the whole `main` of an extension that shows Ferrokit views when the user presses Space on a file in Finder; `prepare(path)` makes the preview in-process, as Quick Look does, for checks. No Swift: the binary hands its `main` to Foundation's `NSExtensionMain`. From Rowboat's preview of SQLite files.
+- **Added: `[[package.metadata.ferrokit.extensions]]`** in `cargo ferrokit`: `kind = "quick-look-preview"`, the package's `bin` that runs it and the `content-types` it previews. `bundle` builds it (universal too) into the app's `Contents/PlugIns` as an `.appex`, sandboxed and signed inside the app; `--app-store` embeds the extension's own provisioning profile (`provisioning-profile` in its table).
+- **Added: a document type's `uti` and `conforms-to`**: an imported type for extensions macOS gives no type of its own (SQLite's `.sqlite` and `.db` get only a dynamic one), which an extension's `content-types` can name.
+- **Added: `embed(view)`**, Ferrokit views in an `NSView` of their own (`Embedded::ns_view`), laid out as the view resizes and torn down when dropped: for an extension's view controller, or a view in an AppKit program.
 - **Added: `Outline::on_activate`**, called with an item's id when it's double-clicked (opening it, as in the Finder). From Rowboat's App Databases window.
 - **Added: `OpenOptions::starting_in`, `message` and `prompt`**: an Open panel that shows a given folder first (a hidden one too, like `~/Library/...`), says what to choose and why, and titles its button ("Allow"), for asking the user for a folder the app needs.
 - **Changed: forms' help and footers wrap** (`FormRow::help`, `Section::footer`) within the form's width, in both styles, instead of running on one line past its edge. Grids narrow a column holding truncating or wrapping text when there isn't room, as stacks already did.

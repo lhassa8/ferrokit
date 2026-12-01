@@ -162,7 +162,7 @@ pub use updates::UpdateEvent;
 pub use failure::Failure;
 pub use filter::{FieldKind, FieldValue, Filter, FilterEditor, FilterField, FilterRule, FilterTest, Match, filter_editor};
 pub use form::{Form, FormRow, FormStyle, Section, disclosure, form, form_content, form_row, group_box, section};
-pub use quicklook::{Thumbnail, close_quick_look, is_quick_look_open, quick_look, thumbnail};
+pub use quicklook::{PreviewExtension, Thumbnail, close_quick_look, is_quick_look_open, quick_look, thumbnail};
 pub use services::{FULL_DISK_ACCESS_SETTINGS, FileDates, Notification, SentNotification, ShareButton, ShareItem, asks_before_reading, cancel_notification, file_dates, has_full_disk_access, move_to_trash, notifications_supported, notify, open_url, pdf_data, print, reveal_in_finder, save_pdf, share_button};
 pub use status::MenuBarExtra;
 pub use motion::{Animation, Keyframes, Transition, animate, animated, animated_with, keyframes, reduce_motion, stop_animation};
@@ -1309,23 +1309,8 @@ impl App {
             documents::OPEN_URL.with_borrow_mut(|o| *o = Some(f));
             documents::install_delegate();
         }
-        after_batch(|| {
-            motion::run_layout(|| {
-                if view::LAYOUT_DIRTY.with(Cell::get) {
-                    relayout_all();
-                }
-            });
-        });
-
+        start_runtime();
         services::listen_for_notifications();
-        ferrokit_core::observe_appearance();
-        ferrokit_core::set_event_sink(|event| match event {
-            ferrokit_core::Event::AppearanceChanged => emit(AppEvent::AppearanceChanged),
-            // A model queued events: deliver them on the next pass (they
-            // arrive inside AppKit callbacks).
-            ferrokit_core::Event::Redraw => later(models::drain_all),
-            _ => {}
-        });
 
         // Startup runs before the run loop exists, so it needs its own
         // autorelease pool (see `later`).
@@ -1371,6 +1356,83 @@ impl App {
             });
         }
         app.run();
+    }
+}
+
+thread_local! {
+    static RUNTIME: Cell<bool> = const { Cell::new(false) };
+}
+
+/// What Ferrokit's views need wherever they're shown (an app's windows, or
+/// [`embed`]ded in an app extension): layout after each batch of changes,
+/// models' queued events delivered, appearance changes heard. Once.
+fn start_runtime() {
+    if RUNTIME.with(|r| r.replace(true)) {
+        return;
+    }
+    after_batch(|| {
+        motion::run_layout(|| {
+            if view::LAYOUT_DIRTY.with(Cell::get) {
+                relayout_all();
+            }
+        });
+    });
+    ferrokit_core::observe_appearance();
+    ferrokit_core::set_event_sink(|event| match event {
+        ferrokit_core::Event::AppearanceChanged => emit(AppEvent::AppearanceChanged),
+        // A model queued events: deliver them on the next pass (they
+        // arrive inside AppKit callbacks).
+        ferrokit_core::Event::Redraw => later(models::drain_all),
+        _ => {}
+    });
+}
+
+/// Ferrokit views in an `NSView` of their own, for a place that isn't a
+/// Ferrokit window: an app extension's view controller (see
+/// [`PreviewExtension`]), or a view an AppKit program made itself.
+///
+/// The view lays its content out whenever its size changes; give it a
+/// frame, or an autoresizing mask in its superview. Dropping the
+/// `Embedded` tears the views down (their effects stop) and removes the
+/// view from its superview.
+///
+/// ```no_run
+/// use ferrokit::*;
+/// let embedded = embed(text("Hello"));
+/// let view = embedded.ns_view();
+/// // view.setFrameSize(…); some_superview.addSubview(&view);
+/// # let _ = view;
+/// ```
+#[must_use = "dropping it removes the views"]
+pub struct Embedded {
+    root: Retained<NSView>,
+}
+
+/// Builds `view` into a new [`Embedded`] `NSView` (on the main thread), at
+/// the view's ideal size until it's given another.
+pub fn embed(view: impl View) -> Embedded {
+    start_runtime();
+    let (root, _) = objc2::rc::autoreleasepool(|_| host_view(AnyView::new(view)));
+    Embedded { root }
+}
+
+impl Embedded {
+    /// The `NSView` holding the views (flipped: its origin is top left).
+    pub fn ns_view(&self) -> Retained<NSView> {
+        self.root.clone()
+    }
+}
+
+impl std::fmt::Debug for Embedded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Embedded").field("size", &self.root.frame().size).finish()
+    }
+}
+
+impl Drop for Embedded {
+    fn drop(&mut self) {
+        self.root.removeFromSuperview();
+        drop_hosted(&self.root);
     }
 }
 
