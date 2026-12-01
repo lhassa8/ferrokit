@@ -402,6 +402,7 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 - `pub fn font(mut self, font: crate::Font) -> Self`: Its font: a text style (`Font::title()`, `Font::caption()`) or a custom one.
 - `pub fn color(mut self, color: impl crate::IntoValue<crate::Color>) -> Self`: Its colour (`Color::Secondary` for less prominent text), or a closure computing it from signals (a balance red when it's negative).
 - `pub fn truncate(mut self) -> Self`: On one line, shortened with "…" when there isn't room for it all, instead of pushing past its row (a file's path, a long value). With `.min_width(w)` it shrinks to `w` and no further, so a status line beside a fixed-width row stays readable.
+- `pub fn wrap(mut self) -> Self`: Wraps onto as many lines as it needs within the width it's given (a paragraph, a description, an error message), growing taller as it narrows. Without it, text stays on one line. Its width is that of one long line until something narrows it: a window, a column, a row beside other views, or `.width(w)`.
 
 ## controls
 

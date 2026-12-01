@@ -969,7 +969,9 @@ pub(crate) fn host_view(view: view::AnyView) -> (Retained<NSView>, NSSize) {
     // SAFETY: NSView's designated initialiser.
     let root: Retained<RootView> = unsafe { msg_send![RootView::alloc(mtm), initWithFrame: NSRect::new(NSPoint::ZERO, NSSize::new(100.0, 100.0))] };
     let node = batch(|| Node::build_owned(view, &mut Cx::new(Retained::into_super(root.clone()))));
-    let size = layout::ideal(&node);
+    // (As tall as it needs at its width: wrapping text in it wraps there.)
+    let mut size = layout::ideal(&node);
+    size.h = layout::height_at(&node, size.w);
     ROOTS.with_borrow_mut(|r| r.push((root.clone(), node)));
     root.setFrameSize(NSSize::new(size.w.ceil(), size.h.ceil()));
     (Retained::into_super(root), NSSize::new(size.w.ceil(), size.h.ceil()))
@@ -980,7 +982,7 @@ pub(crate) fn hosted_ideal(root: &NSView) -> Option<NSSize> {
     ROOTS.with_borrow(|r| {
         let (_, node) = r.iter().find(|(v, _)| std::ptr::eq(&***v as *const NSView, root as *const NSView))?;
         let s = layout::ideal(node);
-        Some(NSSize::new(s.w.ceil(), s.h.ceil()))
+        Some(NSSize::new(s.w.ceil(), layout::height_at(node, s.w).ceil()))
     })
 }
 

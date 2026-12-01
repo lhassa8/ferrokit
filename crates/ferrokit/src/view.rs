@@ -222,6 +222,9 @@ pub(crate) struct Leaf {
     pub(crate) content: Rc<Cell<Option<Size>>>,
     /// Flexible only across its parent stack's axis (dividers).
     pub(crate) cross_only: bool,
+    /// Its height at a given width, for content whose height depends on
+    /// its width (wrapping text); `None` for everything else.
+    pub(crate) height_at: Option<Rc<dyn Fn(f64) -> f64>>,
 }
 
 /// What an effect needs to report that a leaf's content changed.
@@ -332,7 +335,7 @@ impl Node {
         let content = Rc::new(Cell::new(None));
         invalidate_layout();
         let key = Native::view_key(&view);
-        let node = Node::new(Kind::Leaf(Leaf { view, flex, min, content: content.clone(), cross_only: false }));
+        let node = Node::new(Kind::Leaf(Leaf { view, flex, min, content: content.clone(), cross_only: false, height_at: None }));
         crate::commands::register_leaf(key, &node.meta);
         let handle = LeafHandle { content, meta: node.meta.clone() };
         (node, handle)
@@ -345,6 +348,14 @@ impl Node {
         let mut node = owner.with(|| view.build_node(cx));
         node.owner = Some(owner);
         node
+    }
+
+    /// For a leaf whose height depends on its width (wrapping text): its
+    /// height at a width.
+    pub(crate) fn set_height_at(&mut self, f: impl Fn(f64) -> f64 + 'static) {
+        if let Kind::Leaf(l) = &mut self.kind {
+            l.height_at = Some(Rc::new(f));
+        }
     }
 
     pub(crate) fn own(&mut self, effect: Effect) {

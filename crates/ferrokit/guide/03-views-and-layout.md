@@ -38,6 +38,12 @@ let page = vstack((toolbar, divider(), text("Content").fill_width())).padding(16
   edge. A row holding truncating text gives up room before overflowing.
   Add `.min_width(w)` to keep it readable: it shrinks to `w` and no
   further, and the row's other truncating text gives up the rest.
+- `text(..).wrap()`: onto as many lines as it needs within the width it's
+  given (a paragraph, a description, an error message), and as tall as
+  those lines; narrower, it grows taller, and the views below it move.
+  Text stays on one line without it. Its width is one long line's until
+  something narrows it: the window, a column, a row beside other views, or
+  `.width(w)` (a popover's content, say).
 - A stack takes a tuple of up to 16 views, a `Vec<AnyView>`, or one view
   alone: `vstack(for_each(..))`. Past 16, group some in a nested stack or
   pass a `Vec<AnyView>`.
