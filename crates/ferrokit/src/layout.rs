@@ -157,6 +157,65 @@ fn stack_ideal(children: &[Node], axis: Axis, spacing: f64) -> Size {
     if axis == Axis::Horizontal { Size { w: a, h: c } } else { Size { w: c, h: a } }
 }
 
+/// The height `node` needs when it's `w` wide: its ideal height, except for
+/// wrapping text (`text(..).wrap()`) and what holds it, whose height
+/// depends on the width it's given.
+pub(crate) fn height_at(node: &Node, w: f64) -> f64 {
+    if node.meta.hidden.get() {
+        return 0.0;
+    }
+    if let Some(h) = node.fixed.1 {
+        return h;
+    }
+    if !wraps(node) {
+        return ideal(node).h;
+    }
+    let (px, py) = node.padding;
+    let iw = (w - 2.0 * px).max(0.0);
+    let inner = match &node.kind {
+        Kind::Leaf(l) => match &l.height_at {
+            Some(f) => f(iw).max(l.min.h),
+            None => return ideal(node).h,
+        },
+        Kind::Stack { axis: Axis::Vertical, spacing, children, .. } => column_height(&flat(children, false), *spacing, iw),
+        Kind::Group(g) => column_height(&flat(&g.borrow(), false), 0.0, iw),
+        Kind::Stack { axis: Axis::Horizontal, spacing, children, .. } => {
+            let kids = flat(children, false);
+            let widths = stack_lengths(&kids, Axis::Horizontal, *spacing, iw, None);
+            kids.iter().zip(&widths).map(|(c, cw)| height_at(c, *cw)).fold(0.0, f64::max)
+        }
+        Kind::Layers { children, .. } => flat(children, false).iter().map(|c| height_at(c, cross_width(c, iw, None))).fold(0.0, f64::max),
+        _ => return ideal(node).h,
+    };
+    (inner + 2.0 * py).max(node.min.1.unwrap_or(0.0))
+}
+
+/// The heights of a vertical stack's children together, `w` wide.
+fn column_height(kids: &[&Node], spacing: f64, w: f64) -> f64 {
+    let sum: f64 = kids.iter().map(|c| height_at(c, cross_width(c, w, Some(Axis::Vertical)))).sum();
+    sum + spacing * kids.len().saturating_sub(1) as f64
+}
+
+/// The width a child of a vertical stack (or of layers) gets out of `w`:
+/// all of it if it's flexible that way, else its ideal width, at most `w`.
+fn cross_width(c: &Node, w: f64, parent: Option<Axis>) -> f64 {
+    if flexible(c, Axis::Horizontal, parent) { w } else { ideal(c).w.min(w) }
+}
+
+/// Whether `node` holds wrapping text whose height follows its width.
+fn wraps(node: &Node) -> bool {
+    match &node.kind {
+        Kind::Leaf(l) => l.height_at.is_some(),
+        Kind::Stack { children, .. } | Kind::Layers { children, .. } => {
+            let mut any = false;
+            each_child(children, false, &mut |c| any |= wraps(c));
+            any
+        }
+        Kind::Group(g) => g.borrow().iter().any(wraps),
+        _ => false,
+    }
+}
+
 /// Column widths and row heights: the largest ideal cell in each.
 fn grid_tracks(rows: &[Vec<Node>]) -> (Vec<f64>, Vec<f64>) {
     let n_cols = rows.iter().map(Vec::len).max().unwrap_or(0);
@@ -333,13 +392,13 @@ fn place_body(node: &Node, x: f64, y: f64, w: f64, h: f64, top: f64, snap: &Snap
         Kind::Spacer => {}
         Kind::Scroll { scroll, doc, content } => {
             let visible = Native::place_scroll(scroll, out(snapped(ix, iy, iw, ih, snap)));
-            let mut size = Size { w: visible.w, h: ideal(content).h.max(visible.h) };
+            let mut size = Size { w: visible.w, h: height_at(content, visible.w).max(visible.h) };
             Native::set_size(doc, size);
             // Classic (always-shown) scroll bars appear once the document is
             // taller than the view and take its width: size it again to fit.
             let after = Native::visible_size(scroll);
             if (after.w - size.w).abs() > 0.25 {
-                size = Size { w: after.w, h: ideal(content).h.max(after.h) };
+                size = Size { w: after.w, h: height_at(content, after.w).max(after.h) };
                 Native::set_size(doc, size);
             }
             // The document is a container of its own.
@@ -442,25 +501,19 @@ fn place_stack(children: &[Node], axis: Axis, spacing: f64, align: Option<Align>
     let kids = flat(children, true);
     let len = if axis == Axis::Horizontal { w } else { h };
     let cross = if axis == Axis::Horizontal { h } else { w };
-    let ideals: Vec<Size> = kids.iter().map(|c| ideal(c)).collect();
-    let flex: Vec<bool> = kids.iter().map(|c| flexible(c, axis, Some(axis))).collect();
-    let mut lengths: Vec<f64> = ideals.iter().map(|s| along(*s, axis)).collect();
-    let used: f64 = lengths.iter().sum::<f64>() + spacing * kids.len().saturating_sub(1) as f64;
-    if len > used {
-        share(&mut lengths, &flex, len - spacing * kids.len().saturating_sub(1) as f64);
-    } else if len < used {
-        // Short of room: children that can shrink (truncating text, or rows
-        // holding it) give it up, in proportion to their length.
-        // A minimum length (`min_width`) is a floor: such a child shrinks
-        // to it and no further, and the others give up the rest.
-        let can: Vec<bool> = kids.iter().map(|c| shrinkable(c, axis)).collect();
-        let floors: Vec<f64> = kids.iter().map(|c| floor_along(c, axis)).collect();
-        shrink(&mut lengths, &can, &floors, used - len);
-    }
+    // A column's children are as tall as they need at the width they get
+    // (wrapping text grows taller as it narrows).
+    let lengths = stack_lengths(&kids, axis, spacing, len, (axis == Axis::Vertical).then_some(cross));
     let align = align.unwrap_or(if axis == Axis::Horizontal { Align::Center } else { Align::Start });
     let mut pos = 0.0;
-    for ((child, s), a) in kids.iter().zip(&ideals).zip(&lengths) {
-        let c = if flexible(child, cross_axis(axis), Some(axis)) { cross } else { across(*s, axis).min(cross) };
+    for (child, a) in kids.iter().zip(&lengths) {
+        let c = if flexible(child, cross_axis(axis), Some(axis)) {
+            cross
+        } else if axis == Axis::Horizontal {
+            height_at(child, *a).min(cross)
+        } else {
+            ideal(child).w.min(cross)
+        };
         let off = match align {
             Align::Start => 0.0,
             Align::Center => (cross - c) / 2.0,
@@ -473,6 +526,35 @@ fn place_stack(children: &[Node], axis: Axis, spacing: f64, align: Option<Align>
         }
         pos += a + spacing;
     }
+}
+
+/// The lengths a stack's children get along `axis` out of `len`: their
+/// ideal lengths (heights at the column's width `width`, for a column),
+/// flexible children sharing what's left, and shrinkable ones giving up
+/// room when there isn't enough.
+fn stack_lengths(kids: &[&Node], axis: Axis, spacing: f64, len: f64, width: Option<f64>) -> Vec<f64> {
+    let flex: Vec<bool> = kids.iter().map(|c| flexible(c, axis, Some(axis))).collect();
+    let mut lengths: Vec<f64> = kids
+        .iter()
+        .map(|c| match width {
+            Some(w) => height_at(c, cross_width(c, w, Some(axis))),
+            None => along(ideal(c), axis),
+        })
+        .collect();
+    let gaps = spacing * kids.len().saturating_sub(1) as f64;
+    let used: f64 = lengths.iter().sum::<f64>() + gaps;
+    if len > used {
+        share(&mut lengths, &flex, len - gaps);
+    } else if len < used {
+        // Short of room: children that can shrink (truncating or wrapping
+        // text, or rows holding it) give it up, in proportion to their
+        // length. A minimum length (`min_width`) is a floor: such a child
+        // shrinks to it and no further, and the others give up the rest.
+        let can: Vec<bool> = kids.iter().map(|c| shrinkable(c, axis)).collect();
+        let floors: Vec<f64> = kids.iter().map(|c| floor_along(c, axis)).collect();
+        shrink(&mut lengths, &can, &floors, used - len);
+    }
+    lengths
 }
 
 /// Takes `cut` from the lengths that can shrink, in proportion to each, but
@@ -528,7 +610,7 @@ fn floor_along(node: &Node, axis: Axis) -> f64 {
 }
 
 /// Whether `node` can be shorter than its ideal length along `axis`: a
-/// truncating text, or a stack or box holding one, with no fixed length that
+/// truncating or wrapping text, or a stack or box holding one, with no fixed length that
 /// way. A minimum length doesn't stop it; it shrinks down to it.
 fn shrinkable(node: &Node, axis: Axis) -> bool {
     let fixed = if axis == Axis::Horizontal { node.fixed.0 } else { node.fixed.1 };

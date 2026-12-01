@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Added: wrapping text**, `text(..).wrap()`: a paragraph wraps onto as many lines as it needs within the width it's given, in a column, a row, a scroll view or a popover, and grows taller as it narrows. Text stays on one line without it, as before (a long line used to run past the window's edge, cut off).
+
 ## 0.15.2 (2026-11-30): universal apps start on Intel Macs
 
 - **Fixed: the Intel half of a universal app stopped at launch** ("Library not loaded: @rpath/libswiftCoreMedia.dylib") when the app used video or other AVFoundation views. `cargo ferrokit bundle` now builds for the app's `min-macos` (15.0 unless set) instead of Rust's default for Intel, macOS 10.12, for which the linker loads Swift's libraries by `@rpath`. Rebuild and resubmit apps you've shipped universal. Found by CI's first run on an Intel Mac: Rowboat 1.0 and 1.1 in the App Store had it.

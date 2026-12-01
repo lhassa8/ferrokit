@@ -168,6 +168,7 @@ pub struct Text {
     look: TextLook,
     color: Option<crate::Value<crate::Color>>,
     truncates: bool,
+    wraps: bool,
 }
 
 impl Text {
@@ -191,6 +192,18 @@ impl Text {
     /// beside a fixed-width row stays readable.
     pub fn truncate(mut self) -> Self {
         self.truncates = true;
+        self.wraps = false;
+        self
+    }
+
+    /// Wraps onto as many lines as it needs within the width it's given
+    /// (a paragraph, a description, an error message), growing taller as it
+    /// narrows. Without it, text stays on one line. Its width is that of one
+    /// long line until something narrows it: a window, a column, a row
+    /// beside other views, or `.width(w)`.
+    pub fn wrap(mut self) -> Self {
+        self.wraps = true;
+        self.truncates = false;
         self
     }
 }
@@ -241,10 +254,20 @@ impl View for Text {
             field.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingTail);
             field.setMaximumNumberOfLines(1);
         }
+        if self.wraps {
+            field.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByWordWrapping);
+            field.setMaximumNumberOfLines(0);
+            if let Some(cell) = field.cell() {
+                cell.setWraps(true);
+            }
+        }
         let view: Retained<NSView> = Retained::into_super(Retained::into_super(field.clone()));
         let (mut node, handle) = Node::leaf(cx, view.clone(), (false, false), Size::default());
-        if self.truncates {
+        if self.truncates || self.wraps {
             node.shrinks = true;
+        }
+        if self.wraps {
+            node.set_height_at(wrapped_height(field.clone()));
         }
         match self.content {
             crate::Value::Fixed(s) => field.setStringValue(&NSString::from_str(&s)),
@@ -268,7 +291,16 @@ impl View for Text {
 /// Text: fixed (`text("Packing list")`), or computed from signals and
 /// updated in place (`text(move || format!("{} left", left.get()))`).
 pub fn text(content: impl crate::IntoValue<String>) -> Text {
-    Text { content: content.into_value(), look: TextLook::default(), color: None, truncates: false }
+    Text { content: content.into_value(), look: TextLook::default(), color: None, truncates: false, wraps: false }
+}
+
+/// How tall wrapping text is at a width: its lines wrapped within it.
+fn wrapped_height(field: Retained<NSTextField>) -> impl Fn(f64) -> f64 + 'static {
+    move |w| {
+        let Some(cell) = field.cell() else { return 0.0 };
+        let bounds = objc2_foundation::NSRect::new(objc2_foundation::NSPoint::ZERO, objc2_foundation::NSSize::new(w.max(1.0), 1.0e7));
+        cell.cellSizeForBounds(bounds).height.ceil()
+    }
 }
 
 define_class!(

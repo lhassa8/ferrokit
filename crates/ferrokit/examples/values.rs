@@ -4,7 +4,8 @@
 //! modifier; truncating text; minimum sizes; button symbols; accessibility
 //! values; a lone `for_each` in a stack. 0.13: tooltips and accessibility
 //! labels from closures, fixed values for `progress` and `gauge`,
-//! `popover_on` on any view, and model ids chosen by Ferrokit.
+//! `popover_on` on any view, and model ids chosen by Ferrokit. 0.16:
+//! wrapping text (`text(..).wrap()`).
 //! `cargo run -p ferrokit --example values`; `CHECK=all` runs the checks.
 
 use ferrokit::*;
@@ -251,8 +252,106 @@ mod self_checks {
             c2("accessibility-value", value.as_deref() == Some("2 taps"), format!("{value:?}"));
             let named = tap.as_ref().and_then(|v| objc2_app_kit::NSAccessibility::accessibilityLabel(&**v)).map(|l| l.to_string());
             c2("clickable-label-follows", named.as_deref() == Some("Tapper 2"), format!("{named:?}"));
-            eprintln!("[check] done, {} failed", failed2.get());
-            std::process::exit(if failed2.get() == 0 { 0 } else { 1 });
+            wrap_checks(c2.clone(), failed2.clone());
         });
+    }
+
+    /// Records a check: its name, whether it passed, and what it saw.
+    type Check = std::rc::Rc<dyn Fn(&str, bool, String)>;
+
+    /// Every text field in any of the app's windows (popovers included).
+    fn any_field(text: &str) -> Option<Retained<objc2_app_kit::NSTextField>> {
+        let app = objc2_app_kit::NSApplication::sharedApplication(objc2::MainThreadMarker::new().unwrap());
+        fn all(v: &NSView, out: &mut Vec<Retained<NSView>>) {
+            for s in v.subviews().iter() {
+                out.push(s.clone());
+                all(&s, out);
+            }
+        }
+        app.windows().iter().find_map(|win| {
+            let mut out = Vec::new();
+            let content: Retained<NSView> = win.contentView()?;
+            all(&content, &mut out);
+            out.into_iter().filter_map(|v| v.downcast::<objc2_app_kit::NSTextField>().ok()).find(|f| f.stringValue().to_string().starts_with(text))
+        })
+    }
+
+    /// `text(..).wrap()`: wrapping text in a column, in a row beside a
+    /// label, in a scroll view and in a popover, as tall as its lines need at
+    /// the width it's given; narrower or wider, or with new text, the views
+    /// below follow.
+    fn wrap_checks(c: Check, failed: std::rc::Rc<Cell<u32>>) {
+        const PARA: &str = "Wrapping text: a paragraph long enough to need several lines in a window three hundred points wide.";
+        let words = Signal::new(PARA.to_string());
+        let popped = Signal::new(false);
+        let win = open(Window::new("Wrap").size(300.0, 460.0).view(
+            vstack((
+                text(move || words.get()).wrap(),
+                text("Below the paragraph"),
+                hstack((text("Key:"), text("Beside a key, this text wraps in the room the row leaves it.").wrap())).alignment(Align::Start).spacing(8.0),
+                scroll(vstack(text("In a scroll view, wrapping text makes the document as tall as all of its lines need, so none of them is cut off.").wrap()).padding(4.0)).height(50.0),
+                text("Pop").popover_on(Edge::Below, &popped, || vstack(text("In a popover of a fixed width, wrapping text sets its height.").wrap()).width(160.0).padding(8.0)),
+            ))
+            .spacing(8.0)
+            .padding(16.0),
+        ));
+        later(300, move || {
+            let w = win.ns();
+            let line = field(w, "Key:").unwrap().frame().size.height;
+            let para = field(w, "Wrapping text").unwrap().frame();
+            let below = field(w, "Below the paragraph").unwrap().frame();
+            c(
+                "wrap-column",
+                para.size.width <= 268.5 && para.size.height >= 2.5 * line && below.origin.y >= para.origin.y + para.size.height,
+                format!("{:.0} × {:.0} in 268 (a line is {line:.0}); the next view at {:.0}, the paragraph ends at {:.0}", para.size.width, para.size.height, below.origin.y, para.origin.y + para.size.height),
+            );
+            let (key, beside) = (field(w, "Key:").unwrap().frame(), field(w, "Beside a key").unwrap().frame());
+            c(
+                "wrap-row",
+                beside.origin.x >= key.origin.x + key.size.width + 7.5 && beside.origin.x + beside.size.width <= 284.5 && beside.size.height >= 1.5 * line,
+                format!("key ends at {:.0}; the text at {:.0}, {:.0} × {:.0}", key.origin.x + key.size.width, beside.origin.x, beside.size.width, beside.size.height),
+            );
+            let scrolled = field(w, "In a scroll view").unwrap();
+            // SAFETY: reading a view's superview on the main thread.
+            let doc = unsafe { scrolled.superview() }.map(|d| d.frame().size.height).unwrap_or(0.0);
+            let bottom = scrolled.frame().origin.y + scrolled.frame().size.height;
+            c("wrap-scroll", scrolled.frame().size.height >= 1.5 * line && doc >= bottom, format!("text {:.0} tall, ends at {bottom:.0}; document {doc:.0} tall", scrolled.frame().size.height));
+            popped.set(true);
+            later(400, move || {
+                let pop = any_field("In a popover");
+                let fits = pop.as_ref().map(|f| (f.frame(), unsafe { f.superview() }.map(|r| r.frame().size.height).unwrap_or(0.0)));
+                c(
+                    "wrap-popover",
+                    fits.is_some_and(|(f, root)| f.size.height >= 1.5 * line && root >= f.origin.y + f.size.height),
+                    format!("{:?}", fits.map(|(f, root)| (f.size.width, f.size.height, root))),
+                );
+                popped.set(false);
+                win.set_size(500.0, 460.0);
+                later(300, move || {
+                    let (para2, below2) = (field(w_of(&win), "Wrapping text").unwrap().frame(), field(w_of(&win), "Below the paragraph").unwrap().frame());
+                    c(
+                        "wrap-resize",
+                        para2.size.width > 400.0 && para2.size.height < para.size.height && (below2.origin.y - (para2.origin.y + para2.size.height + 8.0)).abs() < 1.0,
+                        format!("500 wide: {:.0} × {:.0} (was {:.0} tall); the next view at {:.0}", para2.size.width, para2.size.height, para.size.height, below2.origin.y),
+                    );
+                    words.set("Wrapping text, now short.".into());
+                    later(300, move || {
+                        let (para3, below3) = (field(w_of(&win), "Wrapping text").unwrap().frame(), field(w_of(&win), "Below the paragraph").unwrap().frame());
+                        c(
+                            "wrap-follows-text",
+                            (para3.size.height - line).abs() < 1.0 && (below3.origin.y - (para3.origin.y + para3.size.height + 8.0)).abs() < 1.0,
+                            format!("one line: {:.0} tall; the next view at {:.0}", para3.size.height, below3.origin.y),
+                        );
+                        win.close();
+                        eprintln!("[check] done, {} failed", failed.get());
+                        std::process::exit(if failed.get() == 0 { 0 } else { 1 });
+                    });
+                });
+            });
+        });
+    }
+
+    fn w_of(w: &WindowRef) -> &NSWindow {
+        w.ns()
     }
 }
