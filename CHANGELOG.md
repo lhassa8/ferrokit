@@ -4,6 +4,7 @@
 
 - **Added: `Outline::on_activate`**, called with an item's id when it's double-clicked (opening it, as in the Finder). From Rowboat's App Databases window.
 - **Added: `OpenOptions::starting_in`, `message` and `prompt`**: an Open panel that shows a given folder first (a hidden one too, like `~/Library/...`), says what to choose and why, and titles its button ("Allow"), for asking the user for a folder the app needs.
+- **Changed: forms' help and footers wrap** (`FormRow::help`, `Section::footer`) within the form's width, in both styles, instead of running on one line past its edge. Grids narrow a column holding truncating or wrapping text when there isn't room, as stacks already did.
 - **Added: wrapping text**, `text(..).wrap()`: a paragraph wraps onto as many lines as it needs within the width it's given, in a column, a row, a scroll view or a popover, and grows taller as it narrows. Text stays on one line without it, as before (a long line used to run past the window's edge, cut off).
 
 ## 0.15.2 (2026-11-30): universal apps start on Intel Macs

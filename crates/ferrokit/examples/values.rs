@@ -343,11 +343,50 @@ mod self_checks {
                             format!("one line: {:.0} tall; the next view at {:.0}", para3.size.height, below3.origin.y),
                         );
                         win.close();
-                        eprintln!("[check] done, {} failed", failed.get());
-                        std::process::exit(if failed.get() == 0 { 0 } else { 1 });
+                        form_wrap_checks(c.clone(), failed.clone());
                     });
                 });
             });
+        });
+    }
+
+    /// Forms' help and footers wrap within the form's width, in both
+    /// styles, and the rows after them move down to make room.
+    fn form_wrap_checks(c: Check, failed: std::rc::Rc<Cell<u32>>) {
+        const HELP: &str = "Help: a long explanation under a row that needs more than one line in a narrow window.";
+        const FOOTER: &str = "Footer: what this section's settings do, explained at a length that cannot fit on one line here.";
+        let flag = Signal::new(true);
+        let make = |tag: &'static str| {
+            form(vec![
+                section("One", vec![form_row(&format!("{tag} row"), toggle("", &flag)).help(&format!("{tag} {HELP}")), form_row(&format!("{tag} short"), toggle("", &flag)).help(&format!("{tag} short help."))])
+                    .footer(&format!("{tag} {FOOTER}")),
+                section("Two", vec![form_row(&format!("{tag} next"), toggle("", &flag))]),
+            ])
+        };
+        let win = open(Window::new("Form wrap").size(320.0, 700.0).view(vstack((make("Grouped"), make("Columns").style(FormStyle::Columns))).spacing(20.0).padding(16.0)));
+        later(300, move || {
+            let w = w_of(&win);
+            for (tag, name) in [("Grouped", "form-wrap-grouped"), ("Columns", "form-wrap-columns")] {
+                let line = field(w, &format!("{tag} short help")).unwrap().frame().size.height;
+                let help = field(w, &format!("{tag} Help:")).unwrap().frame();
+                let footer = field(w, &format!("{tag} Footer:")).unwrap().frame();
+                let next_row = field(w, &format!("{tag} short")).unwrap().frame();
+                let next_section = field(w, &format!("{tag} next")).unwrap().frame();
+                let inside = |r: objc2_foundation::NSRect| r.origin.x + r.size.width <= 304.5;
+                c(
+                    name,
+                    help.size.height >= 1.8 * line && footer.size.height >= 1.8 * line && inside(help) && inside(footer)
+                        && next_row.origin.y >= help.origin.y + help.size.height && next_section.origin.y >= footer.origin.y + footer.size.height,
+                    format!(
+                        "a line {line:.0}; help {:.0} × {:.0} ends at x {:.0}, the next row at y {:.0} (help ends {:.0}); footer {:.0} × {:.0} ends at x {:.0}, the next section at y {:.0} (footer ends {:.0})",
+                        help.size.width, help.size.height, help.origin.x + help.size.width, next_row.origin.y, help.origin.y + help.size.height,
+                        footer.size.width, footer.size.height, footer.origin.x + footer.size.width, next_section.origin.y, footer.origin.y + footer.size.height
+                    ),
+                );
+            }
+            win.close();
+            eprintln!("[check] done, {} failed", failed.get());
+            std::process::exit(if failed.get() == 0 { 0 } else { 1 });
         });
     }
 

@@ -1469,7 +1469,7 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 
 `pub struct FormRow`: A row of a `section`: a label and its control (`form_row`), or content across the row (`form_content`).
 
-- `pub fn help(mut self, text: &str) -> Self`: A line of smaller text under the row, saying more about it.
+- `pub fn help(mut self, text: &str) -> Self`: Smaller text under the row, saying more about it (wrapped within the form's width).
 
 ### `FormStyle`
 
@@ -1482,7 +1482,7 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 
 `pub struct Section`: A group of rows in a `form`, with a title (`""` for none).
 
-- `pub fn footer(mut self, text: &str) -> Self`: Smaller text under the section: what its settings do.
+- `pub fn footer(mut self, text: &str) -> Self`: Smaller text under the section: what its settings do (wrapped within the form's width).
 
 ## quicklook
 

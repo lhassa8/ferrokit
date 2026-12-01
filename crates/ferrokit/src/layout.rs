@@ -185,6 +185,10 @@ pub(crate) fn height_at(node: &Node, w: f64) -> f64 {
             kids.iter().zip(&widths).map(|(c, cw)| height_at(c, *cw)).fold(0.0, f64::max)
         }
         Kind::Layers { children, .. } => flat(children, false).iter().map(|c| height_at(c, cross_width(c, iw, None))).fold(0.0, f64::max),
+        Kind::Grid { spacing, rows, .. } => {
+            let (_, rws) = grid_layout(rows, *spacing, iw);
+            rws.iter().sum::<f64>() + spacing.1 * rws.len().saturating_sub(1) as f64
+        }
         _ => return ideal(node).h,
     };
     (inner + 2.0 * py).max(node.min.1.unwrap_or(0.0))
@@ -212,6 +216,7 @@ fn wraps(node: &Node) -> bool {
             any
         }
         Kind::Group(g) => g.borrow().iter().any(wraps),
+        Kind::Grid { rows, .. } => rows.iter().flatten().any(wraps),
         _ => false,
     }
 }
@@ -631,22 +636,16 @@ fn shrinkable(node: &Node, axis: Axis) -> bool {
 
 fn place_grid(rows: &[Vec<Node>], spacing: (f64, f64), align: &[Align], r: [f64; 4], snap: &Snap) {
     let [x, y, w, h] = r;
-    let (mut cols, mut rws) = grid_tracks(rows);
-    let n_cols = cols.len();
-    let col_flex: Vec<bool> =
-        (0..n_cols).map(|i| rows.iter().any(|row| row.get(i).is_some_and(|c| flexible(c, Axis::Horizontal, None)))).collect();
+    let (cols, mut rws) = grid_layout(rows, spacing, w);
     let row_flex: Vec<bool> = rows.iter().map(|row| row.iter().any(|c| flexible(c, Axis::Vertical, None))).collect();
-    let used_w = cols.iter().sum::<f64>() + spacing.0 * n_cols.saturating_sub(1) as f64;
     let used_h = rws.iter().sum::<f64>() + spacing.1 * rws.len().saturating_sub(1) as f64;
-    distribute(&mut cols, &col_flex, w - used_w);
     distribute(&mut rws, &row_flex, h - used_h);
     let mut cy = y;
     for (row, rh) in rows.iter().zip(&rws) {
         let mut cx = x;
         for (i, (cell, cw)) in row.iter().zip(&cols).enumerate() {
-            let s = ideal(cell);
-            let cell_w = if flexible(cell, Axis::Horizontal, None) { *cw } else { s.w.min(*cw) };
-            let cell_h = if flexible(cell, Axis::Vertical, None) { *rh } else { s.h.min(*rh) };
+            let cell_w = grid_cell_width(cell, *cw);
+            let cell_h = if flexible(cell, Axis::Vertical, None) { *rh } else { height_at(cell, cell_w).min(*rh) };
             // Cells align per column (leading by default), centred vertically.
             let dx = match align.get(i).copied().unwrap_or(Align::Start) {
                 Align::Start => 0.0,
@@ -658,6 +657,31 @@ fn place_grid(rows: &[Vec<Node>], spacing: (f64, f64), align: &[Align], r: [f64;
         }
         cy += rh + spacing.1;
     }
+}
+
+/// A grid's column widths in `w` (flexible columns sharing what's left;
+/// columns holding truncating or wrapping text giving up room when there
+/// isn't enough), and its row heights at those widths.
+fn grid_layout(rows: &[Vec<Node>], spacing: (f64, f64), w: f64) -> (Vec<f64>, Vec<f64>) {
+    let (mut cols, _) = grid_tracks(rows);
+    let n_cols = cols.len();
+    let column = |i: usize| rows.iter().filter_map(move |row| row.get(i));
+    let col_flex: Vec<bool> = (0..n_cols).map(|i| column(i).any(|c| flexible(c, Axis::Horizontal, None))).collect();
+    let used_w = cols.iter().sum::<f64>() + spacing.0 * n_cols.saturating_sub(1) as f64;
+    if w < used_w {
+        let can: Vec<bool> = (0..n_cols).map(|i| column(i).any(|c| shrinkable(c, Axis::Horizontal))).collect();
+        let floors: Vec<f64> = (0..n_cols).map(|i| column(i).map(|c| floor_along(c, Axis::Horizontal)).fold(0.0, f64::max)).collect();
+        shrink(&mut cols, &can, &floors, used_w - w);
+    } else {
+        distribute(&mut cols, &col_flex, w - used_w);
+    }
+    let rws = rows.iter().map(|row| row.iter().zip(&cols).map(|(c, cw)| height_at(c, grid_cell_width(c, *cw))).fold(0.0, f64::max)).collect();
+    (cols, rws)
+}
+
+/// A cell's width in a column `cw` wide.
+fn grid_cell_width(cell: &Node, cw: f64) -> f64 {
+    if flexible(cell, Axis::Horizontal, None) { cw } else { ideal(cell).w.min(cw) }
 }
 
 #[cfg(test)]

@@ -34,7 +34,8 @@ pub struct FormRow {
 }
 
 impl FormRow {
-    /// A line of smaller text under the row, saying more about it.
+    /// Smaller text under the row, saying more about it (wrapped within
+    /// the form's width).
     pub fn help(mut self, text: &str) -> Self {
         self.help = Some(text.into());
         self
@@ -60,7 +61,8 @@ pub struct Section {
 }
 
 impl Section {
-    /// Smaller text under the section: what its settings do.
+    /// Smaller text under the section: what its settings do (wrapped
+    /// within the form's width).
     pub fn footer(mut self, text: &str) -> Self {
         self.footer = Some(text.into());
         self
@@ -114,8 +116,10 @@ impl View for Built {
     }
 }
 
+/// A row's help or a section's footer: smaller, secondary text, wrapped
+/// within the form's width.
 fn caption(s: &str) -> AnyView {
-    AnyView::new(text(s).font(Font::caption()).color(Color::Secondary))
+    AnyView::new(text(s).wrap().font(Font::caption()).color(Color::Secondary))
 }
 
 /// Builds a row's label and control, naming the control by the label for

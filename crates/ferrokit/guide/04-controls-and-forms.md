@@ -162,8 +162,9 @@ A spinner spins while its closure returns `None` and fills a circle with
 `form` lays out labelled rows in sections, as Mac settings do. Each
 `form_row(label, control)` names its control for VoiceOver by the label
 (unless the control has a name of its own); `form_content(view)` is a row
-with no label; `.help("…")` adds a line of smaller text under a row, and a
-section's `.footer("…")` one under the section.
+with no label; `.help("…")` adds smaller text under a row, and a
+section's `.footer("…")` under the section. Both wrap within the form's
+width, so they can explain as much as they need to.
 
 ```rust,no_run
 use ferrokit::*;
