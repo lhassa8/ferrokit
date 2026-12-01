@@ -316,6 +316,13 @@ pub struct OpenOptions {
     pub multiple: bool,
     /// Choose folders instead of files.
     pub directories: bool,
+    /// The folder the panel shows first (it can be a hidden one, like
+    /// `~/Library/...`); `None`: the last one the user chose.
+    pub folder: Option<PathBuf>,
+    /// A line at the top of the panel saying what to choose and why.
+    pub message: Option<String>,
+    /// The title of the panel's choose button ("Open" unless set).
+    pub prompt: Option<String>,
 }
 
 impl OpenOptions {
@@ -339,6 +346,25 @@ impl OpenOptions {
     /// Folders instead of files.
     pub fn directories(mut self) -> Self {
         self.directories = true;
+        self
+    }
+
+    /// Shows `folder` first (asking for a folder the app needs: "choose
+    /// this folder to let the app read it").
+    pub fn starting_in(mut self, folder: impl Into<PathBuf>) -> Self {
+        self.folder = Some(folder.into());
+        self
+    }
+
+    /// A line at the top of the panel saying what to choose and why.
+    pub fn message(mut self, text: &str) -> Self {
+        self.message = Some(text.into());
+        self
+    }
+
+    /// The choose button's title ("Allow", "Import") instead of "Open".
+    pub fn prompt(mut self, title: &str) -> Self {
+        self.prompt = Some(title.into());
         self
     }
 }
@@ -398,6 +424,15 @@ fn open_panel_parts(options: OpenOptions, on_done: impl FnOnce(Option<Vec<PathBu
     panel.setCanChooseFiles(!options.directories);
     if let Some(types) = content_types(&options.extensions) {
         panel.setAllowedContentTypes(&types);
+    }
+    if let Some(folder) = &options.folder {
+        panel.setDirectoryURL(Some(&objc2_foundation::NSURL::fileURLWithPath(&NSString::from_str(&folder.to_string_lossy()))));
+    }
+    if let Some(m) = &options.message {
+        panel.setMessage(Some(&NSString::from_str(m)));
+    }
+    if let Some(p) = &options.prompt {
+        panel.setPrompt(Some(&NSString::from_str(p)));
     }
     let done = once(on_done);
     let p = panel.clone();

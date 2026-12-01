@@ -7052,6 +7052,19 @@ fn panel_checks(events: Rc<RefCell<Vec<AppEvent>>>) {
     }
     after_events(move || {
         let w = dialogs_window();
+        // A folder to choose, shown first, with a message and a button title.
+        let dir = std::env::temp_dir().join("ferrokit-check");
+        let _ = std::fs::create_dir_all(&dir);
+        open_panel(&w, OpenOptions::new().directories().starting_in(&dir).message("Choose the folder").prompt("Allow"), |_| {});
+        let folder_panel = w.ns().attachedSheet().and_then(|s| s.downcast::<objc2_app_kit::NSOpenPanel>().ok());
+        let shown = folder_panel.as_ref().map(|p| {
+            let folder = p.directoryURL().and_then(|u| u.path()).map(|s| std::path::PathBuf::from(s.to_string()));
+            (folder.and_then(|f| f.canonicalize().ok()) == dir.canonicalize().ok(), Some(p.message().to_string()), p.prompt().to_string(), p.canChooseDirectories() && !p.canChooseFiles())
+        });
+        if let Some(p) = &folder_panel {
+            unsafe { p.cancel(None) };
+        }
+        check("open-panel-folder", shown == Some((true, Some("Choose the folder".into()), "Allow".into(), true)), format!("(starts in the folder, message, prompt, folders only): {shown:?}"));
         check(
             "open-panel",
             panel.is_some() && types == 2 && multiple && result.get_untracked() == Some(None) && w.ns().attachedSheet().is_none(),

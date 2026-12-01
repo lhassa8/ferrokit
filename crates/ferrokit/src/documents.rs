@@ -790,7 +790,7 @@ pub(crate) fn file_items() -> (Vec<MenuItem>, Vec<MenuItem>) {
 pub fn choose_documents() {
     let Some(opener) = OPENER.with_borrow(Clone::clone) else { return };
     let app = NSApplication::sharedApplication(mtm());
-    let options = OpenOptions { extensions: opener.extensions(), multiple: true, directories: false };
+    let options = OpenOptions { extensions: opener.extensions(), multiple: true, directories: false, ..OpenOptions::default() };
     let open_each = |paths: Option<Vec<PathBuf>>| paths.into_iter().flatten().for_each(|p| open_reporting(&p));
     match app.keyWindow().or_else(|| app.mainWindow()) {
         Some(w) => open_panel(&crate::WindowRef::from_ns(&w), options, open_each),

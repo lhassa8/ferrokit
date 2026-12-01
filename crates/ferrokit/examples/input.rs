@@ -38,6 +38,7 @@ struct Form {
     saves: Signal<u32>,
     query: Signal<String>,
     submits: Signal<u32>,
+    opened: Signal<Option<String>>,
 }
 
 const CITIES: [(&str, &str); 5] = [("Lisbon", "Portugal"), ("Osaka", "Japan"), ("Toronto", "Canada"), ("Nairobi", "Kenya"), ("Berlin", "Germany")];
@@ -56,6 +57,7 @@ fn main() {
         saves: Signal::new(0),
         query: Signal::new(String::new()),
         submits: Signal::new(0),
+        opened: Signal::new(None),
     };
     let editor = TextModel::new("");
     let cities = Rc::new(TableModel::new(vec![
@@ -86,7 +88,7 @@ fn main() {
         text_editor(&editor).bind(&f.notes).accessibility_label("Notes").height(90.0),
         hstack((
             table(&cities).on_select(move |rows| f.row.set(rows.first().copied())).accessibility_label("Cities").height(130.0),
-            sidebar(places, |p: &Place| p.name.clone()).icon(|p: &Place| (p.id != "places").then(|| "mappin".to_string())).selection(&f.place).width(160.0),
+            sidebar(places, |p: &Place| p.name.clone()).icon(|p: &Place| (p.id != "places").then(|| "mappin".to_string())).selection(&f.place).on_activate(move |id: &String| f.opened.set(Some(id.clone()))).width(160.0),
         ))
         .spacing(10.0),
         hstack((
@@ -317,7 +319,29 @@ mod self_checks {
                         let (c, w) = (c9.clone(), w.clone());
                         later(200, move || {
                             c("sidebar-click-and-arrow", clicked.as_deref() == Some("home") && untrack(|| f.place.get()).as_deref() == Some("work"), format!("click {clicked:?}, then ↓ {:?}", untrack(|| f.place.get())));
-                            server_input(w, f, c10, c11, failed);
+                            // A double-click on Gym: the outline's on_activate.
+                            if let Some(o) = first::<objc2_app_kit::NSOutlineView>(w.ns()) {
+                                let row = (0..o.numberOfRows()).rfind(|&r| o.levelForRow(r) == 1).unwrap_or(3);
+                                // (A double-click as AppKit's own entry point takes it: the
+                                // outline's mouseDown with a click count of 1, then 2, on the
+                                // same row, each mouse-up queued first for the tracking loop
+                                // to end on. Posted through the event queue, the pair isn't
+                                // seen as a double-click.)
+                                let r = o.rectOfRow(row);
+                                let at = o.convertPoint_toView(objc2_foundation::NSPoint::new(r.origin.x + 40.0, r.origin.y + r.size.height / 2.0), None);
+                                let event = |kind, clicks| {
+                                    objc2_app_kit::NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(kind, at, objc2_app_kit::NSEventModifierFlags::empty(), 0.0, w.ns().windowNumber(), None, 0, clicks, 1.0).unwrap()
+                                };
+                                let app = objc2_app_kit::NSApplication::sharedApplication(objc2::MainThreadMarker::new().unwrap());
+                                for clicks in [1, 2] {
+                                    app.postEvent_atStart(&event(objc2_app_kit::NSEventType::LeftMouseUp, clicks), false);
+                                    o.mouseDown(&event(objc2_app_kit::NSEventType::LeftMouseDown, clicks));
+                                }
+                            }
+                            later(300, move || {
+                                c("outline-activate", untrack(|| f.opened.get()).as_deref() == Some("gym"), format!("double-click on Gym → {:?}", untrack(|| f.opened.get())));
+                                server_input(w, f, c10, c11, failed);
+                            });
                         });
                     }
                 }),

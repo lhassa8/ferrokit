@@ -687,6 +687,7 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 `pub struct Outline<T: Identifiable + 'static>`: A native outline view over a tree (see the module docs).
 
 - `pub fn expanded(mut self) -> Self`: Every item shown expanded, each time the tree changes (a plan, a document's outline: trees read whole).
+- `pub fn on_activate(mut self, f: impl Fn(&T::Id) + 'static) -> Self`: Called with an item's id when it's double-clicked (opening it, as in the Finder). Return opens the selection through a window's default button, as Mac apps do.
 - `pub fn transparent_background(mut self) -> Self`: No background of its own: the rows sit on whatever is behind the outline (a card, a tinted panel), as a sidebar's do. Without it an outline draws the system's content background, which in Dark Mode differs from a card's control background.
 - `pub fn icon(mut self, f: impl Fn(&T) -> Option<String> + 'static) -> Self`: An SF Symbol per item (or `None`).
 - `pub fn icon_color(mut self, f: impl Fn(&T) -> Option<crate::Color> + 'static) -> Self`: A colour per item's icon (or `None` for the sidebar's own), as Mail's mailboxes and Reminders' lists show theirs.
@@ -918,10 +919,16 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 - `pub extensions: Vec<String>`: File name extensions to allow (e.g. `["csv", "txt"]`); empty: any.
 - `pub multiple: bool`: Allow choosing several files.
 - `pub directories: bool`: Choose folders instead of files.
+- `pub folder: Option<PathBuf>`: The folder the panel shows first (it can be a hidden one, like `~/Library/...`); `None`: the last one the user chose.
+- `pub message: Option<String>`: A line at the top of the panel saying what to choose and why.
+- `pub prompt: Option<String>`: The title of the panel's choose button ("Open" unless set).
 - `pub fn new() -> Self`: Any one file.
 - `pub fn extensions(mut self, extensions: &[&str]) -> Self`: Only files with one of these name extensions (`&["csv", "txt"]`).
 - `pub fn multiple(mut self) -> Self`: Lets the user choose several files.
 - `pub fn directories(mut self) -> Self`: Folders instead of files.
+- `pub fn starting_in(mut self, folder: impl Into<PathBuf>) -> Self`: Shows `folder` first (asking for a folder the app needs: "choose this folder to let the app read it").
+- `pub fn message(mut self, text: &str) -> Self`: A line at the top of the panel saying what to choose and why.
+- `pub fn prompt(mut self, title: &str) -> Self`: The choose button's title ("Allow", "Import") instead of "Open".
 
 ### `Reply`
 

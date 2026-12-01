@@ -68,6 +68,8 @@ struct State {
     /// An item whose children load on demand was expanded (see
     /// `Outline::lazy_children`).
     on_expand: Option<Rc<dyn Fn(usize)>>,
+    /// An item was double-clicked (see `Outline::on_activate`).
+    on_activate: Option<Rc<dyn Fn(usize)>>,
     /// Set while the outline changes selection itself (no callback).
     quiet: bool,
 }
@@ -213,6 +215,17 @@ define_class!(
             let mut s = state.borrow_mut();
             if s.on_select.is_none() {
                 s.on_select = cb;
+            }
+        }
+
+        #[unsafe(method(activate:))]
+        fn activate(&self, sender: &NSOutlineView) {
+            let Some(state) = self.ivars().borrow().upgrade() else { return };
+            let row = sender.clickedRow();
+            let index = (row >= 0).then(|| sender.itemAtRow(row)).flatten().and_then(|i| index_of(Some(&i)));
+            let cb = state.borrow().on_activate.clone();
+            if let (Some(cb), Some(i)) = (cb, index) {
+                crate::failure::entry("an outline's double-click", (), || cb(i));
             }
         }
     }
@@ -381,6 +394,8 @@ type BadgeFn<T> = dyn Fn(&T) -> Option<String>;
 type TextFn<T> = dyn Fn(&T) -> String;
 /// Whether an item has children not read yet.
 type HasFn<T> = dyn Fn(&T) -> bool;
+/// What a double-click calls, with the item's id.
+type ActivateFn<I> = dyn Fn(&I);
 /// Lazy children: which items have them, and what loads them.
 type Lazy<T> = (Rc<HasFn<T>>, Rc<dyn Fn(<T as Identifiable>::Id)>);
 /// An item's symbol and colour.
@@ -396,6 +411,7 @@ pub struct Outline<T: Identifiable + 'static> {
     columns: Vec<OutlineColumn<T>>,
     lazy: Option<Lazy<T>>,
     selection: Option<Signal<Option<T::Id>>>,
+    activate: Option<Rc<ActivateFn<T::Id>>>,
     sidebar: bool,
     expanded: bool,
     transparent: bool,
@@ -414,6 +430,14 @@ impl<T: Identifiable + 'static> Outline<T> {
     /// document's outline: trees read whole).
     pub fn expanded(mut self) -> Self {
         self.expanded = true;
+        self
+    }
+
+    /// Called with an item's id when it's double-clicked (opening it, as in
+    /// the Finder). Return opens the selection through a window's default
+    /// button, as Mac apps do.
+    pub fn on_activate(mut self, f: impl Fn(&T::Id) + 'static) -> Self {
+        self.activate = Some(Rc::new(f));
         self
     }
 
@@ -537,6 +561,21 @@ impl<T: Identifiable + 'static> View for Outline<T> {
             state.borrow_mut().on_select = Some(Box::new(move |i| {
                 sel.set(i.and_then(|i| ids.borrow().get(i).cloned()));
             }));
+        }
+
+        if let Some(f) = self.activate.clone() {
+            let ids = ids.clone();
+            state.borrow_mut().on_activate = Some(Rc::new(move |i| {
+                let id = ids.borrow().get(i).cloned();
+                if let Some(id) = id {
+                    f(&id);
+                }
+            }));
+            // SAFETY: the source answers `activate:`; the node keeps it.
+            unsafe {
+                ov.setTarget(Some(&source));
+                ov.setDoubleAction(Some(objc2::sel!(activate:)));
+            }
         }
 
         let lazy = self.lazy.clone();
@@ -695,7 +734,7 @@ pub fn outline<T: Identifiable + 'static>(
     roots: impl Fn() -> Vec<TreeNode<T>> + 'static,
     title: impl Fn(&T) -> String + 'static,
 ) -> Outline<T> {
-    Outline { roots: Box::new(roots), title: Rc::new(title), icon: None, tint: None, badge: None, columns: Vec::new(), lazy: None, selection: None, sidebar: false, expanded: false, transparent: false }
+    Outline { roots: Box::new(roots), title: Rc::new(title), icon: None, tint: None, badge: None, columns: Vec::new(), lazy: None, selection: None, activate: None, sidebar: false, expanded: false, transparent: false }
 }
 
 /// A Mac sidebar: an outline in the source-list style whose top-level items
