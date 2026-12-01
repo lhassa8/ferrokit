@@ -217,7 +217,11 @@ define_class!(
                 s.on_select = cb;
             }
         }
+    }
 
+    // Not a delegate method: the outline's double action. Debug builds
+    // refuse a protocol impl that names a method the protocol lacks.
+    impl Source {
         #[unsafe(method(activate:))]
         fn activate(&self, sender: &NSOutlineView) {
             let Some(state) = self.ivars().borrow().upgrade() else { return };
