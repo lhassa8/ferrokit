@@ -135,6 +135,8 @@ fn as_undo_steps(window: &WindowRef, steps: &[&dyn Fn()]) {
 - **More than 16 children in a stack:** a tuple takes up to 16 views; group some in a nested `vstack`/`hstack`, or pass a `Vec<AnyView>` (`vec![AnyView::new(a), AnyView::new(b)]`).
 - **Suggestions computed at runtime:** `combo_box_with(&value, move || projects.get())` re-reads its list when the signals change (`combo_box(&value, vec!["a", "b"])` is a fixed list); `.placeholder("Project")` on either.
 - **Lines that don't wrap** (code, logs): `TextModel::set_wraps(false)`.
+- **A paragraph that wraps** (an explanation, a form's note): `text(..).wrap()`. Text stays on one line without it. A form's `help` and section `footer` wrap by themselves.
+- **An app's own icons in a sidebar:** `.icon_image(|item| Some(CellImage::Image(bytes.clone())))` (a PNG's bytes, or `CellImage::FileIcon(path)`), where an SF Symbol won't do.
 - **A document's toolbar and its view share commands, not signals.** `DocumentType::toolbar(|doc| …)` can't see signals made in the view closure: use `toolbar_command(id, label, symbol, CMD)` and handle `CMD` with `.on_command(CMD, …)` on the document's root view (it acts wherever the focus is inside that view).
 - **Links into the app (`myapp://…`):** `url-schemes = ["myapp"]` under `[package.metadata.ferrokit]` in `Cargo.toml`, and `App::on_open_url(|url| …)` in code. Only a bundled app gets links (`cargo ferrokit run`, not `cargo run`); the link is percent-encoded and untrusted, so check it before acting.
 - **A document app's file types are listed twice:** `DocumentType::new(&["md", "txt"], …)` in code (the first is what a new file gets) and `[[package.metadata.ferrokit.documents]]` in `Cargo.toml` (what the Finder offers). Keep them the same.
@@ -165,9 +167,9 @@ fn as_undo_steps(window: &WindowRef, steps: &[&dyn Fn()]) {
 - `testing::ax_audit(&window)` lists controls VoiceOver can't name: give each `.accessibility_label(…)`.
 - A caught panic doesn't end the app; `check` stops 15 s after one if no more checks arrive. Look for `ferrokit: a panic in …` in the output.
 
-## Known limits (0.15)
+## Known limits ({{version}})
 
 Work around these instead of searching for them:
 - Table rows animate only through `TableModel::insert`, `push` and `remove` (with `Table::animated()`), not `set_rows` or in a grouped table.
-- `View` can't be implemented outside Ferrokit (`Cx` and `Node` are opaque): wrap an `NSView` with `native(..)` instead (see Recipes). A wrapped view is a leaf: Ferrokit views can't go inside it.
+- `View` can't be implemented outside Ferrokit (`Cx` and `Node` are opaque): wrap an `NSView` with `native(..)` instead (see Recipes). A wrapped view is a leaf: Ferrokit views can't go inside it. (The other way round works: `embed(view)` puts Ferrokit views in an `NSView` of their own, for an AppKit view or an app extension.)
 - SwiftUI views take hand-written `@_cdecl` glue (see Recipes); a bridge is being designed in issue #7. Swift that uses SwiftUI's macros (`@State`, `@Entry`, `#Preview`) needs Xcode installed, not only the Command Line Tools; plain Swift and `ObservableObject` don't.

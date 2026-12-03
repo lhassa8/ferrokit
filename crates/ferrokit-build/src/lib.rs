@@ -11,7 +11,7 @@
 //! ```toml
 //! # Cargo.toml
 //! [build-dependencies]
-//! ferrokit-build = "0.15"
+//! ferrokit-build = "0.16"
 //! ```
 //!
 //! Every `.swift` file under the folder (here `swift/`, next to

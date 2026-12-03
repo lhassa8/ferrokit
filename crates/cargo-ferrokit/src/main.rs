@@ -758,7 +758,7 @@ fn agents(args: &[String]) -> Result<()> {
 }
 
 /// The ferrokit that new apps depend on.
-const FERROKIT_VERSION: &str = "0.15";
+const FERROKIT_VERSION: &str = "0.16";
 
 // ---- bundle ----
 

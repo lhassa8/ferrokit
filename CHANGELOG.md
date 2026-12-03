@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.0 (2026-12-03): wrapping text and Quick Look extensions
 
 - **Added: `Outline::icon_image`**: an outline's or sidebar's rows show an app's own image (`CellImage::Image`, its bytes) or a file's icon (`CellImage::FileIcon`) at a sidebar icon's size, where an SF Symbol won't do.
 - **Fixed: a split with no `position` started with its first pane at no width** where nothing else set it (an `embed`ded view, an extension's): the first pane now starts at its own ideal width, as far as the other panes leave room.
