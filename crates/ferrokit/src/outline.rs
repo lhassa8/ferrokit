@@ -45,8 +45,8 @@ impl<T> TreeNode<T> {
 struct Entry {
     key: u64,
     title: String,
-    /// An SF Symbol and its colour.
-    icon: Option<(String, Option<crate::Color>)>,
+    /// An SF Symbol (or an image) and its colour.
+    icon: Option<(crate::CellImage, Option<crate::Color>)>,
     /// A count or short word at the row's end.
     badge: Option<String>,
     /// The text of each extra column (see `Outline::column`).
@@ -248,7 +248,7 @@ impl Source {
                 s.entries.get(i).map(|e| (e.title.clone(), e.icon.clone(), e.badge.clone(), s.group_roots && s.roots.contains(&i)))
             })
         });
-        found.map(|(title, icon, badge, group)| cell(ov, &title, icon.as_ref().map(|(n, c)| (n.as_str(), *c)), badge.as_deref(), group))
+        found.map(|(title, icon, badge, group)| cell(ov, &title, icon, badge.as_deref(), group))
     }
 
     fn with<R: Default>(&self, f: impl FnOnce(&State) -> R) -> R {
@@ -263,8 +263,9 @@ fn index_of(item: Option<&AnyObject>) -> Option<usize> {
 /// The badge's label in a cell (its tag).
 const BADGE_TAG: isize = 0x0bad6e;
 
-/// A row: optional SF Symbol, a title and a badge (reused by identifier).
-fn cell(ov: &NSOutlineView, title: &str, icon: Option<(&str, Option<crate::Color>)>, badge: Option<&str>, group: bool) -> Retained<NSView> {
+/// A row: optional SF Symbol or image, a title and a badge (reused by
+/// identifier).
+fn cell(ov: &NSOutlineView, title: &str, icon: Option<(crate::CellImage, Option<crate::Color>)>, badge: Option<&str>, group: bool) -> Retained<NSView> {
     let mtm = MainThreadMarker::from(ov);
     let ident = NSString::from_str(if group { "group" } else if icon.is_some() { "icon" } else { "plain" });
     // SAFETY: reuse lookup by identifier; owner may be nil.
@@ -339,8 +340,24 @@ fn cell(ov: &NSOutlineView, title: &str, icon: Option<(&str, Option<crate::Color
         b.setStringValue(&NSString::from_str(badge.unwrap_or_default()));
         b.setHidden(badge.is_none_or(str::is_empty));
     }
-    if let (Some((name, tint)), Some(iv)) = (icon, unsafe { view.imageView() }) {
-        iv.setImage(NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(name), None).as_deref());
+    if let (Some((image, tint)), Some(iv)) = (icon, unsafe { view.imageView() }) {
+        let image = match image {
+            crate::CellImage::Symbol(name) => NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(&name), None),
+            other => {
+                // An app's own image, or a file's icon: at a sidebar icon's
+                // size (an image's own size would make its row grow).
+                let image = match other {
+                    crate::CellImage::FileIcon(path) => Some(objc2_app_kit::NSWorkspace::sharedWorkspace().iconForFile(&NSString::from_str(&path.to_string_lossy()))),
+                    crate::CellImage::Image(bytes) => NSImage::initWithData(<NSImage as objc2::AnyThread>::alloc(), &objc2_foundation::NSData::with_bytes(&bytes)),
+                    _ => None,
+                };
+                if let Some(i) = &image {
+                    i.setSize(objc2_foundation::NSSize::new(16.0, 16.0));
+                }
+                image
+            }
+        };
+        iv.setImage(image.as_deref());
         // A reused cell keeps its last tint unless it's set every time.
         iv.setContentTintColor(tint.map(|c| c.ns()).as_deref());
     }
@@ -388,8 +405,8 @@ fn key_of<K: Hash>(id: &K) -> u64 {
 }
 
 type Roots<T> = Box<dyn Fn() -> Vec<TreeNode<T>>>;
-/// An item's SF Symbol name, if any.
-type IconFn<T> = dyn Fn(&T) -> Option<String>;
+/// An item's SF Symbol or image, if any.
+type IconFn<T> = dyn Fn(&T) -> Option<crate::CellImage>;
 /// An item's icon colour, if it has its own.
 type TintFn<T> = dyn Fn(&T) -> Option<crate::Color>;
 /// An item's badge, if any.
@@ -403,7 +420,7 @@ type ActivateFn<I> = dyn Fn(&I);
 /// Lazy children: which items have them, and what loads them.
 type Lazy<T> = (Rc<HasFn<T>>, Rc<dyn Fn(<T as Identifiable>::Id)>);
 /// An item's symbol and colour.
-type LookFn<T> = dyn Fn(&T) -> Option<(String, Option<crate::Color>)>;
+type LookFn<T> = dyn Fn(&T) -> Option<(crate::CellImage, Option<crate::Color>)>;
 
 /// A native outline view over a tree (see the module docs).
 pub struct Outline<T: Identifiable + 'static> {
@@ -456,6 +473,28 @@ impl<T: Identifiable + 'static> Outline<T> {
 
     /// An SF Symbol per item (or `None`).
     pub fn icon(mut self, f: impl Fn(&T) -> Option<String> + 'static) -> Self {
+        self.icon = Some(Rc::new(move |v: &T| f(v).map(crate::CellImage::Symbol)));
+        self
+    }
+
+    /// An image per item (or `None`), where an SF Symbol won't do: an app's
+    /// own icon from its bytes ([`CellImage::Image`](crate::CellImage::Image),
+    /// a PNG or PDF), or a file's icon ([`CellImage::FileIcon`](crate::CellImage::FileIcon)),
+    /// shown at a sidebar icon's size. Replaces [`icon`](Self::icon);
+    /// [`icon_color`](Self::icon_color) tints only symbols.
+    ///
+    /// ```no_run
+    /// use ferrokit::*;
+    /// use std::sync::Arc;
+    ///
+    /// # #[derive(Clone)] struct Db { name: String, icon: Arc<[u8]> }
+    /// # impl Identifiable for Db { type Id = String; fn id(&self) -> String { self.name.clone() } }
+    /// # let dbs: Vec<Db> = Vec::new();
+    /// let list = outline(move || dbs.iter().cloned().map(TreeNode::leaf).collect(), |d: &Db| d.name.clone())
+    ///     .icon_image(|d: &Db| Some(CellImage::Image(d.icon.clone())));
+    /// # let _ = list;
+    /// ```
+    pub fn icon_image(mut self, f: impl Fn(&T) -> Option<crate::CellImage> + 'static) -> Self {
         self.icon = Some(Rc::new(f));
         self
     }

@@ -225,7 +225,9 @@ impl View for Split {
         let mut node = Node::new(Kind::Split {
             split,
             panes,
-            position: std::cell::Cell::new(saved.map(|p| (p, false)).or(self.position.map(|p| (p, true)))),
+            // With neither, NaN: the first pane's own width, placed at the first
+            // layout (AppKit would leave it at no width).
+            position: std::cell::Cell::new(Some(saved.map(|p| (p, false)).or(self.position.map(|p| (p, true))).unwrap_or((f64::NAN, false)))),
             trailing: std::cell::Cell::new(self.trailing),
             stacked: self.stacked,
         });

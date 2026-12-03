@@ -6235,6 +6235,25 @@ fn outline_expanded_checks(events: Rc<RefCell<Vec<AppEvent>>>) {
         sorted.sort();
         check("outline-transparent", sorted == [false, true], format!("plain and transparent outlines draw no background: {found:?}"));
         ferrokit::close_window(&w);
+        // `icon_image`: an app's own image (a 128 pt PNG) and a file's
+        // icon, at a sidebar icon's size; a row without one has none.
+        let png: std::sync::Arc<[u8]> = include_bytes!("../../../assets/icon-128.png").as_slice().into();
+        let rows = || vec![TreeNode::leaf(Step("own".into())), TreeNode::leaf(Step("file".into())), TreeNode::leaf(Step("none".into()))];
+        let w = open(Window::new("Images").size(300.0, 200.0).view(outline(rows, |s: &Step| s.0.clone()).icon_image(move |s: &Step| match s.0.as_str() {
+            "own" => Some(ferrokit::CellImage::Image(png.clone())),
+            "file" => Some(ferrokit::CellImage::FileIcon("/Applications".into())),
+            _ => None,
+        })));
+        let ov = all_views(&w.ns().contentView().unwrap()).into_iter().find_map(|v| v.downcast::<objc2_app_kit::NSOutlineView>().ok()).unwrap();
+        let shown: Vec<Option<(f64, f64)>> = (0..ov.numberOfRows())
+            .map(|r| {
+                let cell = ov.viewAtColumn_row_makeIfNecessary(0, r, true).and_then(|v| v.downcast::<objc2_app_kit::NSTableCellView>().ok());
+                // SAFETY: reading the cell's outlet on the main thread.
+                cell.and_then(|c| unsafe { c.imageView() }).and_then(|iv| iv.image()).map(|i| (i.size().width, i.size().height))
+            })
+            .collect();
+        check("outline-icon-image", shown == [Some((16.0, 16.0)), Some((16.0, 16.0)), None], format!("image sizes per row (own PNG, file icon, none): {shown:?}"));
+        ferrokit::close_window(&w);
         outline_lazy_checks(events.clone());
     });
 }
@@ -6845,6 +6864,23 @@ fn chrome_checks(events: Rc<RefCell<Vec<AppEvent>>>) {
     let follows = (label("Content pane").frame().size.width - (r3 - 16.0)).abs() < 1.0
         && (label("Sidebar pane").frame().size.width - (l3 - 16.0)).abs() < 1.0;
     check("split-drag", (l3 - 240.0).abs() < 1.0 && follows, format!("divider at 240: panes {l3:.0} + {r3:.0}; both panes' content follows: {follows}"));
+
+    // A split with no position, embedded (an extension's view): the first
+    // pane takes its own width, not none (AppKit's start).
+    {
+        let first = |e: &ferrokit::Embedded| {
+            let v = e.ns_view();
+            let sv = all_views(&v).into_iter().find_map(|v| v.downcast::<NSSplitView>().ok()).unwrap();
+            let p = sv.arrangedSubviews();
+            (p.objectAtIndex(0).frame().size.width, p.objectAtIndex(1).frame().size.width)
+        };
+        let narrow = ferrokit::embed(split((text("Tables").padding(8.0).width(150.0), text("Rows"))));
+        narrow.ns_view().setFrameSize(objc2_foundation::NSSize::new(600.0, 300.0));
+        let wide = ferrokit::embed(split((text("A wide pane").width(500.0), text("Rows"))));
+        wide.ns_view().setFrameSize(objc2_foundation::NSSize::new(600.0, 300.0));
+        let ((n1, n2), (w1, _)) = (first(&narrow), first(&wide));
+        check("split-embedded-start", (n1 - 150.0).abs() < 1.5 && n2 > 400.0 && (w1 - 500.0).abs() < 1.5, format!("no position: panes {n1:.0} + {n2:.0}; a 500 pt pane in 600: {w1:.0}"));
+    }
 
     // Toolbar: items in order; the button's action and its disabled state.
     let tb = w.ns().toolbar().unwrap();

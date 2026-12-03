@@ -39,6 +39,7 @@ struct Form {
     query: Signal<String>,
     submits: Signal<u32>,
     opened: Signal<Option<String>>,
+    activated: Signal<Option<usize>>,
 }
 
 const CITIES: [(&str, &str); 5] = [("Lisbon", "Portugal"), ("Osaka", "Japan"), ("Toronto", "Canada"), ("Nairobi", "Kenya"), ("Berlin", "Germany")];
@@ -58,6 +59,7 @@ fn main() {
         query: Signal::new(String::new()),
         submits: Signal::new(0),
         opened: Signal::new(None),
+        activated: Signal::new(None),
     };
     let editor = TextModel::new("");
     let cities = Rc::new(TableModel::new(vec![
@@ -87,7 +89,7 @@ fn main() {
         .spacing(8.0, 10.0),
         text_editor(&editor).bind(&f.notes).accessibility_label("Notes").height(90.0),
         hstack((
-            table(&cities).on_select(move |rows| f.row.set(rows.first().copied())).accessibility_label("Cities").height(130.0),
+            table(&cities).on_select(move |rows| f.row.set(rows.first().copied())).on_activate(move |row| f.activated.set(Some(row))).accessibility_label("Cities").height(130.0),
             sidebar(places, |p: &Place| p.name.clone()).icon(|p: &Place| (p.id != "places").then(|| "mappin".to_string())).selection(&f.place).on_activate(move |id: &String| f.opened.set(Some(id.clone()))).width(160.0),
         ))
         .spacing(10.0),
@@ -301,6 +303,16 @@ mod self_checks {
                     input::key(&w10, Key::Down, &[]);
                     later(200, move || {
                         c8("table-click-and-arrow", clicked == Some(1) && untrack(|| f.row.get()) == Some(2), format!("click {clicked:?}, then ↓ {:?}", untrack(|| f.row.get())));
+                        // A double-click on Nairobi's text: on_activate.
+                        if let Some(t) = views(w10.ns()).into_iter().filter_map(|v| v.downcast::<objc2_app_kit::NSTableView>().ok()).find(|t| t.downcast_ref::<objc2_app_kit::NSOutlineView>().is_none()) {
+                            let r = t.rectOfRow(3);
+                            input::double_click_at(&t, r.origin.x + 20.0, r.origin.y + r.size.height / 2.0);
+                        }
+                        let c = c8.clone();
+                        later(300, move || {
+                            let got = untrack(|| f.activated.get());
+                            c("table-double-click", got == Some(3), format!("double-click on Nairobi → {got:?}"));
+                        });
                     });
                 }),
                 Box::new(move || {
@@ -322,21 +334,10 @@ mod self_checks {
                             // A double-click on Gym: the outline's on_activate.
                             if let Some(o) = first::<objc2_app_kit::NSOutlineView>(w.ns()) {
                                 let row = (0..o.numberOfRows()).rfind(|&r| o.levelForRow(r) == 1).unwrap_or(3);
-                                // (A double-click as AppKit's own entry point takes it: the
-                                // outline's mouseDown with a click count of 1, then 2, on the
-                                // same row, each mouse-up queued first for the tracking loop
-                                // to end on. Posted through the event queue, the pair isn't
-                                // seen as a double-click.)
+                                // On the row's text (the hit view is its cell's label):
+                                // the helper finds the outline above it.
                                 let r = o.rectOfRow(row);
-                                let at = o.convertPoint_toView(objc2_foundation::NSPoint::new(r.origin.x + 40.0, r.origin.y + r.size.height / 2.0), None);
-                                let event = |kind, clicks| {
-                                    objc2_app_kit::NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(kind, at, objc2_app_kit::NSEventModifierFlags::empty(), 0.0, w.ns().windowNumber(), None, 0, clicks, 1.0).unwrap()
-                                };
-                                let app = objc2_app_kit::NSApplication::sharedApplication(objc2::MainThreadMarker::new().unwrap());
-                                for clicks in [1, 2] {
-                                    app.postEvent_atStart(&event(objc2_app_kit::NSEventType::LeftMouseUp, clicks), false);
-                                    o.mouseDown(&event(objc2_app_kit::NSEventType::LeftMouseDown, clicks));
-                                }
+                                input::double_click_at(&o, r.origin.x + 40.0, r.origin.y + r.size.height / 2.0);
                             }
                             later(300, move || {
                                 c("outline-activate", untrack(|| f.opened.get()).as_deref() == Some("gym"), format!("double-click on Gym → {:?}", untrack(|| f.opened.get())));

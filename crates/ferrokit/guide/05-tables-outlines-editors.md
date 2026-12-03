@@ -177,7 +177,8 @@ column view (`NSBrowser`): the roots in the first column, and the selected
 item's children in the next. `.selection(&path)` binds the selected item's
 path, the ids from the first column down, both ways; setting it opens the
 columns to that item. `.on_activate(|item| ..)` runs on a double-click, and
-`.icon(|item| ..)` gives an SF Symbol per item. Arrow keys move through it
+`.icon(|item| ..)` gives an SF Symbol per item (`.icon_image(..)` an app's
+own image or a file's icon, as a `CellImage`). Arrow keys move through it
 and typing selects an item by its title.
 
 ```rust,no_run

@@ -162,12 +162,54 @@ pub fn click(view: &NSView) -> bool {
 
 /// Double-clicks the middle of `view`.
 pub fn double_click(view: &NSView) -> bool {
-    let Some(window) = view.window() else { return false };
     let b = view.bounds();
-    let at = in_window(view, b.size.width / 2.0, b.size.height / 2.0);
+    double_click_at(view, b.size.width / 2.0, b.size.height / 2.0)
+}
+
+/// Double-clicks `view` at `x, y` points from its top-left corner (a row
+/// of a table or outline: `rectOfRow`'s middle).
+///
+/// Whatever is on top at that point gets it, as with [`click`]. A pair of
+/// posted clicks isn't a double-click to a table or outline (their mouse
+/// tracking reads the clicks as two), so the view under the point is sent
+/// `mouseDown:` directly, twice, each mouse-up queued first for its
+/// tracking to end on: AppKit's own entry point, and a double action
+/// (`on_activate`, `Table::on_activate`) runs as for the user's.
+pub fn double_click_at(view: &NSView, x: f64, y: f64) -> bool {
+    let Some(window) = view.window() else { return false };
+    let at = in_window(view, x, y);
+    // The content view's superview (the frame view) is in window
+    // coordinates, which is what hitTest takes.
+    let Some(hit) = window.contentView().and_then(|c| c.hitTest(at)) else { return false };
+    // In a table or outline the hit view is a cell's; the table tracks
+    // the mouse and sends the double action.
+    let mut target = hit.clone();
+    let mut v = Some(hit);
+    while let Some(view) = v {
+        if objc2_foundation::NSObjectProtocol::isKindOfClass(&*view, <objc2_app_kit::NSTableView as objc2::ClassType>::class()) {
+            target = view;
+            break;
+        }
+        // SAFETY: a plain getter.
+        v = unsafe { view.superview() };
+    }
+    let event = |kind, clicks| {
+        NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            kind,
+            at,
+            NSEventModifierFlags::empty(),
+            now(),
+            window.windowNumber(),
+            None,
+            0,
+            clicks,
+            1.0,
+        )
+    };
     for clicks in [1, 2] {
-        mouse(&window, NSEventType::LeftMouseDown, at, clicks, &[]);
-        mouse(&window, NSEventType::LeftMouseUp, at, clicks, &[]);
+        let (Some(down), up) = (event(NSEventType::LeftMouseDown, clicks), event(NSEventType::LeftMouseUp, clicks)) else { return false };
+        post(up);
+        target.mouseDown(&down);
     }
     true
 }

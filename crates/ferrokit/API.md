@@ -698,6 +698,7 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 - `pub fn on_activate(mut self, f: impl Fn(&T::Id) + 'static) -> Self`: Called with an item's id when it's double-clicked (opening it, as in the Finder). Return opens the selection through a window's default button, as Mac apps do.
 - `pub fn transparent_background(mut self) -> Self`: No background of its own: the rows sit on whatever is behind the outline (a card, a tinted panel), as a sidebar's do. Without it an outline draws the system's content background, which in Dark Mode differs from a card's control background.
 - `pub fn icon(mut self, f: impl Fn(&T) -> Option<String> + 'static) -> Self`: An SF Symbol per item (or `None`).
+- `pub fn icon_image(mut self, f: impl Fn(&T) -> Option<crate::CellImage> + 'static) -> Self`: An image per item (or `None`), where an SF Symbol won't do: an app's own icon from its bytes (`CellImage::Image`, a PNG or PDF), or a file's icon (`CellImage::FileIcon`), shown at a sidebar icon's size. Replaces `icon`; `icon_color` tints only symbols.
 - `pub fn icon_color(mut self, f: impl Fn(&T) -> Option<crate::Color> + 'static) -> Self`: A colour per item's icon (or `None` for the sidebar's own), as Mail's mailboxes and Reminders' lists show theirs.
 - `pub fn badge(mut self, f: impl Fn(&T) -> Option<String> + 'static) -> Self`: A badge per item (or `None`): a count or a short word at the end of its row, in secondary text, as Mail's unread counts are. It's read when the tree is, so a signal the tree reads updates it.
 - `pub fn column(mut self, title: &str, width: f64, value: impl Fn(&T) -> String + 'static) -> Self`: A column beside the tree, as the Finder's list view has (Date Modified, Kind): its title, width and each item's text. With columns the outline shows a header, and the tree's own column is titled "Name".
@@ -1959,6 +1960,7 @@ Real input for checks: clicks and keystrokes that take the path a user's do, not
 - `pub fn click_at(view: &NSView, x: f64, y: f64) -> bool`: Clicks `view` at `x, y` points from its top-left corner.
 - `pub fn click(view: &NSView) -> bool`: Clicks the middle of `view`, as the user would: the window hit-tests the point, so whatever is on top there gets the click.
 - `pub fn double_click(view: &NSView) -> bool`: Double-clicks the middle of `view`.
+- `pub fn double_click_at(view: &NSView, x: f64, y: f64) -> bool`: Double-clicks `view` at `x, y` points from its top-left corner (a row of a table or outline: `rectOfRow`'s middle).
 - `pub fn key(window: &crate::WindowRef, key: Key, mods: &[crate::Modifier])`: Presses `key` with `mods` in `window` (to its first responder, or the menus' key equivalents when ⌘ is held).
 - `pub fn type_text(window: &crate::WindowRef, text: &str)`: Types `text` into `window`'s first responder, a key at a time (capitals with ⇧, line breaks as Return).
 - `pub fn server_available() -> bool`: Whether window-server input can be posted: this process is trusted for Accessibility. (Asking for it is the user's to do, in System Settings.)

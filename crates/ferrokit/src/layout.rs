@@ -415,15 +415,27 @@ fn place_body(node: &Node, x: f64, y: f64, w: f64, h: f64, top: f64, snap: &Snap
             // from below the bar, where its top pane's content starts (a
             // saved one is the pane's whole height). The bar is known once
             // the split is in its window, so it waits for that.
-            if let Some((p, given)) = position.get().filter(|(_, given)| !(*stacked && *given) || Native::in_window(split)) {
+            let along = if *stacked { ih } else { iw };
+            // (An automatic position waits for a size to take half of.)
+            if let Some((p, given)) = position.get().filter(|(p, given)| (!(*stacked && *given) || Native::in_window(split)) && !(p.is_nan() && along < 1.0)) {
                 position.set(None);
                 let bar = if *stacked && given { top } else { 0.0 };
-                Native::set_divider(split, 0, p + bar);
+                if !p.is_nan() {
+                    Native::set_divider(split, 0, p + bar);
+                } else if let (Some((_, node)), Some(_)) = (panes.first().filter(|(pane, _)| !Native::is_hidden(pane)), panes.get(1).filter(|(pane, _)| !Native::is_hidden(pane))) {
+                    // No position given: the first pane's ideal length, as
+                    // far as the other panes' ideal lengths leave room (AppKit
+                    // would leave it at none). Not beside a collapsed pane:
+                    // moving the divider would open it (it opens at its own
+                    // or its given size when shown).
+                    let len = |n: &Node| if *stacked { ideal(n).h } else { ideal(n).w };
+                    let rest: f64 = panes.iter().skip(1).map(|(_, n)| len(n) + 1.0).sum();
+                    Native::set_divider(split, 0, len(node).min(along - rest).max(along.min(len(node)) / 2.0).round());
+                }
             }
             // Not into a hidden (collapsed) last pane: moving its divider
             // would open it. It opens at this size when shown.
             if let Some(t) = trailing.take().filter(|_| panes.len() >= 2 && !panes.last().is_some_and(|(p, _)| Native::is_hidden(p))) {
-                let along = if *stacked { ih } else { iw };
                 Native::set_divider(split, panes.len() - 2, along - t - 1.0);
             }
             for (i, (pane, child)) in panes.iter().enumerate() {

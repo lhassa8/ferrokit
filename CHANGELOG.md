@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Added: `Outline::icon_image`**: an outline's or sidebar's rows show an app's own image (`CellImage::Image`, its bytes) or a file's icon (`CellImage::FileIcon`) at a sidebar icon's size, where an SF Symbol won't do.
+- **Fixed: a split with no `position` started with its first pane at no width** where nothing else set it (an `embed`ded view, an extension's): the first pane now starts at its own ideal width, as far as the other panes leave room.
+- **Fixed: `testing::input::double_click` wasn't a double-click to a table or outline** (their mouse tracking read the two posted clicks as two single ones). It now sends the view under the point AppKit's own `mouseDown:`, twice, so `on_activate` runs as for the user's; and `double_click_at(view, x, y)` double-clicks a row.
 - **Added: Quick Look preview extensions, in Rust.** `PreviewExtension::new(|path| Ok(view)).run()` is the whole `main` of an extension that shows Ferrokit views when the user presses Space on a file in Finder; `prepare(path)` makes the preview in-process, as Quick Look does, for checks. No Swift: the binary hands its `main` to Foundation's `NSExtensionMain`. From Rowboat's preview of SQLite files.
 - **Added: `[[package.metadata.ferrokit.extensions]]`** in `cargo ferrokit`: `kind = "quick-look-preview"`, the package's `bin` that runs it and the `content-types` it previews. `bundle` builds it (universal too) into the app's `Contents/PlugIns` as an `.appex`, sandboxed and signed inside the app; `--app-store` embeds the extension's own provisioning profile (`provisioning-profile` in its table).
 - **Added: a document type's `uti` and `conforms-to`**: an imported type for extensions macOS gives no type of its own (SQLite's `.sqlite` and `.db` get only a dynamic one), which an extension's `content-types` can name.
