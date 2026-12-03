@@ -202,7 +202,7 @@ mod self_checks {
             }
             let (c, w2) = (check.clone(), w.clone());
             let name = named(w.ns(), "Name").unwrap();
-            let (c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) = (c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone());
+            let (c2, c3, c4, c5, c6, c7, c8, c8b, c9, c10, c11) = (c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone());
             let (w3, w4, w5, w6, w7, w8, w9, w10, w11) = (w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone());
             let editor2 = editor.clone();
             steps(250, vec![
@@ -303,19 +303,18 @@ mod self_checks {
                     input::key(&w10, Key::Down, &[]);
                     later(200, move || {
                         c8("table-click-and-arrow", clicked == Some(1) && untrack(|| f.row.get()) == Some(2), format!("click {clicked:?}, then ↓ {:?}", untrack(|| f.row.get())));
-                        // A double-click on Nairobi's text: on_activate.
-                        if let Some(t) = views(w10.ns()).into_iter().filter_map(|v| v.downcast::<objc2_app_kit::NSTableView>().ok()).find(|t| t.downcast_ref::<objc2_app_kit::NSOutlineView>().is_none()) {
-                            let r = t.rectOfRow(3);
-                            input::double_click_at(&t, r.origin.x + 20.0, r.origin.y + r.size.height / 2.0);
-                        }
-                        let c = c8.clone();
-                        later(300, move || {
-                            let got = untrack(|| f.activated.get());
-                            c("table-double-click", got == Some(3), format!("double-click on Nairobi → {got:?}"));
-                        });
                     });
                 }),
                 Box::new(move || {
+                    // A double-click on Nairobi's text: on_activate. Here, at
+                    // the start of a step, so it's over (the table's tracking
+                    // runs inside it) before the sidebar's click is posted:
+                    // in a timer it could land between that click and its ↓,
+                    // taking the focus back to the table on a slow Mac.
+                    if let Some(t) = views(w11.ns()).into_iter().filter_map(|v| v.downcast::<objc2_app_kit::NSTableView>().ok()).find(|t| t.downcast_ref::<objc2_app_kit::NSOutlineView>().is_none()) {
+                        let r = t.rectOfRow(3);
+                        input::double_click_at(&t, r.origin.x + 20.0, r.origin.y + r.size.height / 2.0);
+                    }
                     // The sidebar: a click on Home, then ↓ to Work.
                     if let Some(o) = first::<objc2_app_kit::NSOutlineView>(w11.ns()) {
                         let row = (0..o.numberOfRows()).find(|&r| o.itemAtRow(r).is_some() && o.levelForRow(r) == 1).unwrap_or(1);
@@ -326,6 +325,8 @@ mod self_checks {
                 Box::new({
                     let w = w.clone();
                     move || {
+                        let got = untrack(|| f.activated.get());
+                        c8b("table-double-click", got == Some(3), format!("double-click on Nairobi → {got:?}"));
                         let clicked = untrack(|| f.place.get());
                         input::key(&w, Key::Down, &[]);
                         let (c, w) = (c9.clone(), w.clone());
