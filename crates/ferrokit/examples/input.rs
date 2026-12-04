@@ -202,6 +202,8 @@ mod self_checks {
             }
             let (c, w2) = (check.clone(), w.clone());
             let name = named(w.ns(), "Name").unwrap();
+            // The table's row after its click, read before the ↓.
+            let (table_clicked, table_clicked2) = { let c = Rc::new(Cell::new(None)); (c.clone(), c) };
             let (c2, c3, c4, c5, c6, c7, c8, c8b, c9, c10, c11) = (c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone());
             let (w3, w4, w5, w6, w7, w8, w9, w10, w11) = (w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone(), w.clone());
             let editor2 = editor.clone();
@@ -299,17 +301,18 @@ mod self_checks {
                 }),
                 Box::new(move || {
                     c7("key-equivalent", untrack(|| f.saves.get()) == 11, format!("saves {}", untrack(|| f.saves.get())));
-                    let clicked = untrack(|| f.row.get());
+                    table_clicked.set(untrack(|| f.row.get()));
                     input::key(&w10, Key::Down, &[]);
-                    later(200, move || {
-                        c8("table-click-and-arrow", clicked == Some(1) && untrack(|| f.row.get()) == Some(2), format!("click {clicked:?}, then ↓ {:?}", untrack(|| f.row.get())));
-                    });
                 }),
                 Box::new(move || {
-                    // A double-click on Nairobi's text: on_activate. Here, at
-                    // the start of a step, so it's over (the table's tracking
-                    // runs inside it) before the sidebar's click is posted:
-                    // in a timer it could land between that click and its ↓,
+                    // Read here, at the step's start, not in a timer: on a
+                    // slow Mac a timer can fire after the next step's input.
+                    let (clicked, now) = (table_clicked2.get(), untrack(|| f.row.get()));
+                    c8("table-click-and-arrow", clicked == Some(1) && now == Some(2), format!("click {clicked:?}, then ↓ {now:?}"));
+                    // A double-click on Nairobi's text: on_activate. At the
+                    // start of a step, so it's over (the table's tracking runs
+                    // inside it) before the sidebar's click is posted: in a
+                    // timer it could land between that click and its ↓,
                     // taking the focus back to the table on a slow Mac.
                     if let Some(t) = views(w11.ns()).into_iter().filter_map(|v| v.downcast::<objc2_app_kit::NSTableView>().ok()).find(|t| t.downcast_ref::<objc2_app_kit::NSOutlineView>().is_none()) {
                         let r = t.rectOfRow(3);
