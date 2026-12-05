@@ -986,6 +986,13 @@ define_class!(
             })
         }
 
+        // An item of the app's chosen in Spotlight (spotlight::on_open).
+        #[cfg(feature = "spotlight")]
+        #[unsafe(method(application:continueUserActivity:restorationHandler:))]
+        fn continue_activity(&self, _app: &NSApplication, activity: &objc2_foundation::NSUserActivity, _restore: *mut block2::DynBlock<dyn Fn(*mut objc2_foundation::NSArray)>) -> bool {
+            crate::failure::guard("the app delegate (continue_activity)", false, || crate::spotlight::continue_activity(activity))
+        }
+
         // The Dock icon's menu (App::dock_menu), built when it's opened.
         #[unsafe(method_id(applicationDockMenu:))]
         fn dock_menu(&self, _app: &NSApplication) -> Option<Retained<objc2_app_kit::NSMenu>> {

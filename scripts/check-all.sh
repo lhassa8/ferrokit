@@ -135,20 +135,22 @@ PY
   fi
 }
 
+# Optional features the suites check (spotlight: ui_checklist's
+# `spotlight-*`) are on; `build_alone` checks the library without them.
 if [ -n "$debug" ]; then
-  step build cargo build --workspace --examples
+  step build cargo build --workspace --examples --features ferrokit/spotlight
 else
-  step build cargo build --release --workspace --examples
+  step build cargo build --release --workspace --examples --features ferrokit/spotlight
 fi
 # Each library alone, with only its own features (the workspace build
 # unifies features: ferrokit-core once compiled only beside ferrokit).
 step build_alone sh -c 'cargo check --release -p ferrokit-core && cargo check --release -p ferrokit'
 if [ -n "$lint" ]; then
-  step clippy cargo clippy --release --workspace --examples -- -D warnings
-  step tests cargo test --workspace --release
+  step clippy cargo clippy --release --workspace --examples --features ferrokit/spotlight -- -D warnings
+  step tests cargo test --workspace --release --features ferrokit/spotlight
   step tokio_feature cargo clippy --release -p ferrokit --features tokio --all-targets -- -D warnings
   step tokio_tests cargo test --release -p ferrokit --features tokio --lib task::
-  step docs env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+  step docs env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --features ferrokit/spotlight
   step api_md scripts/api-md.sh --check
   step agents_md scripts/agents-md.sh --check
 fi

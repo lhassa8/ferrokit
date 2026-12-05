@@ -104,6 +104,8 @@ mod task;
 mod transfer;
 mod undo;
 pub mod updates;
+#[cfg(feature = "spotlight")]
+pub mod spotlight;
 mod value;
 pub mod testing;
 mod view;

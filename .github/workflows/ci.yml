@@ -30,9 +30,9 @@ jobs:
           # `--app-store` build for Intel too.
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - name: Build (workspace and examples)
-        run: cargo build --release --workspace --examples
+        run: cargo build --release --workspace --examples --features ferrokit/spotlight
       - name: Clippy
-        run: cargo clippy --release --workspace --examples -- -D warnings
+        run: cargo clippy --release --workspace --examples --features ferrokit/spotlight -- -D warnings
       - name: Unit tests
         run: cargo test --workspace
       - name: The tokio feature (clippy and its tests)
@@ -40,7 +40,7 @@ jobs:
           cargo clippy --release -p ferrokit --features tokio --all-targets -- -D warnings
           cargo test -p ferrokit --features tokio --lib task::
       - name: Docs
-        run: cargo doc --no-deps -p ferrokit-core -p ferrokit -p cargo-ferrokit -p ferrokit-build
+        run: cargo doc --no-deps -p ferrokit-core -p ferrokit -p cargo-ferrokit -p ferrokit-build --features ferrokit/spotlight
         env:
           RUSTDOCFLAGS: -D warnings
       - name: Suites (unattended, every app's CHECK=all)

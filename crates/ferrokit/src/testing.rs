@@ -406,6 +406,15 @@ pub fn shortcut(window: &crate::WindowRef, chars: &str, shift: bool) -> bool {
     window.firstResponder().is_some_and(|r| unsafe { r.tryToPerform_with(action, Some(&item)) })
 }
 
+/// Chooses the app's Spotlight item `id` as Spotlight does: the user
+/// activity it sends goes to the app delegate, which hands the id to
+/// [`spotlight::on_open`](crate::spotlight::on_open)'s handler after this
+/// pass. Whether the delegate took it.
+#[cfg(feature = "spotlight")]
+pub fn open_spotlight_item(id: &str) -> bool {
+    crate::spotlight::simulate_open(id)
+}
+
 /// From now on, [`reveal_in_finder`](crate::reveal_in_finder) records what
 /// it's asked to show instead of opening Finder windows (`false` stops).
 pub fn capture_reveals(on: bool) {

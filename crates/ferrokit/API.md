@@ -8,7 +8,7 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 
 **Where to look:** app, windows, menus and the shell → App and windows, `chrome`, `dialogs`, `commands`; state → `signal`, `resource`, `store`, `undo`; views and modifiers → `view`, `layout`, `appkit_views`, `controls`, `style`, `motion`; tables, outlines, text → `models`, `table`, `outline`, `text`; charts → `charts`, `canvas`; checks → Module `testing`.
 
-**Contents:** [App and windows (lib)](#app-and-windows-lib) · [signal](#signal) · [view](#view) · [appkit_views](#appkit_views) · [controls](#controls) · [models](#models) · [table](#table) · [outline](#outline) · [text](#text) · [commands](#commands) · [chrome](#chrome) · [dialogs](#dialogs) · [appearance](#appearance) · [frame](#frame) · [store](#store) · [undo](#undo) · [resource](#resource) · [task](#task) · [documents](#documents) · [collection](#collection) · [syntax](#syntax) · [style](#style) · [surface](#surface) · [material](#material) · [widgets](#widgets) · [media](#media) · [browser](#browser) · [crash](#crash) · [updates](#updates) · [failure](#failure) · [filter](#filter) · [form](#form) · [quicklook](#quicklook) · [services](#services) · [status](#status) · [motion](#motion) · [popover](#popover) · [canvas](#canvas) · [native](#native) · [related](#related) · [value](#value) · [transfer](#transfer) · [l10n](#l10n) · [charts](#charts) · [window_ref](#window_ref) · [Module updates](#module-updates) · [Module testing](#module-testing) · [Module input](#module-input) · [Module soak](#module-soak) · [Module probes](#module-probes)
+**Contents:** [App and windows (lib)](#app-and-windows-lib) · [signal](#signal) · [view](#view) · [appkit_views](#appkit_views) · [controls](#controls) · [models](#models) · [table](#table) · [outline](#outline) · [text](#text) · [commands](#commands) · [chrome](#chrome) · [dialogs](#dialogs) · [appearance](#appearance) · [frame](#frame) · [store](#store) · [undo](#undo) · [resource](#resource) · [task](#task) · [documents](#documents) · [collection](#collection) · [syntax](#syntax) · [style](#style) · [surface](#surface) · [material](#material) · [widgets](#widgets) · [media](#media) · [browser](#browser) · [crash](#crash) · [updates](#updates) · [failure](#failure) · [filter](#filter) · [form](#form) · [quicklook](#quicklook) · [services](#services) · [status](#status) · [motion](#motion) · [popover](#popover) · [canvas](#canvas) · [native](#native) · [related](#related) · [value](#value) · [transfer](#transfer) · [l10n](#l10n) · [charts](#charts) · [window_ref](#window_ref) · [Module updates](#module-updates) · [Module spotlight](#module-spotlight) · [Module testing](#module-testing) · [Module input](#module-input) · [Module soak](#module-soak) · [Module probes](#module-probes)
 
 ## App and windows (lib)
 
@@ -1877,6 +1877,30 @@ Updates through Sparkle 2: when the app's bundle holds `Sparkle.framework` and n
 - `pub fn last_check() -> Option<SystemTime>`: When Sparkle last checked, if it has.
 - `pub fn on_event(f: impl Fn(&UpdateEvent) + 'static)`: Calls `f` with what the updater does: found an update, up to date, ready to install on quit, failed. Sparkle shows its own windows for checks the user starts; this is for the app's own status (a badge, a line in Settings) and for checks.
 
+## Module `spotlight`
+
+Spotlight: the app's own things (a document, a table in it, a note) found from Spotlight's search, and opened in the app when chosen.
+
+### spotlight
+
+- `pub fn available() -> bool`: Whether this Mac indexes apps' items (it may be turned off).
+- `pub fn index(items: Vec<SearchItem>, done: impl FnOnce(Result<(), String>) + 'static)`: Adds `items` to the app's Spotlight index, or updates those already there (by id). `done` runs on the main thread when the system has them.
+- `pub fn remove(ids: &[&str], done: impl FnOnce(Result<(), String>) + 'static)`: Removes the items with these ids from the index.
+- `pub fn remove_groups(groups: &[&str], done: impl FnOnce(Result<(), String>) + 'static)`: Removes every item in these groups (`SearchItem::group`): a document's items when it's deleted or forgotten.
+- `pub fn remove_all(done: impl FnOnce(Result<(), String>) + 'static)`: Removes all the app's items.
+- `pub fn on_open(open: impl Fn(&str) + 'static)`: What the app does when one of its items is chosen in Spotlight: `open` gets the item's id, at launch or later (the app is brought to the front first). Installs the app delegate that receives it.
+
+### `SearchItem`
+
+`pub struct SearchItem`: Something of the app's for Spotlight to find (see `index`).
+
+- `pub fn new(id: &str, title: &str) -> Self`: An item with the app's own `id` (what `on_open` gets back when it's chosen; indexing the same id again replaces it), shown in Spotlight as `title`.
+- `pub fn description(mut self, text: &str) -> Self`: The line under the title (where it is, what it holds).
+- `pub fn keywords(mut self, words: &[&str]) -> Self`: More words it's found by.
+- `pub fn content_type(mut self, uti: &str) -> Self`: Its kind, a Uniform Type Identifier (`"public.database"`); Spotlight shows the kind's icon. Default `"public.item"`.
+- `pub fn group(mut self, group: &str) -> Self`: The group it belongs to (a document's path, say), so all of a group's items can be removed at once (`remove_groups`).
+- `pub fn id(&self) -> &str`: Its id.
+
 ## Module `testing`
 
 Helpers for automated checks of apps built with ferrokit: the accessibility tree as VoiceOver sees it, key equivalents through the menu, simulated edits, memory footprint and window snapshots. Used by the checklist and the example apps' self-checks.
@@ -1905,6 +1929,7 @@ Helpers for automated checks of apps built with ferrokit: the accessibility tree
 - `pub fn about_shown() -> u32`: How many times About {app} was shown with `App::about`'s credits.
 - `pub fn menu_key(chars: &str, modifiers: &[crate::Modifier]) -> bool`: Sends a key-down with `chars` and `modifiers` (`&[Modifier::Command]`) to the main menu's key equivalents (no window needed); true if an enabled item took it.
 - `pub fn shortcut(window: &crate::WindowRef, chars: &str, shift: bool) -> bool`: Performs a keyboard shortcut the way the menu bar does, without needing the app to be active: finds the main-menu item for ⌘`chars` (⇧⌘ when `shift`; AppKit's rule: an uppercase key equivalent implies Shift). An item of the app's own (`menu_item`, `menu_command`) runs if it's enabled; a standard item (Undo, Select All) sends its action along `window`'s responder chain, starting at its first responder. Returns whether an item matched and something handled it.
+- `pub fn open_spotlight_item(id: &str) -> bool`: Chooses the app's Spotlight item `id` as Spotlight does: the user activity it sends goes to the app delegate, which hands the id to `spotlight::on_open`'s handler after this pass. Whether the delegate took it.
 - `pub fn capture_reveals(on: bool)`: From now on, `reveal_in_finder` records what it's asked to show instead of opening Finder windows (`false` stops).
 - `pub fn revealed() -> Vec<Vec<std::path::PathBuf>>`: What `reveal_in_finder` was asked to show since the last call, while `capture_reveals` is on: one list of paths per call.
 - `pub fn set_last_opened(path: &std::path::Path, secs: Option<i64>) -> std::io::Result<()>`: Sets `path`'s last-opened date (seconds since 1970, `None` for never), for checks of lists that use `file_dates`.

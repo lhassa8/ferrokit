@@ -3447,8 +3447,52 @@ fn tabs_and_dock_checks(events: Rc<RefCell<Vec<AppEvent>>>) {
     after_events(move || {
         let got = OPENED_URLS.with_borrow(Clone::clone);
         check("open-url", got == links, format!("sent {links:?}, App::on_open_url got {got:?}"));
-        toolbar_kind_checks(events.clone());
+        let events = events.clone();
+        spotlight_checks(move || toolbar_kind_checks(events));
     });
+}
+
+/// Spotlight: an item chosen in Spotlight reaches `spotlight::on_open`
+/// through the delegate method macOS calls; indexing and removing report
+/// back on the main thread (a bare binary has no index of its own, so the
+/// system's answer may be an error: it must still come back).
+#[cfg(feature = "spotlight")]
+fn spotlight_checks(then: impl FnOnce() + 'static) {
+    use ferrokit::spotlight::{self, SearchItem};
+    thread_local! {
+        static CHOSEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+    spotlight::on_open(|id| CHOSEN.with_borrow_mut(|c| c.push(id.to_string())));
+    let id = "table:/tmp/checklist.sqlite:orders";
+    let took = ferrokit::testing::open_spotlight_item(id);
+    ferrokit::testing::wait_until(2_000, || CHOSEN.with_borrow(|c| !c.is_empty()), move |_| {
+        let got = CHOSEN.with_borrow(Clone::clone);
+        check("spotlight-open", took && got == [id], format!("delegate took it: {took}; on_open got {got:?}"));
+        let answers: Rc<RefCell<Vec<Result<(), String>>>> = Rc::default();
+        let (a1, a2) = (answers.clone(), answers.clone());
+        let item = SearchItem::new(id, "orders").description("Table in checklist.sqlite").keywords(&["table"]).content_type("public.database").group("/tmp/checklist.sqlite");
+        spotlight::index(vec![item], move |r| a1.borrow_mut().push(r));
+        spotlight::remove_groups(&["/tmp/checklist.sqlite"], move |r| a2.borrow_mut().push(r));
+        let a = answers.clone();
+        ferrokit::testing::wait_until(10_000, move || a.borrow().len() == 2, move |came| {
+            let got = answers.borrow().clone();
+            check("spotlight-index", came, format!("available: {}; index, then remove the group: {got:?}", spotlight::available()));
+            // Outside the wait's batch: the next checks set signals and
+            // read what their effects did.
+            let then = Cell::new(Some(then));
+            after_events(move || {
+                if let Some(f) = then.take() {
+                    f();
+                }
+            });
+        });
+    });
+}
+
+#[cfg(not(feature = "spotlight"))]
+fn spotlight_checks(then: impl FnOnce() + 'static) {
+    ferrokit::testing::skip("spotlight", "built without the spotlight feature");
+    then();
 }
 
 thread_local! {

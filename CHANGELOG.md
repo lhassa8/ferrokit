@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Added: Spotlight, behind the `spotlight` feature.** `spotlight::index(items, done)` puts the app's own things in its Spotlight index (`SearchItem::new(id, title)` with a description, keywords, a content type and a group); `spotlight::on_open(|id| ..)` gets the id when the user chooses one in Spotlight, at launch or later; `remove`, `remove_groups` (a document's items when it's gone) and `remove_all` take them out. `testing::open_spotlight_item(id)` chooses one as Spotlight does, for checks. From Rowboat, whose databases and tables are found from Spotlight.
+
 ## 0.16.0 (2026-12-03): wrapping text and Quick Look extensions
 
 - **Added: `Outline::icon_image`**: an outline's or sidebar's rows show an app's own image (`CellImage::Image`, its bytes) or a file's icon (`CellImage::FileIcon`) at a sidebar icon's size, where an SF Symbol won't do.
