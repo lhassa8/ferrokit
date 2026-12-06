@@ -8,7 +8,7 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 
 **Where to look:** app, windows, menus and the shell → App and windows, `chrome`, `dialogs`, `commands`; state → `signal`, `resource`, `store`, `undo`; views and modifiers → `view`, `layout`, `appkit_views`, `controls`, `style`, `motion`; tables, outlines, text → `models`, `table`, `outline`, `text`; charts → `charts`, `canvas`; checks → Module `testing`.
 
-**Contents:** [App and windows (lib)](#app-and-windows-lib) · [signal](#signal) · [view](#view) · [appkit_views](#appkit_views) · [controls](#controls) · [models](#models) · [table](#table) · [outline](#outline) · [text](#text) · [commands](#commands) · [chrome](#chrome) · [dialogs](#dialogs) · [appearance](#appearance) · [frame](#frame) · [store](#store) · [undo](#undo) · [resource](#resource) · [task](#task) · [documents](#documents) · [collection](#collection) · [syntax](#syntax) · [style](#style) · [surface](#surface) · [material](#material) · [widgets](#widgets) · [media](#media) · [browser](#browser) · [crash](#crash) · [updates](#updates) · [failure](#failure) · [filter](#filter) · [form](#form) · [quicklook](#quicklook) · [services](#services) · [status](#status) · [motion](#motion) · [popover](#popover) · [canvas](#canvas) · [native](#native) · [related](#related) · [value](#value) · [transfer](#transfer) · [l10n](#l10n) · [charts](#charts) · [window_ref](#window_ref) · [Module updates](#module-updates) · [Module spotlight](#module-spotlight) · [Module testing](#module-testing) · [Module input](#module-input) · [Module soak](#module-soak) · [Module probes](#module-probes)
+**Contents:** [App and windows (lib)](#app-and-windows-lib) · [signal](#signal) · [view](#view) · [appkit_views](#appkit_views) · [controls](#controls) · [models](#models) · [table](#table) · [outline](#outline) · [text](#text) · [commands](#commands) · [chrome](#chrome) · [dialogs](#dialogs) · [appearance](#appearance) · [frame](#frame) · [store](#store) · [undo](#undo) · [resource](#resource) · [task](#task) · [documents](#documents) · [collection](#collection) · [syntax](#syntax) · [style](#style) · [surface](#surface) · [material](#material) · [widgets](#widgets) · [media](#media) · [browser](#browser) · [crash](#crash) · [updates](#updates) · [failure](#failure) · [filter](#filter) · [form](#form) · [quicklook](#quicklook) · [services](#services) · [status](#status) · [motion](#motion) · [popover](#popover) · [canvas](#canvas) · [native](#native) · [related](#related) · [value](#value) · [transfer](#transfer) · [l10n](#l10n) · [charts](#charts) · [window_ref](#window_ref) · [Module intents](#module-intents) · [Module updates](#module-updates) · [Module spotlight](#module-spotlight) · [Module testing](#module-testing) · [Module input](#module-input) · [Module soak](#module-soak) · [Module probes](#module-probes)
 
 ## App and windows (lib)
 
@@ -1860,6 +1860,48 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 - `pub fn is_key(&self) -> bool`: Whether it's the key window (the one that gets typing).
 - `pub fn bring_to_front(&self)`: Brings the window to the front and makes it key (and reopens it if it was hidden with its close button but kept, as Settings is).
 
+## Module `intents`
+
+Shortcuts actions (App Intents): what the app does when one of its actions runs in Shortcuts, Spotlight or Siri.
+
+### intents
+
+- `pub fn on(name: &str, handle: impl Fn(IntentArgs, Reply) + 'static)`: What the app does when its action `name` (as `build.rs` named it) runs: `handle` gets the arguments and a `Reply` to answer with. Setting it again replaces it.
+
+### `IntentArgs`
+
+`pub struct IntentArgs`: An action's arguments, by the names `build.rs` gave its parameters. An optional parameter left empty isn't there.
+
+- `pub fn new(pairs: &[(&str, &str)]) -> Self`: Arguments from `(name, value)` pairs (for checks: values as Shortcuts sends them, numbers and booleans written out, `"1"` or `"0"` for a boolean, a file's path).
+- `pub fn text(&self, name: &str) -> Option<String>`: A text parameter.
+- `pub fn number(&self, name: &str) -> Option<i64>`: A whole-number parameter.
+- `pub fn decimal(&self, name: &str) -> Option<f64>`: A decimal parameter.
+- `pub fn boolean(&self, name: &str) -> Option<bool>`: A yes-or-no parameter.
+- `pub fn file(&self, name: &str) -> Option<PathBuf>`: A file parameter: its path, readable while the handler's `Reply` is unanswered (in a sandboxed app, the access Shortcuts gave ends with the reply). A file Shortcuts made itself (from an earlier action's output) is a copy in a temporary folder.
+
+### `IntentOutcome`
+
+`pub enum IntentOutcome`: What an action answered (see `Reply`).
+
+- `Text(String)`: Text, for the next action or to show.
+- `Number(i64)`: A whole number.
+- `Decimal(f64)`: A decimal number.
+- `Boolean(bool)`: Yes or no.
+- `Done`: Done, with nothing to pass on.
+- `Failed(String)`: It failed: Shortcuts shows the message.
+
+### `Reply`
+
+`pub struct Reply`: The answer to one run of an action: call one of its methods once. Dropped unanswered, the action fails ("The app didn't answer").
+
+- `pub fn send(mut self, outcome: IntentOutcome)`: Answers with `outcome`.
+- `pub fn text(self, text: impl Into<String>)`: Answers with text.
+- `pub fn number(self, n: i64)`: Answers with a whole number.
+- `pub fn decimal(self, d: f64)`: Answers with a decimal number.
+- `pub fn boolean(self, b: bool)`: Answers yes or no.
+- `pub fn done(self)`: Done, with nothing to pass on.
+- `pub fn fail(self, message: impl Into<String>)`: Fails the action; Shortcuts shows `message`.
+
 ## Module `updates`
 
 Updates through Sparkle 2: when the app's bundle holds `Sparkle.framework` and names a feed (`cargo ferrokit bundle` puts both in from `[package.metadata.ferrokit.updates]`), the app starts Sparkle's updater at launch and gets **Check for Updates…** in its app menu. Sparkle checks the feed on its schedule (it asks the user first), shows what's new, downloads, checks the update's signature, installs and relaunches.
@@ -1930,6 +1972,7 @@ Helpers for automated checks of apps built with ferrokit: the accessibility tree
 - `pub fn menu_key(chars: &str, modifiers: &[crate::Modifier]) -> bool`: Sends a key-down with `chars` and `modifiers` (`&[Modifier::Command]`) to the main menu's key equivalents (no window needed); true if an enabled item took it.
 - `pub fn shortcut(window: &crate::WindowRef, chars: &str, shift: bool) -> bool`: Performs a keyboard shortcut the way the menu bar does, without needing the app to be active: finds the main-menu item for ⌘`chars` (⇧⌘ when `shift`; AppKit's rule: an uppercase key equivalent implies Shift). An item of the app's own (`menu_item`, `menu_command`) runs if it's enabled; a standard item (Undo, Select All) sends its action along `window`'s responder chain, starting at its first responder. Returns whether an item matched and something handled it.
 - `pub fn open_spotlight_item(id: &str) -> bool`: Chooses the app's Spotlight item `id` as Spotlight does: the user activity it sends goes to the app delegate, which hands the id to `spotlight::on_open`'s handler after this pass. Whether the delegate took it.
+- `pub fn perform_intent(name: &str, args: crate::intents::IntentArgs, done: impl FnOnce(crate::intents::IntentOutcome) + 'static)`: Runs the app's Shortcuts action `name` as Shortcuts does, after this pass, through `intents::on`'s handler; `done` gets what it answered.
 - `pub fn capture_reveals(on: bool)`: From now on, `reveal_in_finder` records what it's asked to show instead of opening Finder windows (`false` stops).
 - `pub fn revealed() -> Vec<Vec<std::path::PathBuf>>`: What `reveal_in_finder` was asked to show since the last call, while `capture_reveals` is on: one list of paths per call.
 - `pub fn set_last_opened(path: &std::path::Path, secs: Option<i64>) -> std::io::Result<()>`: Sets `path`'s last-opened date (seconds since 1970, `None` for never), for checks of lists that use `file_dates`.

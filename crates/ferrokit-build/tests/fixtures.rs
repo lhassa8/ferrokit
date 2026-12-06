@@ -1,6 +1,7 @@
 //! Builds and runs the fixture apps in `tests/fixtures` with this crate in
 //! their `build.rs`: plain Swift in two folders, and SwiftUI with Swift
-//! Charts and Swift Concurrency (Swift 6 mode); also for Intel when that
+//! Charts and Swift Concurrency (Swift 6 mode), Shortcuts actions (App
+//! Intents, with Xcode); also for Intel when that
 //! target is installed.
 
 use std::path::{Path, PathBuf};
@@ -32,6 +33,16 @@ fn plain_swift_across_folders() {
 #[test]
 fn swiftui_charts_and_concurrency() {
     assert_eq!(run("swiftui", None), "chart 200 task 42");
+}
+
+#[test]
+fn intents_and_their_metadata() {
+    let xcode = std::fs::read_dir("/Applications").map(|d| d.flatten().any(|e| e.path().join("Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor").exists())).unwrap_or(false);
+    if !xcode {
+        eprintln!("SKIP intents_and_their_metadata: no Xcode in /Applications");
+        return;
+    }
+    assert_eq!(run("intents", None), "found 4 kept true linked true answer 1 echo hi there");
 }
 
 #[test]

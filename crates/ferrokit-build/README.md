@@ -21,6 +21,28 @@ fn main() {
 - **Errors:** `swiftc`'s own errors show in the build output.
 - **Toolchain:** `swiftc` comes with the Command Line Tools (`xcode-select --install`). SwiftUI's macros (`@State`, `@Entry`, `#Preview`, macros since the macOS 27 SDK) need Xcode, which has their plugin: when an Xcode is in `/Applications`, it's used for them, with a warning. Setting `DEVELOPER_DIR` picks a toolchain yourself and turns that fallback off. No Xcode project is needed.
 
+## Shortcuts actions
+
+The app's Shortcuts actions (App Intents) can be described in Rust; their Swift is written for you, and the metadata Shortcuts reads is made with Xcode's tool (Xcode must be installed). `cargo ferrokit bundle` puts it in the app, and the app answers each action with `ferrokit::intents::on(name, ..)`:
+
+```rust
+// build.rs
+use ferrokit_build::{Intent, Param, Returns};
+
+fn main() {
+    ferrokit_build::intents(vec![
+        Intent::new("RowCount", "Row Count")
+            .param(Param::file("database", "Database"))
+            .param(Param::text("table", "Table"))
+            .summary("Count the rows of {table} in {database}")
+            .returns(Returns::Number),
+    ])
+    .compile();
+}
+```
+
+Parameters are text, numbers, yes-or-no and files, required or optional; an action returns text, a number or yes-or-no, can bring the app to the front, and can be an App Shortcut (ready in Spotlight and Siri without being added to a shortcut). Swift you write yourself with `struct … : AppIntent` gets its metadata with `.app_intents()`.
+
 To show a SwiftUI view in a Ferrokit window, return an `NSHostingView` from Swift and wrap it with `ferrokit::native`. Ferrokit's guide, [chapter 14](https://github.com/lhassa8/ferrokit/blob/main/crates/ferrokit/guide/14-custom-native-views.md#swiftui-views), has the recipe. A bridge that needs less glue is being designed in [issue #7](https://github.com/lhassa8/ferrokit/issues/7).
 
 macOS only. License: MIT OR Apache-2.0.

@@ -68,11 +68,47 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod intents;
+pub use intents::{Intent, Param, Returns};
+
 /// Swift code to compile: the `.swift` files under `dir` (relative to the
 /// package's `Cargo.toml`). Set options, then call
 /// [`compile`](Swift::compile).
 pub fn swift(dir: impl AsRef<Path>) -> Swift {
-    Swift { dir: dir.as_ref().to_path_buf(), module: None, min_macos: None, swift_version: None, flags: Vec::new() }
+    Swift { dir: dir.as_ref().to_path_buf(), module: None, min_macos: None, swift_version: None, flags: Vec::new(), intents: Vec::new(), app_intents: false }
+}
+
+/// The app's Shortcuts actions (App Intents), described in Rust: their
+/// Swift is written and compiled, with the `.swift` files under `swift/`
+/// if there are any, and the metadata Shortcuts reads is made with
+/// Xcode's tool (Xcode must be installed; the Command Line Tools don't
+/// have it). `cargo ferrokit bundle` puts it in the app. What each action
+/// does is the app's `ferrokit::intents::on(name, …)`.
+///
+/// ```no_run
+/// // build.rs
+/// use ferrokit_build::{Intent, Param, Returns};
+///
+/// fn main() {
+///     ferrokit_build::intents(vec![
+///         Intent::new("RowCount", "Row Count")
+///             .param(Param::file("database", "Database"))
+///             .param(Param::text("table", "Table"))
+///             .summary("Count the rows of {table} in {database}")
+///             .returns(Returns::Number),
+///     ])
+///     .compile();
+/// }
+/// ```
+///
+/// Shortcuts finds the actions once the app is in a folder of
+/// applications (`/Applications`, `~/Applications`) and has run or been
+/// registered there; apps elsewhere (a build folder) aren't looked at.
+///
+/// New in the release after 0.16: this and `ferrokit::intents` may still
+/// change before 1.0.
+pub fn intents(list: Vec<Intent>) -> Swift {
+    swift("swift").intents(list)
 }
 
 /// Swift code to compile into the package (see [`swift`]).
@@ -83,10 +119,13 @@ pub struct Swift {
     min_macos: Option<String>,
     swift_version: Option<String>,
     flags: Vec<String>,
+    intents: Vec<Intent>,
+    app_intents: bool,
 }
 
 /// Why the Swift code couldn't be compiled.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Error {
     /// Not building for macOS.
     NotMacos(String),
@@ -101,6 +140,12 @@ pub enum Error {
     NeedsXcode,
     /// A Cargo variable a build script gets is missing (not run by Cargo).
     NotInBuildScript(&'static str),
+    /// App Intents' metadata needs Xcode's tool, and no Xcode was found.
+    IntentsNeedXcode,
+    /// The intents described can't be (why).
+    Intents(String),
+    /// Xcode's metadata tool failed or wrote nothing (its output is above).
+    IntentsMetadata,
 }
 
 impl fmt::Display for Error {
@@ -112,6 +157,9 @@ impl fmt::Display for Error {
             Error::Compile => write!(f, "swiftc failed; its errors are above"),
             Error::NeedsXcode => write!(f, "this Swift uses SwiftUI's macros (@State, @Entry, #Preview), which the Command Line Tools can't expand: install Xcode (it's found in /Applications), or set DEVELOPER_DIR to one"),
             Error::NotInBuildScript(var) => write!(f, "{var} isn't set: call ferrokit-build from a build script (build.rs)"),
+            Error::IntentsNeedXcode => write!(f, "Shortcuts actions (App Intents) need Xcode's appintentsmetadataprocessor, which the Command Line Tools don't have: install Xcode (it's found in /Applications), or set DEVELOPER_DIR to one"),
+            Error::Intents(why) => write!(f, "{why}"),
+            Error::IntentsMetadata => write!(f, "Xcode's appintentsmetadataprocessor wrote no metadata for the app's intents; its output is above"),
         }
     }
 }
@@ -149,6 +197,21 @@ impl Swift {
         self
     }
 
+    /// Also the app's Shortcuts actions described in Rust (see
+    /// [`intents`](fn@intents)).
+    pub fn intents(mut self, list: Vec<Intent>) -> Self {
+        self.intents.extend(list);
+        self
+    }
+
+    /// The Swift under the folder declares App Intents itself
+    /// (`struct … : AppIntent`): their metadata is made as with
+    /// [`intents`](fn@intents) (Xcode needed). Not needed with [`intents`](Self::intents).
+    pub fn app_intents(mut self) -> Self {
+        self.app_intents = true;
+        self
+    }
+
     /// Compiles the Swift code and links it into the package, or stops the
     /// build with what went wrong (`swiftc`'s errors are in the build
     /// output).
@@ -169,7 +232,7 @@ impl Swift {
         let manifest = PathBuf::from(var("CARGO_MANIFEST_DIR")?);
         let out = PathBuf::from(var("OUT_DIR")?);
         let dir = manifest.join(&self.dir);
-        let sources = sources(&dir);
+        let mut sources = sources(&dir);
         // Watched before anything can fail, so adding the first file reruns.
         println!("cargo:rerun-if-changed={}", dir.display());
         for s in &sources {
@@ -177,6 +240,14 @@ impl Swift {
         }
         println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
         println!("cargo:rerun-if-env-changed=DEVELOPER_DIR");
+        let generated = !self.intents.is_empty();
+        let with_intents = generated || self.app_intents;
+        if generated {
+            let file = out.join("FerrokitIntents.swift");
+            let source = intents::swift_source(&self.intents).map_err(Error::Intents)?;
+            std::fs::write(&file, source).map_err(|e| Error::Intents(format!("{}: {e}", file.display())))?;
+            sources.push(file);
+        }
         if sources.is_empty() {
             return Err(Error::NoSources(dir));
         }
@@ -190,6 +261,17 @@ impl Swift {
         let lib = out.join("libferrokit_swift.a");
         let opt = env::var("OPT_LEVEL").unwrap_or_default();
         let debug_info = !matches!(env::var("DEBUG").as_deref(), Ok("false" | "0" | "none") | Err(_));
+        // App Intents: Xcode's toolchain (its metadata tool, and the list of
+        // protocols whose constant values swiftc records for it).
+        let intents_developer = if with_intents { Some(intents_developer()?) } else { None };
+        let mut extra: Vec<std::ffi::OsString> = Vec::new();
+        let consts = out.join("ferrokit.swiftconstvalues");
+        if let Some(developer) = &intents_developer {
+            let toolchain = toolchain(developer.as_deref())?;
+            let list = out.join("const-gather-protocols.json");
+            std::fs::write(&list, const_protocols(&toolchain)).map_err(|e| Error::Intents(format!("{}: {e}", list.display())))?;
+            extra.extend(["-wmo".into(), "-emit-const-values-path".into(), consts.clone().into_os_string(), "-Xfrontend".into(), "-const-gather-protocols-file".into(), "-Xfrontend".into(), list.into_os_string()]);
+        }
         let compile = |developer: Option<&Path>| -> Result<(String, PathBuf, std::process::Output), Error> {
             let sdk = xcrun(developer, &["--sdk", "macosx", "--show-sdk-path"])?;
             let swiftc = PathBuf::from(xcrun(developer, &["--find", "swiftc"])?);
@@ -211,16 +293,17 @@ impl Swift {
             if let Some(v) = &self.swift_version {
                 cmd.args(["-swift-version", v]);
             }
-            cmd.args(&self.flags).arg("-o").arg(&lib).args(&sources);
+            cmd.args(&extra).args(&self.flags).arg("-o").arg(&lib).args(&sources);
             let output = cmd.output().map_err(|e| Error::NoToolchain(format!("{}: {e}", swiftc.display())))?;
             Ok((sdk, swiftc, output))
         };
 
-        let (mut sdk, mut swiftc, mut output) = compile(None)?;
+        let first = intents_developer.clone().flatten();
+        let (mut sdk, mut swiftc, mut output) = compile(first.as_deref())?;
         // The Command Line Tools have no SwiftUI macro plugin, and in the
         // macOS 27 SDK `@State`, `@Entry` and `#Preview` are macros: use an
         // installed Xcode for them (unless DEVELOPER_DIR chose a toolchain).
-        if !output.status.success() && needs_macro_plugin(&output.stderr) && env::var_os("DEVELOPER_DIR").is_none() {
+        if !output.status.success() && needs_macro_plugin(&output.stderr) && env::var_os("DEVELOPER_DIR").is_none() && first.is_none() {
             match installed_xcode() {
                 Some(xcode) => {
                     println!("cargo:warning=the selected developer tools can't expand SwiftUI's macros (@State…); compiling the Swift with {}", xcode.display());
@@ -252,8 +335,134 @@ impl Swift {
         }
         // Some runtime libraries (Swift Concurrency) are linked by @rpath.
         println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
+
+        // Where `cargo ferrokit bundle` finds the intents' metadata: beside
+        // the package's binaries (OUT_DIR is <profile>/build/<pkg>-<hash>/out).
+        let package = env::var("CARGO_PKG_NAME").unwrap_or_default();
+        let kept = out.ancestors().nth(3).map(|profile| profile.join("ferrokit").join(&package).join("Metadata.appintents"));
+        if let Some(kept) = &kept {
+            let _ = std::fs::remove_dir_all(kept);
+        }
+        if let Some(developer) = &intents_developer {
+            if generated {
+                // Nothing in Rust calls the generated Swift: keep its object.
+                println!("cargo:rustc-link-arg=-Wl,-u,_ferrokit_intents_linked");
+            }
+            let metadata = intents_metadata(developer.as_deref(), &swiftc, &sdk, &module, &arch, &min, &sources, &consts, &out)?;
+            match metadata {
+                Some(metadata) => {
+                    if let Some(kept) = &kept {
+                        copy_dir(&metadata, kept).map_err(|e| Error::Intents(format!("{}: {e}", kept.display())))?;
+                    }
+                    println!("cargo:rustc-env=FERROKIT_APP_INTENTS={}", metadata.display());
+                }
+                None if generated => return Err(Error::IntentsMetadata),
+                None => println!("cargo:warning=app_intents: the Swift declares no App Intents, so there's no metadata"),
+            }
+        }
         Ok(lib)
     }
+}
+
+/// The developer folder for App Intents: `DEVELOPER_DIR`'s or the selected
+/// one if its toolchain has the metadata tool (`None`: as selected), else
+/// an installed Xcode's.
+fn intents_developer() -> Result<Option<PathBuf>, Error> {
+    if xcrun(None, &["--find", "appintentsmetadataprocessor"]).is_ok() {
+        return Ok(None);
+    }
+    if env::var_os("DEVELOPER_DIR").is_some() {
+        return Err(Error::IntentsNeedXcode);
+    }
+    let xcode = installed_xcodes().into_iter().find(|dev| dev.join("Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor").exists()).ok_or(Error::IntentsNeedXcode)?;
+    println!("cargo:warning=the selected developer tools have no App Intents metadata tool; compiling the Swift with {}", xcode.display());
+    Ok(Some(xcode))
+}
+
+/// The toolchain folder (`…/XcodeDefault.xctoolchain`) of a developer folder.
+fn toolchain(developer: Option<&Path>) -> Result<PathBuf, Error> {
+    let swiftc = PathBuf::from(xcrun(developer, &["--find", "swiftc"])?);
+    swiftc.parent().and_then(Path::parent).and_then(Path::parent).map(Path::to_path_buf).ok_or_else(|| Error::NoToolchain(format!("no toolchain around {}", swiftc.display())))
+}
+
+/// The protocols whose conformances swiftc records constant values of,
+/// as the JSON array `-const-gather-protocols-file` takes: Xcode's list
+/// (in a newer format, an object, that swiftc doesn't read), else the
+/// App Intents ones known when this was written.
+fn const_protocols(toolchain: &Path) -> String {
+    let known = r#"["AppEntity","AppEnum","AppIntent","AppIntentsPackage","AppShortcutProviding","AppShortcutsProvider","AnyResolverProviding","DynamicOptionsProvider","EntityQuery","IntentValueQuery","Resolver","TransientEntity","TransientAppEntity","AppUnionValue","AppUnionValueCasesProviding","_IntentValueRepresentable","_AssistantIntentsProvider","_GenerativeFunctionExtractable","DynamicMigration_v1","StaticMigration_v1"]"#;
+    let Ok(text) = std::fs::read_to_string(toolchain.join("usr/share/swift/SwiftConstantValues/AppIntents.json")) else { return known.into() };
+    let Some(key) = text.find("\"constValueProtocols\"") else { return known.into() };
+    match (text[key..].find('['), text[key..].find(']')) {
+        (Some(open), Some(close)) if open < close => text[key + open..=key + close].to_string(),
+        _ => known.into(),
+    }
+}
+
+/// Runs Xcode's metadata tool on the constant values swiftc recorded: the
+/// `Metadata.appintents` folder it wrote, if the Swift declares intents.
+#[allow(clippy::too_many_arguments)]
+fn intents_metadata(developer: Option<&Path>, swiftc: &Path, sdk: &str, module: &str, arch: &str, min: &str, sources: &[PathBuf], consts: &Path, out: &Path) -> Result<Option<PathBuf>, Error> {
+    let toolchain = swiftc.parent().and_then(Path::parent).and_then(Path::parent).ok_or(Error::IntentsNeedXcode)?;
+    let tool = toolchain.join("usr/bin/appintentsmetadataprocessor");
+    let list = |name: &str, items: &[PathBuf]| -> Result<PathBuf, Error> {
+        let file = out.join(name);
+        let text: Vec<String> = items.iter().map(|p| p.display().to_string()).collect();
+        std::fs::write(&file, text.join("\n")).map_err(|e| Error::Intents(format!("{}: {e}", file.display())))?;
+        Ok(file)
+    };
+    let source_list = list("intents-sources.txt", sources)?;
+    let const_list = list("intents-consts.txt", &[consts.to_path_buf()])?;
+    let metadata = out.join("Metadata.appintents");
+    let _ = std::fs::remove_dir_all(&metadata);
+    // Xcode's build number, which the metadata records.
+    let mut version = Command::new("xcodebuild");
+    if let Some(d) = developer {
+        version.env("DEVELOPER_DIR", d);
+    }
+    let xcode_version = version
+        .arg("-version")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).lines().find_map(|l| l.strip_prefix("Build version ").map(str::to_string)))
+        .unwrap_or_else(|| "0".into());
+    let output = Command::new(&tool)
+        .args(["--toolchain-dir"])
+        .arg(toolchain)
+        .args(["--module-name", module, "--sdk-root", sdk, "--xcode-version", &xcode_version, "--platform-family", "macOS", "--deployment-target", min])
+        .args(["--target-triple", &format!("{arch}-apple-macos{min}"), "--force"])
+        .arg("--source-file-list")
+        .arg(&source_list)
+        .arg("--swift-const-vals-list")
+        .arg(&const_list)
+        .arg("--output")
+        .arg(out)
+        .output()
+        .map_err(|e| Error::NoToolchain(format!("{}: {e}", tool.display())))?;
+    if !output.status.success() {
+        eprint!("{}", String::from_utf8_lossy(&output.stderr));
+        return Err(Error::IntentsMetadata);
+    }
+    for line in String::from_utf8_lossy(&output.stderr).lines().filter(|l| l.contains("warning:") || l.contains("error:")) {
+        println!("cargo:warning={line}");
+    }
+    Ok(metadata.join("extract.actionsdata").exists().then_some(metadata))
+}
+
+/// Copies the folder `from` to `to` (replaced).
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    let _ = std::fs::remove_dir_all(to);
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let target = to.join(e.file_name());
+        if e.file_type()?.is_dir() {
+            copy_dir(&e.path(), &target)?;
+        } else {
+            std::fs::copy(e.path(), target)?;
+        }
+    }
+    Ok(())
 }
 
 /// `.swift` files under `dir`, sorted (so builds are repeatable).
@@ -296,17 +505,20 @@ fn needs_macro_plugin(stderr: &[u8]) -> bool {
 
 /// An installed Xcode's developer folder, if it has SwiftUI's macro plugin.
 fn installed_xcode() -> Option<PathBuf> {
-    let mut apps: Vec<PathBuf> = std::fs::read_dir("/Applications")
-        .ok()?
+    installed_xcodes().into_iter().find(|dev| dev.join("Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins/libSwiftUIMacros.dylib").exists())
+}
+
+/// The developer folders of the Xcodes in /Applications, Xcode.app first.
+fn installed_xcodes() -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir("/Applications") else { return Vec::new() };
+    let mut apps: Vec<PathBuf> = entries
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("Xcode") && n.ends_with(".app")))
         .collect();
     // Xcode.app first, then the others by name.
     apps.sort_by_key(|p| (p.file_name().is_none_or(|n| n != "Xcode.app"), p.clone()));
-    apps.into_iter()
-        .map(|app| app.join("Contents/Developer"))
-        .find(|dev| dev.join("Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins/libSwiftUIMacros.dylib").exists())
+    apps.into_iter().map(|app| app.join("Contents/Developer")).collect()
 }
 
 /// A package name as a Swift module name: `my-app` → `MyApp`, `2d_tools` →

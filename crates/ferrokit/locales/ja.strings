@@ -59,3 +59,7 @@
 "Field" = "フィールド";
 "Test" = "条件";
 "Value" = "値";
+
+/* Shortcuts actions (intents) */
+"The app didn't answer." = "アプリが応答しませんでした。";
+"The app can't do this action." = "このアクションはアプリで実行できません。";

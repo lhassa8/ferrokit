@@ -74,6 +74,8 @@ Settings, in the app's Cargo.toml:
     min-macos = \"15.0\"
     category = \"public.app-category.productivity\"
     languages = [\"de\", \"fr\"]     # its translations (see ferrokit's App::translations)
+    strings = \"src/app.{lang}.strings\"  # each language's .strings, put in the app as
+                                # <lang>.lproj/Localizable.strings (Shortcuts reads it)
     url-schemes = [\"myapp\"]      # opens myapp://… links (see ferrokit's App::on_open_url)
     sign = \"Developer ID Application: …\"
     notary-profile = \"…\"       # xcrun notarytool store-credentials …
@@ -348,6 +350,11 @@ struct Project {
     extensions: Vec<Extension>,
     /// Languages the app speaks besides English (its translations).
     languages: Vec<String>,
+    /// Its translations' `.strings` files, `{lang}` for the language
+    /// (`src/app.{lang}.strings`): each goes into the bundle as
+    /// `<lang>.lproj/Localizable.strings`, where macOS's own readers of the
+    /// app's text (Shortcuts, for its actions) find it.
+    strings: Option<String>,
     /// URL schemes the app opens (`myapp` for `myapp://…` links).
     url_schemes: Vec<String>,
     sign: Option<String>,
@@ -412,7 +419,7 @@ impl Extra {
 /// type: a misspelt `sandbox` would otherwise ship an app without it.
 fn check_settings(m: &serde_json::Value) -> Result<()> {
     let Some(table) = m.as_object() else { return Ok(()) };
-    const TEXT: [&str; 11] = ["bin", "name", "id", "icon", "min-macos", "category", "sign", "notary-profile", "app-store-sign", "installer-sign", "provisioning-profile"];
+    const TEXT: [&str; 12] = ["bin", "name", "id", "icon", "min-macos", "category", "sign", "notary-profile", "app-store-sign", "installer-sign", "provisioning-profile", "strings"];
     const BOOL: [&str; 2] = ["sandbox", "network"];
     const OTHER: [&str; 7] = ["documents", "extensions", "languages", "url-schemes", "updates", "entitlements", "plist"];
     let unknown = |section: &str, key: &str, known: &[&str]| format!("[package.metadata.ferrokit{section}] has no setting `{key}` (it has: {})", known.join(", "));
@@ -630,8 +637,15 @@ impl Project {
         let updates = Updates::from_metadata(&m["updates"], &dir)?;
         let languages = m["languages"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(String::from)).filter(|l| l != "en").collect();
         let url_schemes = m["url-schemes"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(str::to_ascii_lowercase)).collect();
+        let strings = text("strings");
+        if let Some(pattern) = &strings
+            && !pattern.contains("{lang}")
+        {
+            return Err(format!("[package.metadata.ferrokit] `strings` names a file for each language with {{lang}} in it (\"src/app.{{lang}}.strings\"), not \"{pattern}\""));
+        }
         Ok(Project {
             languages,
+            strings,
             url_schemes,
             version: package["version"].as_str().unwrap_or("0.1.0").to_string(),
             target_dir: PathBuf::from(meta["target_directory"].as_str().unwrap_or("target")),
@@ -805,6 +819,20 @@ fn native_triple() -> &'static str {
 }
 
 /// Builds the binary and makes the signed .app; its path.
+/// The `.strings` file of language `lang` (`strings` with `{lang}`
+/// filled in), for every language but English (whose text is the keys).
+fn strings_file(p: &Project, lang: &str) -> Option<PathBuf> {
+    let pattern = p.strings.as_ref().filter(|_| lang != "en")?;
+    Some(p.dir.join(pattern.replace("{lang}", lang)))
+}
+
+/// The Shortcuts actions' metadata (`ferrokit_build::intents`) built with
+/// `binary`, if the package has any: `<profile>/ferrokit/<package>/`.
+fn intents_metadata(binary: &Path, package: &str) -> Option<PathBuf> {
+    let metadata = binary.parent()?.join("ferrokit").join(package).join("Metadata.appintents");
+    metadata.join("extract.actionsdata").exists().then_some(metadata)
+}
+
 fn bundle(p: &Project, o: &BundleOptions) -> Result<PathBuf> {
     let profile = if o.release { "release" } else { "debug" };
     // Sparkle, unless the App Store does the updating.
@@ -871,6 +899,10 @@ fn bundle(p: &Project, o: &BundleOptions) -> Result<PathBuf> {
     let (macos, resources) = (app.join("Contents/MacOS"), app.join("Contents/Resources"));
     std::fs::create_dir_all(&macos).and_then(|_| std::fs::create_dir_all(&resources)).map_err(|e| e.to_string())?;
     place(&binaries, &macos.join(&p.bin))?;
+    // Shortcuts actions: the metadata ferrokit-build made beside the binary.
+    if let Some(metadata) = intents_metadata(&binaries[0], &p.package) {
+        sh("ditto", &[&metadata.to_string_lossy(), &resources.join("Metadata.appintents").to_string_lossy()], None)?;
+    }
     let icon = match &p.icon {
         Some(icon) => make_icon(icon, &resources)?,
         None => Icon::None,
@@ -883,6 +915,11 @@ fn bundle(p: &Project, o: &BundleOptions) -> Result<PathBuf> {
     for lang in std::iter::once("en").chain(p.languages.iter().map(String::as_str)).filter(|_| !p.languages.is_empty()) {
         let dir = resources.join(format!("{lang}.lproj"));
         std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join("InfoPlist.strings"), "")).map_err(|e| e.to_string())?;
+        if let Some(file) = strings_file(p, lang) {
+            let target = dir.join("Localizable.strings");
+            std::fs::copy(&file, &target).map_err(|e| format!("`strings` for {lang}: {}: {e}", file.display()))?;
+            sh("plutil", &["-lint", "-s", &target.to_string_lossy()], None)?;
+        }
     }
     let framework = app.join("Contents/Frameworks/Sparkle.framework");
     if let Some(dir) = &sparkle {
@@ -1888,6 +1925,7 @@ mod tests {
         extensions: vec![],
         documents: vec![DocType { name: "Text".into(), extensions: vec!["txt".into(), "md".into()], related: vec![], role: "Editor".into(), uti: None, conforms_to: vec![] }],
         languages: vec!["de".into()],
+        strings: None,
         url_schemes: vec![],
         sign: None,
         notary_profile: None,
@@ -1994,6 +2032,28 @@ mod tests {
         let ios = r#"{"application-identifier":"ABCDE12345.com.example.notes"}"#;
         assert_eq!(profile_ids(ios).unwrap().1, "ABCDE12345");
         assert!(profile_ids("{}").is_err());
+    }
+
+    #[test]
+    fn strings_files_per_language() {
+        let mut p = project();
+        assert_eq!(strings_file(&p, "de"), None);
+        p.strings = Some("src/app.{lang}.strings".into());
+        assert_eq!(strings_file(&p, "de"), Some(p.dir.join("src/app.de.strings")));
+        assert_eq!(strings_file(&p, "en"), None, "English's text is the keys");
+    }
+
+    #[test]
+    fn intents_metadata_is_found_beside_the_binary() {
+        let dir = std::env::temp_dir().join(format!("ferrokit-intents-test-{}", std::process::id()));
+        let metadata = dir.join("release/ferrokit/my-app/Metadata.appintents");
+        std::fs::create_dir_all(&metadata).unwrap();
+        let binary = dir.join("release/my-app");
+        assert_eq!(intents_metadata(&binary, "my-app"), None, "an empty folder isn't metadata");
+        std::fs::write(metadata.join("extract.actionsdata"), "{}").unwrap();
+        assert_eq!(intents_metadata(&binary, "my-app"), Some(metadata));
+        assert_eq!(intents_metadata(&binary, "other"), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -59,3 +59,7 @@
 "Field" = "Champ";
 "Test" = "Condition";
 "Value" = "Valeur";
+
+/* Shortcuts actions (intents) */
+"The app didn't answer." = "L’app n’a pas répondu.";
+"The app can't do this action." = "L’app ne sait pas faire cette action.";

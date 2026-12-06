@@ -3448,7 +3448,7 @@ fn tabs_and_dock_checks(events: Rc<RefCell<Vec<AppEvent>>>) {
         let got = OPENED_URLS.with_borrow(Clone::clone);
         check("open-url", got == links, format!("sent {links:?}, App::on_open_url got {got:?}"));
         let events = events.clone();
-        spotlight_checks(move || toolbar_kind_checks(events));
+        spotlight_checks(move || intents_checks(move || toolbar_kind_checks(events)));
     });
 }
 
@@ -3479,6 +3479,51 @@ fn spotlight_checks(then: impl FnOnce() + 'static) {
             check("spotlight-index", came, format!("available: {}; index, then remove the group: {got:?}", spotlight::available()));
             // Outside the wait's batch: the next checks set signals and
             // read what their effects did.
+            let then = Cell::new(Some(then));
+            after_events(move || {
+                if let Some(f) = then.take() {
+                    f();
+                }
+            });
+        });
+    });
+}
+
+/// R9.6: Shortcuts actions reach their handlers on the main thread, with
+/// their arguments; an action that comes before its handler waits for it;
+/// a handler that panics or drops its reply fails the action.
+fn intents_checks(then: impl FnOnce() + 'static) {
+    use ferrokit::intents::{self, IntentArgs, IntentOutcome};
+    let outcomes: Rc<RefCell<Vec<(&'static str, IntentOutcome)>>> = Rc::default();
+    let record = |name: &'static str| {
+        let o = outcomes.clone();
+        move |outcome| o.borrow_mut().push((name, outcome))
+    };
+    let main_thread = Rc::new(Cell::new(false));
+    let m = main_thread.clone();
+    intents::on("ChecklistCount", move |args, reply| {
+        m.set(objc2::MainThreadMarker::new().is_some());
+        match (args.text("table"), args.number("limit"), args.boolean("exact"), args.file("database")) {
+            (Some(t), Some(l), Some(true), Some(db)) => reply.number(t.len() as i64 + l + db.as_os_str().len() as i64),
+            other => reply.fail(format!("arguments: {other:?}")),
+        }
+    });
+    intents::on("ChecklistPanic", |_, _reply| panic!("checklist: a handler that panics"));
+    let args = IntentArgs::new(&[("table", "orders"), ("limit", "4"), ("exact", "1"), ("database", "/tmp/a.db")]);
+    ferrokit::testing::perform_intent("ChecklistCount", args, record("count"));
+    ferrokit::testing::perform_intent("ChecklistLate", IntentArgs::new(&[("q", "select 1")]), record("late"));
+    ferrokit::testing::perform_intent("ChecklistPanic", IntentArgs::default(), record("panic"));
+    // The late action's handler comes after it, as in an app launched for it.
+    let o = outcomes.clone();
+    ferrokit::testing::wait_until(2_000, move || o.borrow().len() == 2, move |_| {
+        intents::on("ChecklistLate", |args, reply| reply.text(args.text("q").unwrap_or_default()));
+        let o = outcomes.clone();
+        ferrokit::testing::wait_until(2_000, move || o.borrow().len() == 3, move |_| {
+            let got = outcomes.borrow().clone();
+            let find = |name| got.iter().find(|(n, _)| *n == name).map(|(_, o)| o.clone());
+            check("intent-run", find("count") == Some(IntentOutcome::Number(6 + 4 + 9)) && main_thread.get(), format!("count: {:?}; on the main thread: {}", find("count"), main_thread.get()));
+            check("intent-waits-for-handler", find("late") == Some(IntentOutcome::Text("select 1".into())), format!("{:?}", find("late")));
+            check("intent-panic-fails", matches!(find("panic"), Some(IntentOutcome::Failed(_))), format!("{:?}", find("panic")));
             let then = Cell::new(Some(then));
             after_events(move || {
                 if let Some(f) = then.take() {

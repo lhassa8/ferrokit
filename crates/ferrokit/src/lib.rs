@@ -88,6 +88,7 @@ mod motion;
 mod native;
 mod related;
 mod widgets;
+pub mod intents;
 mod interact;
 mod menu;
 mod models;
@@ -1262,6 +1263,7 @@ impl App {
     /// not return while the app is running.
     pub fn run(self) {
         let mtm = mtm();
+        intents::register();
         let app = NSApplication::sharedApplication(mtm);
         app.setActivationPolicy(if self.menu_bar_only { NSApplicationActivationPolicy::Accessory } else { NSApplicationActivationPolicy::Regular });
         let settings = self.settings.map(|w| {

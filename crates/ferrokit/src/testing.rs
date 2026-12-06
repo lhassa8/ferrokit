@@ -415,6 +415,13 @@ pub fn open_spotlight_item(id: &str) -> bool {
     crate::spotlight::simulate_open(id)
 }
 
+/// Runs the app's Shortcuts action `name` as Shortcuts does, after this
+/// pass, through [`intents::on`](crate::intents::on)'s handler; `done`
+/// gets what it answered.
+pub fn perform_intent(name: &str, args: crate::intents::IntentArgs, done: impl FnOnce(crate::intents::IntentOutcome) + 'static) {
+    crate::intents::simulate(name, args, done);
+}
+
 /// From now on, [`reveal_in_finder`](crate::reveal_in_finder) records what
 /// it's asked to show instead of opening Finder windows (`false` stops).
 pub fn capture_reveals(on: bool) {
