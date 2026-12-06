@@ -337,9 +337,9 @@ impl Swift {
         println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
 
         // Where `cargo ferrokit bundle` finds the intents' metadata: beside
-        // the package's binaries (OUT_DIR is <profile>/build/<pkg>-<hash>/out).
+        // the package's binaries, in the profile's folder.
         let package = env::var("CARGO_PKG_NAME").unwrap_or_default();
-        let kept = out.ancestors().nth(3).map(|profile| profile.join("ferrokit").join(&package).join("Metadata.appintents"));
+        let kept = profile_dir(&out).map(|profile| profile.join("ferrokit").join(&package).join("Metadata.appintents"));
         if let Some(kept) = &kept {
             let _ = std::fs::remove_dir_all(kept);
         }
@@ -450,6 +450,17 @@ fn intents_metadata(developer: Option<&Path>, swiftc: &Path, sdk: &str, module: 
 }
 
 /// Copies the folder `from` to `to` (replaced).
+/// The profile's folder (`target/debug`), where the package's binaries go,
+/// from a build script's `OUT_DIR`. Cargo's layout changed in Rust 1.97:
+/// `<profile>/build/<pkg>/<hash>/out` now, `<profile>/build/<pkg>-<hash>/out`
+/// before. (With `build.build-dir` set apart from the target folder, this
+/// is the build folder's profile, not the binaries'.)
+fn profile_dir(out: &Path) -> Option<&Path> {
+    let named_build = |n: usize| out.ancestors().nth(n).and_then(Path::file_name).is_some_and(|f| f == "build");
+    let depth = if named_build(3) { 4 } else if named_build(2) { 3 } else { return None };
+    out.ancestors().nth(depth)
+}
+
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     let _ = std::fs::remove_dir_all(to);
     std::fs::create_dir_all(to)?;
@@ -572,5 +583,14 @@ mod tests {
         if env::var("CARGO_CFG_TARGET_OS").is_err() {
             assert!(matches!(swift("swift").try_compile(), Err(Error::NotInBuildScript(_))));
         }
+    }
+
+    #[test]
+    fn profile_dir_in_both_layouts() {
+        let new = Path::new("/t/target/debug/build/my-app/0123abcd/out");
+        let old = Path::new("/t/target/debug/build/my-app-0123abcd/out");
+        assert_eq!(profile_dir(new), Some(Path::new("/t/target/debug")));
+        assert_eq!(profile_dir(old), Some(Path::new("/t/target/debug")));
+        assert_eq!(profile_dir(Path::new("/elsewhere/out")), None);
     }
 }
