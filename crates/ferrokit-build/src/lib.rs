@@ -11,7 +11,7 @@
 //! ```toml
 //! # Cargo.toml
 //! [build-dependencies]
-//! ferrokit-build = "0.16"
+//! ferrokit-build = "0.17"
 //! ```
 //!
 //! Every `.swift` file under the folder (here `swift/`, next to
@@ -105,7 +105,7 @@ pub fn swift(dir: impl AsRef<Path>) -> Swift {
 /// applications (`/Applications`, `~/Applications`) and has run or been
 /// registered there; apps elsewhere (a build folder) aren't looked at.
 ///
-/// New in the release after 0.16: this and `ferrokit::intents` may still
+/// New in 0.17: this and `ferrokit::intents` may still
 /// change before 1.0.
 pub fn intents(list: Vec<Intent>) -> Swift {
     swift("swift").intents(list)

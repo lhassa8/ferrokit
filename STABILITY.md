@@ -19,6 +19,7 @@ Not covered:
 - **Items that name AppKit or objc2 types**, the escape hatches: `WindowRef::ns` and `from_ns`, `native(..)`, `TableModel::table_view`, `TextModel::text_view`, `Color::ns` and `from_ns`, `Font::ns`, the `Stored` trait and the view lookups in `testing` (which return `NSView`s). They follow objc2's versions: when Ferrokit moves to a new objc2-app-kit, they may change in a minor release, and the CHANGELOG says so. The everyday API names no AppKit types, so most apps never touch them.
 - **`testing::probes`**: Ferrokit's own counters and switches for its checks.
 - **`ferrokit-core`'s own API.** Apps use what `ferrokit` re-exports.
+- **Shortcuts actions, new in 0.17:** `ferrokit::intents` and `ferrokit_build::intents` (with `Intent`, `Param` and `Returns`) may change in a minor release until apps beyond one have used them. The CHANGELOG says what changed.
 - **Hidden items** (`#[doc(hidden)]`): they're public only because Ferrokit's crates share them.
 - **What macOS draws.** Controls are AppKit's, so their look follows the system: a new macOS can change a button's shape or a table's spacing, and that isn't a Ferrokit change.
 - **Text that isn't API:** error messages, log lines and `cargo ferrokit`'s output.
@@ -28,7 +29,7 @@ Not covered:
 - **Supported:** macOS 15 or later, which today means macOS 15 and 26. At least the current macOS and the one before are always supported.
 - **The minimum rises only in a minor release**, announced in the CHANGELOG one release ahead, and only past versions Apple no longer updates.
 - **New macOS versions:** the self-checks run on each beta from the first. What a release breaks (macOS 27 turned column browser cells into text cells, for instance) is fixed in a patch release: before the public release where possible, and within two weeks of it otherwise.
-- **Checked on:** macOS 15 and the current release in CI on every change, in release and debug builds, and the newest beta locally. Apple Silicon is checked; Intel builds but isn't run regularly ([#6](https://github.com/lhassa8/ferrokit/issues/6)).
+- **Checked on:** macOS 15 and the current release in CI on every change, in release and debug builds, and the newest beta locally. Apple silicon and Intel are both checked ([#6](https://github.com/lhassa8/ferrokit/issues/6)).
 
 ## Rust
 

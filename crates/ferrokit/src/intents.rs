@@ -22,7 +22,7 @@
 //! before its handler is set (the app was launched for it) waits for
 //! [`on`] for up to ten seconds.
 //!
-//! New in the release after 0.16, and not yet used beyond one app
+//! New in 0.17, and not yet used beyond one app
 //! (Rowboat): this module and `ferrokit_build::intents` may still change
 //! before 1.0.
 

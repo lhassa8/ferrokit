@@ -76,7 +76,7 @@ CellStyle::new().color(Some(Color::Secondary)).strikethrough(done)
 
 ## A `_` arm in matches on growing enums (0.13)
 
-These enums and structs are `#[non_exhaustive]`, so they can grow without breaking apps: `Color`, `ButtonStyle`, `ControlSize`, `SymbolEffect`, `DragItem`, `ItemImage`, `FilterTest`, `FieldKind`, `FormStyle`, `input::Key`, and the structs `OpenOptions`, `CellStyle`, `Failure`, `CollectionItem`, `Series`, `Shadow`, `FilterField`, `SentNotification` and `testing::AxElement`. A `match` on one needs a `_ =>` arm; the structs are made through their constructors and read through their fields.
+These enums and structs are `#[non_exhaustive]`, so they can grow without breaking apps: `Color`, `ButtonStyle`, `ControlSize`, `SymbolEffect`, `DragItem`, `ItemImage`, `FilterTest`, `FieldKind`, `FormStyle`, `input::Key`, and the structs `OpenOptions`, `CellStyle`, `Failure`, `CollectionItem`, `Series`, `Shadow`, `FilterField`, `SentNotification` and `testing::AxElement`; since 0.17, `ferrokit_build::Error` too. A `match` on one needs a `_ =>` arm; the structs are made through their constructors and read through their fields.
 
 ## Smaller changes
 

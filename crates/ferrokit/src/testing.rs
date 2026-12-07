@@ -136,6 +136,12 @@ pub fn wait_for(timeout_ms: u64, condition: impl Fn() -> bool + 'static) {
 /// Outside [`steps`]: calls `then(true)` as soon as `condition` is true
 /// (looking every 20 ms, between events), or `then(false)` after
 /// `timeout_ms`.
+///
+/// `then` runs inside a [`batch`](crate::batch), as [`spawn`](crate::spawn)'s
+/// continuations do (or at once, if `condition` is already true): what it
+/// sets reaches the views when it returns, not as it goes. To go on to
+/// work that needs those updates, such as the next check or a click on a
+/// view that should now be there, start it from [`later`](crate::later).
 pub fn wait_until(timeout_ms: u64, condition: impl Fn() -> bool + 'static, then: impl FnOnce(bool) + 'static) {
     fn poll(deadline: std::time::Instant, condition: Box<dyn Fn() -> bool>, then: Box<dyn FnOnce(bool)>) {
         if condition() {

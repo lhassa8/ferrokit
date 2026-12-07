@@ -42,7 +42,7 @@ Because each view is the real AppKit control:
 - **Text** is Apple's text system: spell check, dictation, Japanese, Chinese and Korean input, the emoji picker, Find (⌘F), undo per window.
 - **Tables and outlines** are `NSTableView` and `NSOutlineView`: a million rows, sorting, arrow keys, ⌘C as tab-separated text, drag to the Finder.
 - **The look** follows the system: Dark Mode, accent colours, sidebar materials, Liquid Glass on macOS 26.
-- **The system's services:** the Share menu, Quick Look, printing, notifications, menu-bar extras.
+- **The system's services:** the Share menu, Quick Look, Spotlight, Shortcuts actions, printing, notifications, menu-bar extras.
 
 ## From idea to a shipped app
 
@@ -50,7 +50,7 @@ Because each view is the real AppKit control:
 
 ## Where things stand
 
-Ferrokit is **an alpha (0.16)**: the API still changes between minor versions, and it's young (started October 2026), made by one person with an AI coding assistant, and has no outside users yet. About 580 self-checks across 18 example apps and `cargo ferrokit`'s templates run the real apps on macOS 15, 26 and the newest beta. [Rowboat](https://apps.apple.com/us/app/rowboat-sqlite-editor/id6832358629), a SQLite editor built with it, is in the Mac App Store.
+Ferrokit is **an alpha (0.17)**: the API still changes between minor versions, and it's young (started October 2026), made by one person with an AI coding assistant, and has no outside users yet. About 580 self-checks across 18 example apps and `cargo ferrokit`'s templates run the real apps on macOS 15, 26 and the newest beta. [Rowboat](https://apps.apple.com/us/app/rowboat-sqlite-editor/id6832358629), a SQLite editor built with it, is in the Mac App Store.
 
 If you build something with it, even a weekend toy, [say so in an issue](https://github.com/lhassa8/ferrokit/issues/new?template=use-case.md): what people build decides what comes next.
 

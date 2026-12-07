@@ -46,7 +46,7 @@ When a view is the real AppKit control, a long list of features comes with it:
 - **VoiceOver:** it reads AppKit's own accessibility tree, and `testing::ax_audit` finds controls you forgot to name.
 - **Keyboard:** Tab order, arrow keys in tables and outlines, Return on default buttons.
 - **The new look:** Dark Mode, accent colours, sidebar materials, and Liquid Glass on macOS 26.
-- **The system's services:** the Share menu (AirDrop, Mail, Messages), Quick Look, printing, notifications, and drag and drop with Finder.
+- **The system's services:** the Share menu (AirDrop, Mail, Messages), Quick Look, Spotlight, Shortcuts actions, printing, notifications, and drag and drop with Finder.
 
 ## What the code looks like
 
@@ -146,7 +146,7 @@ If Claude Code, Cursor or Codex writes most of your code, it can learn Ferrokit 
 
 **Not yet, if:**
 - you need Windows or Linux. Ferrokit is Mac only for now; Windows is a possible second platform later, not planned yet. Cross-platform toolkits such as Tauri, egui, Iced, Slint and GPUI are the tools for that today; they draw their own widgets or use a web view.
-- you need a stable API. It's an alpha (0.16), and the API will still change.
+- you need a stable API. It's an alpha (0.17), and the API will still change.
 - you're happy in Swift and have no Rust code to reuse, or you want iOS too. Then Swift with AppKit or SwiftUI is the better choice: Apple's own tools, documentation and sample code, and a stable API.
 
 ## Testing it like you mean it
@@ -170,11 +170,11 @@ Use [`ferrokit`](crates/ferrokit), with [`cargo ferrokit`](crates/cargo-ferrokit
 | [`ferrokit-build`](crates/ferrokit-build) | Compiles your app's Swift (and SwiftUI) code from `build.rs`, for views only SwiftUI has. |
 | [`ferrokit-core`](crates/ferrokit-core) | The AppKit layer under `ferrokit`. You don't need to depend on it yourself. |
 
-The crates share one version number and are released together, so use matching versions. The current version is **0.16.0**. It needs macOS 15 or later.
+The crates share one version number and are released together, so use matching versions. The current version is **0.17.0**. It needs macOS 15 or later.
 
 ## Stability
 
-Ferrokit is an alpha (0.16), and its API is the one proposed for 1.0 (settled in 0.15; 0.16 only adds to it). [STABILITY.md](STABILITY.md) says what's promised:
+Ferrokit is an alpha (0.17), and its API is the one proposed for 1.0 (settled in 0.15; later releases mostly add to it). [STABILITY.md](STABILITY.md) says what's promised:
 - semver: from 1.0, breaking changes wait for 2.0;
 - macOS 15 or later, always the current release and the one before;
 - how fast fixes come: a reply to a security report within 3 days, and a patch within 2 weeks for what a new macOS breaks.

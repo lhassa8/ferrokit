@@ -143,6 +143,8 @@ fn as_undo_steps(window: &WindowRef, steps: &[&dyn Fn()]) {
 - **A live HTML preview:** load the page once with `load_html`, then change it with `page.evaluate("document.body.innerHTML = …")` once `is_loading()` is false; `load_html` on every keystroke reloads the page and loses the scroll position.
 - **Counts in a sidebar:** the title is a closure, so `format!("{} ({n})", …)` shows a count.
 - **Menu titles that change:** `menu_command(move || if read.get() { "Mark as Unread" } else { "Mark as Read" }.to_string(), TOGGLE)`.
+- **The app's own things in Spotlight:** the `spotlight` feature (`ferrokit = { version = "{{version}}", features = ["spotlight"] }`); `spotlight::index(vec![SearchItem::new(id, title).description(..)], |r| ..)`, and `spotlight::on_open(|id| ..)` to show the item the user chose.
+- **Shortcuts actions:** describe them in `build.rs` with `ferrokit_build::intents(vec![Intent::new("Name", "Title").param(..)])` (needs Xcode), and answer them in the app with `intents::on("Name", |args, reply| ..)`. New in 0.17; it may still change.
 
 ## Self-checks
 

@@ -4,8 +4,9 @@ Where Ferrokit is going, roughly in order. It changes as people tell us what the
 
 ## Now
 
-Ferrokit is at 0.16.0, with the API proposed for 1.0 (settled in 0.15; 0.16 only adds to it). What each release brought is in the [CHANGELOG](CHANGELOG.md). What's being worked on:
+Ferrokit is at 0.17.0, with the API proposed for 1.0 (settled in 0.15; later releases mostly add to it). What each release brought is in the [CHANGELOG](CHANGELOG.md). What's being worked on:
 
+- **Released in 0.17.0:** Shortcuts actions described in Rust (App Intents) and Spotlight (the `spotlight` feature).
 - **The SwiftUI bridge**, being designed in [#7](https://github.com/lhassa8/ferrokit/issues/7): a SwiftUI view needs one line naming it, instead of hand-written glue.
 - **What agents found building apps in trials:** a toolbar button that shows an on/off state, a collapsed split pane that comes back at its old width, thousands grouping in number columns.
 - **Contributors:** starter issues are labelled `good first issue`; the guide has a chapter for people coming from egui, Iced or Slint ([chapter 15](https://lhassa8.github.io/ferrokit/guide/15-coming-from-egui-iced-slint.html)).
