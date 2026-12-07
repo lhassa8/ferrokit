@@ -1,0 +1,20 @@
+[tool.briefcase]
+project_name = "Sales"
+bundle = "dev.ferrokit.spike"
+version = "0.0.1"
+license.text = "MIT OR Apache-2.0"
+author = "Lars from Ferrokit"
+
+[tool.briefcase.app.sales]
+formal_name = "Sales"
+description = "A million rows in a native table, from Python (Ferrokit spike)."
+sources = ["src/sales"]
+requires = [
+    "../../target/wheels/ferrokit-0.0.1-cp311-abi3-macosx_15_0_arm64.whl",
+    "polars",
+    "numpy",
+]
+
+[tool.briefcase.app.sales.macOS]
+universal_build = false
+min_os_version = "15.0"
