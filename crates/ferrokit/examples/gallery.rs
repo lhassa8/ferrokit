@@ -78,6 +78,9 @@ impl Gallery {
     }
 }
 
+#[path = "shared/tour.rs"]
+mod tour;
+
 fn main() {
     let checks = std::env::var("CHECK").is_ok_and(|c| c == "all");
     let folder = std::env::args().nth(1).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/System/Applications"));
@@ -117,6 +120,9 @@ fn main() {
         .on_launch(move || {
             if checks {
                 self_checks::run(g.clone(), folder.clone());
+            } else if std::env::var("DEMO").is_ok() {
+                // `DEMO=1`: a short tour, for recording.
+                demo::run(g.clone());
             }
         })
         .run();
@@ -321,5 +327,58 @@ mod self_checks {
 
     fn untrack_items(g: &Gallery) -> Vec<Entry> {
         ferrokit::untrack(|| g.items())
+    }
+}
+
+mod demo {
+    use ferrokit::*;
+    use objc2::msg_send;
+    use objc2_app_kit::{NSAnimationContext, NSScrollView};
+    use objc2_foundation::NSPoint;
+
+    use super::Gallery;
+    use super::tour::{at, place, play, views};
+
+    /// Scrolls the grid smoothly down by `by` points over `seconds`.
+    fn glide(by: f64, seconds: f64) {
+        let Some(w) = windows().into_iter().find(|w| w.title() == "Gallery") else { return };
+        let Some(scroll) = views(w.ns()).into_iter().find_map(|v| v.downcast::<NSScrollView>().ok()) else { return };
+        let clip = scroll.contentView();
+        let to = NSPoint::new(0.0, clip.bounds().origin.y + by);
+        NSAnimationContext::runAnimationGroup_completionHandler(
+            &block2::RcBlock::new(move |ctx: std::ptr::NonNull<NSAnimationContext>| {
+                // SAFETY: the context AppKit passes in, for this group only.
+                unsafe { ctx.as_ref().setDuration(seconds) };
+                // SAFETY: -[NSClipView animator] and -setBoundsOrigin: on the main thread.
+                let animator: objc2::rc::Retained<objc2::runtime::AnyObject> = unsafe { msg_send![&*clip, animator] };
+                let _: () = unsafe { msg_send![&*animator, setBoundsOrigin: to] };
+            }),
+            None,
+        );
+    }
+
+    pub fn run(g: Gallery) {
+        let Some(w) = windows().into_iter().find(|w| w.title() == "Gallery") else { return };
+        set_appearance(Appearance::Light);
+        place(&w, 1000.0, 640.0);
+        let (query, selected, mode) = (g.query, g.selected, g.mode);
+        let mut steps = vec![at(1800, || {})];
+        // The system's apps with their Finder icons, filtered as you type.
+        for q in ["m", "ma", "map"] {
+            steps.push(at(350, move || query.set(q.into())));
+        }
+        steps.push(at(1100, move || query.set("mu".into())));
+        steps.push(at(1100, move || query.set(String::new())));
+        steps.push(at(800, move || selected.set(vec!["/System/Applications/Calendar.app".into(), "/System/Applications/Photos.app".into()])));
+        // 100,000 colour swatches, scrolled through.
+        steps.push(at(1400, move || {
+            selected.set(Vec::new());
+            mode.set(1);
+        }));
+        steps.push(at(1000, || glide(12_000.0, 2.6)));
+        steps.push(at(3000, || set_appearance(Appearance::Dark)));
+        steps.push(at(900, || glide(30_000.0, 2.6)));
+        steps.push(at(3400, || {}));
+        play(steps);
     }
 }

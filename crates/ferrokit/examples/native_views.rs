@@ -219,6 +219,9 @@ fn content(s: State) -> impl View {
     ))
 }
 
+#[path = "shared/tour.rs"]
+mod tour;
+
 fn main() {
     let s = State { city: Signal::new(0), style: Signal::new(0), center: Signal::new(String::new()), map_removed: Signal::new(false) };
     let checks = std::env::var("CHECK").is_ok_and(|v| v == "all");
@@ -227,9 +230,36 @@ fn main() {
         .on_launch(move || {
             if checks {
                 self_checks::run(s);
+            } else if std::env::var("DEMO").is_ok() {
+                // `DEMO=1`: a short tour, for recording.
+                demo::run(s);
             }
         })
         .run();
+}
+
+mod demo {
+    use ferrokit::*;
+
+    use super::State;
+    use super::tour::{at, place, play};
+
+    pub fn run(s: State) {
+        let Some(w) = windows().into_iter().find(|w| w.title() == "Native Views") else { return };
+        set_appearance(Appearance::Light);
+        place(&w, 1000.0, 600.0);
+        // MapKit flies between the cities; the drawn dial follows each one's time.
+        let (city, style) = (s.city, s.style);
+        play(vec![
+            at(2600, move || city.set(1)),
+            at(3000, move || style.set(1)),
+            at(3000, move || city.set(2)),
+            at(3000, move || set_appearance(Appearance::Dark)),
+            at(1200, move || style.set(0)),
+            at(1800, move || city.set(3)),
+            at(3200, || {}),
+        ]);
+    }
 }
 
 mod self_checks {
