@@ -16,7 +16,7 @@ It's built on [objc2](https://github.com/madsmtm/objc2) and `objc2-app-kit`, the
 
 ![The SQL browser example: a schema sidebar, a highlighted query, its results table, a bar chart of them and an inspector](assets/sql-browser.png)
 
-https://github.com/user-attachments/assets/47f03091-6c3d-4e5b-a77d-bddb544e64e1
+https://github.com/user-attachments/assets/40fd1903-21ef-4d26-966c-8a7a9015fe5a
 
 <p>
   <img src="assets/habits.png" width="49%" alt="The habits example: today's habits with streaks and a progress ring">
