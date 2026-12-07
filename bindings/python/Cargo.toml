@@ -1,0 +1,25 @@
+[package]
+name = "ferrokit-py"
+version = "0.0.1"
+edition = "2024"
+publish = false
+description = "Spike: Ferrokit from Python (not published)"
+license = "MIT OR Apache-2.0"
+
+# Its own workspace: outside the published crates.
+[workspace]
+
+[lib]
+name = "_ferrokit"
+crate-type = ["cdylib"]
+
+[dependencies]
+ferrokit = { path = "../../crates/ferrokit" }
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py311"] }
+pyo3-arrow = "0.21"
+arrow-array = "*"
+arrow-schema = "*"
+arrow-cast = "*"
+arrow-select = "*"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSView", "NSResponder", "NSTableView", "NSControl", "NSWindow"] }
