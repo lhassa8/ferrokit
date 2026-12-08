@@ -319,7 +319,7 @@ def notarize(project: Project) -> None:
     profile = project.settings.get("notary-profile")
     if not profile:
         fail("[tool.ferrokit] needs `notary-profile` (made once: xcrun notarytool store-credentials …)")
-    signature = subprocess.run(["codesign", "-dv", str(app)], capture_output=True, text=True).stderr
+    signature = subprocess.run(["codesign", "-dv", "--verbose=2", str(app)], capture_output=True, text=True).stderr
     if "Authority=Developer ID Application" not in signature:
         fail("the app isn't signed with a Developer ID: set `sign` and run `ferrokit bundle` again")
     archive = app.with_suffix(".zip")
