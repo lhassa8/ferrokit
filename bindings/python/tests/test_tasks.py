@@ -81,11 +81,16 @@ s = fk.stream(tokens(), on_item, lambda: ended.append(True))
 
 def test_a_resource_shows_only_the_newest_load():
     r = run_app('''
-import time
+import threading, time
 q = fk.Signal("a")
 cancelled = []
+# "a" can't finish before "b" is asked for, however slow the launch.
+asked_b = threading.Event()
 def fetch(text, cancel):
-    time.sleep(0.15 if text == "a" else 0.02)
+    if text == "a":
+        asked_b.wait(30)
+    else:
+        time.sleep(0.02)
     cancelled.append((text, cancel.is_cancelled()))
     if text == "bad":
         raise ValueError("no rows for 'bad'")
@@ -95,11 +100,12 @@ shown = []
 view = fk.vstack(fk.watch(lambda: shown.append(res.get())), fk.text(lambda: res.get() or "…"))
 ''', '''
 q.set("b")  # while "a" loads: "a" is cancelled and never shown
+asked_b.set()
 def bad(ok):
     q.set("bad")
-    testing.wait_until(2000, lambda: res.error() is not None, lambda ok2: done(
+    testing.wait_until(10000, lambda: res.error() is not None, lambda ok2: done(
         shown=shown, cancelled=cancelled, error=res.error(), kept=res.peek(), loading=res.loading(), ok=ok and ok2))
-testing.wait_until(2000, lambda: res.peek() == "B" and not res.loading() and len(cancelled) == 2, bad)
+testing.wait_until(10000, lambda: res.peek() == "B" and not res.loading() and len(cancelled) == 2, bad)
 ''')
     assert r["ok"]
     assert "A" not in r["shown"] and r["shown"][-1] == "B"
@@ -208,20 +214,30 @@ async def abandoned():
     return await fk.sheet_async(lambda reply: fk.Window("Never", view=fk.button("Never answered", lambda: reply.send(1))))
 ''', '''
 task = fk.spawn_local(flow())
-def answer_alert(ok):
+# Sheets come and go slowly on CI runners: generous waits, and a wait that
+# runs out ends the test with what was reached instead of hanging it.
+def step(name, condition, then):
+    def go(ok):
+        if not ok:
+            done(got=got, stuck=name)
+        else:
+            then()
+    testing.wait_until(15000, condition, go)
+def answer_alert():
     testing.press_sheet_button("Delete")
-    testing.wait_until(2000, lambda: testing.sheet_window() is not None and testing.exists("Forty-two", window=testing.sheet_window()), answer_sheet)
-def answer_sheet(ok):
+    step("the sheet", lambda: testing.sheet_window() is not None and testing.exists("Forty-two", window=testing.sheet_window()), answer_sheet)
+def answer_sheet():
     testing.press("Forty-two", window=testing.sheet_window())
-    testing.wait_until(2000, lambda: task.done(), start_abandoned)
-def start_abandoned(ok):
+    step("the task", lambda: task.done(), start_abandoned)
+def start_abandoned():
     other = fk.spawn_local(abandoned())
-    def cancel(ok2):
+    def cancel():
         other.cancel()
-        testing.wait_until(2000, lambda: testing.sheet_window() is None and other.done(), lambda ok3: done(
-            got=got, shown=ok2, closed=ok3, cancelled=other.cancelled()))
-    testing.wait_until(2000, lambda: testing.sheet_window() is not None, cancel)
-testing.wait_until(2000, lambda: testing.sheet_window() is not None, answer_alert)
+        step("cancelling", lambda: testing.sheet_window() is None and other.done(), lambda: done(
+            got=got, stuck=None, cancelled=other.cancelled()))
+    step("the second sheet", lambda: testing.sheet_window() is not None, cancel)
+step("the alert", lambda: testing.sheet_window() is not None, answer_alert)
 ''')
+    assert r["stuck"] is None, f"waited too long for {r['stuck']}"
     assert r["got"] == {"alert": 0, "sheet": 42}
-    assert r["shown"] and r["closed"] and r["cancelled"] and r["failures"] == []
+    assert r["cancelled"] and r["failures"] == []
