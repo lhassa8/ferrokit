@@ -188,9 +188,56 @@ fn toolbar_style(s: &str) -> PyResult<fk::ToolbarStyle> {
 
 /// One of the app's open windows: what `windows()`, `open_window` and
 /// `focused_window` return, and what dialogs take.
-#[pyclass(unsendable, name = "WindowRef", module = "ferrokit")]
+#[pyclass(name = "WindowRef", module = "ferrokit", frozen)]
 #[derive(Clone)]
-pub(crate) struct PyWindowRef(pub(crate) fk::WindowRef);
+pub(crate) struct PyWindowRef(pub(crate) OnMain);
+
+impl PyWindowRef {
+    pub(crate) fn of(w: fk::WindowRef) -> Self {
+        PyWindowRef(OnMain(Some(w)))
+    }
+}
+
+/// A window handle that Python may free on any thread: its cycle collector
+/// runs wherever it allocates (a `spawn` worker, say), and a `WindowRef`
+/// (an `NSWindow`) is released on the main thread only. Dropped elsewhere,
+/// the release is sent to the main queue; used elsewhere, it panics (the
+/// methods are called from Python on the main thread).
+pub(crate) struct OnMain(Option<fk::WindowRef>);
+
+// SAFETY: the WindowRef is only reached through `Deref`, which checks for
+// the main thread, and dropped there (see `Drop`).
+unsafe impl Send for OnMain {}
+unsafe impl Sync for OnMain {}
+
+impl std::ops::Deref for OnMain {
+    type Target = fk::WindowRef;
+    fn deref(&self) -> &fk::WindowRef {
+        assert!(objc2::MainThreadMarker::new().is_some(), "a WindowRef is used on the main thread");
+        self.0.as_ref().expect("a live WindowRef")
+    }
+}
+
+impl Clone for OnMain {
+    fn clone(&self) -> Self {
+        OnMain(Some((**self).clone()))
+    }
+}
+
+impl Drop for OnMain {
+    fn drop(&mut self) {
+        let Some(w) = self.0.take() else { return };
+        if objc2::MainThreadMarker::new().is_none() {
+            // Carried whole (a closure would capture only the field, not Send).
+            #[allow(dead_code)]
+            struct Carry(fk::WindowRef);
+            // SAFETY: carried to the main queue untouched, and dropped there.
+            unsafe impl Send for Carry {}
+            let carry = Carry(w);
+            dispatch2::DispatchQueue::main().exec_async(move || drop(carry));
+        }
+    }
+}
 
 #[pymethods]
 impl PyWindowRef {
@@ -253,13 +300,13 @@ impl PyWindowRef {
 /// The app's windows, in the order they opened.
 #[pyfunction]
 fn windows() -> Vec<PyWindowRef> {
-    fk::windows().into_iter().map(PyWindowRef).collect()
+    fk::windows().into_iter().map(PyWindowRef::of).collect()
 }
 
 /// The window commands go to: the key window, else the main one.
 #[pyfunction]
 fn focused_window() -> Option<PyWindowRef> {
-    fk::focused_window().map(PyWindowRef)
+    fk::focused_window().map(PyWindowRef::of)
 }
 
 /// Opens a window now (while the app runs) and returns it: a `Window`, or
@@ -284,23 +331,23 @@ fn open_window(window: &Bound<'_, PyAny>) -> PyResult<PyWindowRef> {
             r.close();
             return Err(e);
         }
-        return Ok(PyWindowRef(r));
+        return Ok(PyWindowRef::of(r));
     }
-    Ok(PyWindowRef(fk::open(take_window(window)?)))
+    Ok(PyWindowRef::of(fk::open(take_window(window)?)))
 }
 
 /// Opens `window` as a new tab of `beside` (what the tab bar's + and a
 /// "New Tab" command do).
 #[pyfunction]
 fn open_tab(beside: PyRef<'_, PyWindowRef>, window: &Bound<'_, PyAny>) -> PyResult<PyWindowRef> {
-    Ok(PyWindowRef(fk::open_tab(&beside.0, take_window(window)?)))
+    Ok(PyWindowRef::of(fk::open_tab(&beside.0, take_window(window)?)))
 }
 
 /// Opens the app's Settings window (see `App.settings`), or brings it to
 /// the front; None if the app has none.
 #[pyfunction]
 fn open_settings() -> Option<PyWindowRef> {
-    fk::open_settings().map(PyWindowRef)
+    fk::open_settings().map(PyWindowRef::of)
 }
 
 /// The Dock icon's badge: a count or a short word, or None to remove it.
@@ -362,6 +409,36 @@ impl PyApp {
     #[pyo3(signature = (credits, link=None))]
     pub(crate) fn about(mut slf: PyRefMut<'_, Self>, credits: String, link: Option<(String, String)>) -> PyRefMut<'_, Self> {
         slf.steps.push(Box::new(move |a| a.about(&credits, link.as_ref().map(|(t, u)| (t.as_str(), u.as_str())))));
+        slf
+    }
+    /// Makes this a document app for `kind` (a `DocumentType`): the File menu
+    /// gets New, Open…, Open Recent, Save, Save As… and Revert to Saved;
+    /// closing or quitting with changes asks to save; the documents open at
+    /// quit come back at the next launch when the user keeps windows.
+    pub(crate) fn documents<'py>(mut slf: PyRefMut<'py, Self>, kind: &Bound<'py, PyAny>) -> PyResult<PyRefMut<'py, Self>> {
+        let kind = kind
+            .cast::<crate::documents::PyDocumentType>()
+            .map_err(|_| PyValueError::new_err("documents takes a DocumentType"))?
+            .borrow_mut()
+            .take()?;
+        slf.steps.push(Box::new(move |a| a.documents(kind)));
+        Ok(slf)
+    }
+    /// A welcome window for a document app, shown at launch instead of an
+    /// untitled document (as Xcode's is): `make()` builds it each time it
+    /// opens (recent documents, a sample, Open…).
+    pub(crate) fn welcome(mut slf: PyRefMut<'_, Self>, make: Py<PyAny>) -> PyRefMut<'_, Self> {
+        slf.steps.push(Box::new(move |a| {
+            a.welcome(move || {
+                Python::attach(|py| match make.call0(py).and_then(|w| take_window(w.bind(py))) {
+                    Ok(w) => w,
+                    Err(e) => {
+                        report(py, "the welcome window", &e);
+                        fk::Window::new("Welcome")
+                    }
+                })
+            })
+        }));
         slf
     }
     /// Items for the Dock icon's menu: `items()` returns a list of

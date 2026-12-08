@@ -475,21 +475,6 @@ fn filter_field(key: &str, title: Option<&str>, kind: Option<&Bound<'_, PyAny>>)
     Ok(PyFilterField(f))
 }
 
-/// A text editor's font: a size (the system font), or "<family> <size>",
-/// "monospaced" standing for Menlo.
-fn editor_font(f: &Bound<'_, PyAny>) -> PyResult<(Option<String>, f64)> {
-    if let Ok(size) = f.extract::<f64>() {
-        return Ok((None, size));
-    }
-    let spec: String = f.extract()?;
-    let (name, size) = match spec.rsplit_once(' ').map(|(n, s)| (n, s.parse::<f64>())) {
-        Some((n, Ok(size))) => (n.to_string(), size),
-        _ => (spec.clone(), 13.0),
-    };
-    let name = if name == "monospaced" { "Menlo".to_string() } else { name };
-    Ok((Some(name), size))
-}
-
 /// AppKit's filter builder (`NSPredicateEditor`, as Mail's rules use),
 /// bound two ways to `value`, a `Signal[Filter]`.
 #[pyfunction]
@@ -549,73 +534,6 @@ impl PyClipboard {
 
 // ---- a plain text editor ----
 
-/// A native plain-text editor (`NSTextView`) bound two ways to `value`
-/// (a `Signal[str]`): input methods, spelling, find and undo from AppKit.
-/// `editable` is a bool or a function; `on_change(text)` hears each edit.
-/// `code` keeps quotes and dashes as typed (no smart quotes, no
-/// autocorrection); `syntax` ("sql" or "rust") highlights it as code;
-/// `font` is a size or "<family> <size>" ("monospaced 13").
-#[pyfunction]
-#[pyo3(signature = (value, *, editable=None, on_change=None, code=false, syntax=None, font=None))]
-fn text_editor(
-    value: PyRef<'_, PySignal>,
-    editable: Option<&Bound<'_, PyAny>>,
-    on_change: Option<Py<PyAny>>,
-    code: bool,
-    syntax: Option<&str>,
-    font: Option<&Bound<'_, PyAny>>,
-) -> PyResult<PyView> {
-    let s = value.typed::<String>()?;
-    let model = fk::TextModel::new(&fk::untrack(|| s.get()));
-    // Linked here rather than with `TextEditor::bind`: in 0.17 `bind` skips a
-    // value equal to the last one typed even after the signal moved away
-    // and back (a note shown again for a record), leaving the editor stale.
-    // `set_text` is quiet, so the editor doesn't echo the signal's changes.
-    let m = model.clone();
-    let link = fk::watch(move || {
-        let want = s.get();
-        fk::untrack(|| {
-            if m.text() != want {
-                m.set_text(&want);
-            }
-        });
-    });
-    let mut e = fk::text_editor(&model).on_change(move |t| {
-        s.set_if_changed(t.clone());
-        if let Some(f) = &on_change {
-            call1("a text editor's on_change", f, move |py| PyString::new(py, &t).into_any());
-        }
-    });
-    if code {
-        e = e.code();
-    }
-    match syntax {
-        None => {}
-        Some("sql") => e = e.syntax(fk::Syntax::sql()),
-        Some("rust") => e = e.syntax(fk::Syntax::rust()),
-        Some(other) => return Err(PyValueError::new_err(format!("syntax is \"sql\" or \"rust\", not {other:?}"))),
-    }
-    if let Some(f) = font {
-        let (name, size) = editor_font(f)?;
-        model.set_font(name.as_deref(), size);
-    }
-    let dynamic = match editable.map(|ed| bool_value(ed, "a text editor's editable")).transpose()? {
-        Some(Value::Dynamic(f)) => Some(f),
-        Some(Value::Fixed(b)) => {
-            model.set_editable(b);
-            None
-        }
-        None => None,
-    };
-    let m = model.clone();
-    let editable = fk::watch(move || {
-        if let Some(f) = &dynamic {
-            m.set_editable(f());
-        }
-    });
-    Ok(PyView::new(fk::vstack((link, editable, e)).spacing(0.0)))
-}
-
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyNode>()?;
     m.add_class::<PyFilter>()?;
@@ -627,6 +545,5 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(collection, m)?)?;
     m.add_function(wrap_pyfunction!(filter_field, m)?)?;
     m.add_function(wrap_pyfunction!(filter_editor, m)?)?;
-    m.add_function(wrap_pyfunction!(text_editor, m)?)?;
     Ok(())
 }

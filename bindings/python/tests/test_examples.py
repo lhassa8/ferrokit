@@ -25,6 +25,12 @@ def test_chat_checks():
     assert out.count(" PASS ") == 8, out
 
 
+def test_notes():
+    out = run_example("examples/notes.py", {"CHECK": "all"})
+    assert "done, 0 failed" in out
+    assert out.count(" PASS ") == 21, out
+
+
 def test_sources():
     out = run_example("examples/sources.py", {"SNAP": "target/snap"})
     assert out.count("table()") == 3

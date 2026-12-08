@@ -43,7 +43,7 @@ runs one app per process.
 | --- | --- |
 | `src/` | The native module, one file per area: `signal`, `views`, `table` (Arrow), `tasks`, `app`, `measure` (self-check hooks), `util` (failure reporting). |
 | `python/ferrokit/` | The package: re-exports, `show(df)`, `testing`, type stubs (`_ferrokit.pyi`, `py.typed`). |
-| `examples/` | `million.py` (a million rows), `chat.py` (a chat with a local MLX model or a stand-in: history, streaming, Stop; `CHECK=all`), `sources.py` (Polars, pandas, pyarrow), `contention.py` (GIL vs free-threaded), `settings.py` (a settings form, the port of the Rust example; `CHECK=all`). `MEASURE=1`, `CHECK=all` and `SNAP=<dir>` are their self-checks. `PARITY.md` lists every module of the Rust API with its Python status. |
+| `examples/` | `million.py` (a million rows), `chat.py` (a chat with a local MLX model or a stand-in: history, streaming, Stop; `CHECK=all`), `sources.py` (Polars, pandas, pyarrow), `contention.py` (GIL vs free-threaded), `settings.py` (a settings form, the port of the Rust example; `CHECK=all`), `notes.py` (a document app: plain-text notes with Open Recent, save, revert and restoration, the port of the Rust example; `CHECK=all`). `MEASURE=1`, `CHECK=all` and `SNAP=<dir>` are their self-checks. `PARITY.md` lists every module of the Rust API with its Python status. |
 | `apps/sales/` | The million-row viewer as a Briefcase app. `FK_SNAP=<dir>` self-checks the built app. |
 | `tests/` | The pytest suite. |
 

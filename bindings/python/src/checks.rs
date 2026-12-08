@@ -11,7 +11,7 @@ use crate::prelude::*;
 
 fn window(w: Option<PyRef<'_, PyWindowRef>>) -> PyResult<fk::WindowRef> {
     match w {
-        Some(w) => Ok(w.0.clone()),
+        Some(w) => Ok((*w.0).clone()),
         None => fk::focused_window().or_else(|| fk::windows().into_iter().next()).ok_or_else(|| PyRuntimeError::new_err("no window open")),
     }
 }
@@ -557,6 +557,163 @@ fn table_menu(position: usize, title: &str, index: usize, window: Option<PyRef<'
     Ok(true)
 }
 
+// ---- documents: editors, the File menu, sheets, the title bar ----
+
+/// The text view named `name`, or the window's first.
+fn text_view(w: &fk::WindowRef, name: Option<&str>) -> PyResult<Retained<objc2_app_kit::NSTextView>> {
+    if let Some(name) = name {
+        return match editable(w, name)? {
+            Editable::Editor(tv) => Ok(tv),
+            Editable::Field(_) => Err(PyValueError::new_err(format!("{name:?} is a field, not a text editor"))),
+        };
+    }
+    views(w)
+        .into_iter()
+        .find_map(|v| v.downcast::<objc2_app_kit::NSTextView>().ok())
+        .ok_or_else(|| PyLookupError::new_err(format!("no text editor in {:?}", w.title())))
+}
+
+/// Types `text` at the end of a text editor, as one undoable step.
+#[pyfunction]
+#[pyo3(signature = (text, *, name=None, window=None))]
+fn type_text(text: &str, name: Option<&str>, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<()> {
+    let w = self::window(window)?;
+    let tv = text_view(&w, name)?;
+    let um = tv.undoManager().ok_or_else(|| PyRuntimeError::new_err("the editor has no undo manager"))?;
+    um.setGroupsByEvent(false);
+    um.beginUndoGrouping();
+    let end = tv.string().length();
+    // SAFETY: insertText:replacementRange: on an NSTextView, main thread.
+    unsafe { objc2::msg_send![&*tv, insertText: &*NSString::from_str(text), replacementRange: objc2_foundation::NSRange::new(end, 0)] }
+    um.endUndoGrouping();
+    um.setGroupsByEvent(true);
+    Ok(())
+}
+
+fn editor_model(w: &fk::WindowRef, name: Option<&str>) -> PyResult<fk::TextModel> {
+    let tv = text_view(w, name)?;
+    crate::text::editor_for(&tv).ok_or_else(|| PyLookupError::new_err("that editor wasn't made by fk.text_editor"))
+}
+
+/// The style of a text editor's character at Python index `at`, as shown.
+#[pyfunction]
+#[pyo3(signature = (at, *, name=None, window=None))]
+fn style_at(at: usize, name: Option<&str>, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<crate::text::PyTextStyle> {
+    let w = self::window(window)?;
+    Ok(crate::text::style_at(&editor_model(&w, name)?, at))
+}
+
+/// Opens a text editor's completion list at the caret; the words offered.
+#[pyfunction]
+#[pyo3(signature = (*, name=None, window=None))]
+fn complete(name: Option<&str>, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Vec<String>> {
+    let w = self::window(window)?;
+    Ok(crate::text::complete(&editor_model(&w, name)?))
+}
+
+/// Selects `start..end` (Python indices) in a text editor, as the user would.
+#[pyfunction]
+#[pyo3(signature = (start, end, *, name=None, window=None))]
+fn select_text(start: usize, end: usize, name: Option<&str>, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<()> {
+    let w = self::window(window)?;
+    crate::text::select(&editor_model(&w, name)?, start, end);
+    Ok(())
+}
+
+/// Undoes a text editor's latest step (Edit ▸ Undo in it).
+#[pyfunction]
+#[pyo3(signature = (*, name=None, window=None))]
+fn undo(name: Option<&str>, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<()> {
+    let w = self::window(window)?;
+    let tv = text_view(&w, name)?;
+    if let Some(um) = tv.undoManager() {
+        um.undo();
+    }
+    Ok(())
+}
+
+/// The titles of a menu in the menu bar, by path ("File", "Open Recent"),
+/// as it shows them when opened (its delegate updates it first).
+#[pyfunction]
+fn menu_titles(path: Vec<String>) -> PyResult<Vec<String>> {
+    let mtm = objc2::MainThreadMarker::new().ok_or_else(|| PyRuntimeError::new_err("not on the main thread"))?;
+    let mut menu = objc2_app_kit::NSApplication::sharedApplication(mtm).mainMenu().ok_or_else(|| PyLookupError::new_err("no menu bar"))?;
+    for title in &path {
+        menu = menu
+            .itemWithTitle(&NSString::from_str(title))
+            .and_then(|i| i.submenu())
+            .ok_or_else(|| PyLookupError::new_err(format!("no menu {title:?} in {path:?}")))?;
+    }
+    if let Some(d) = menu.delegate() {
+        // SAFETY: menuNeedsUpdate: is the delegate's NSMenuDelegate method.
+        let () = unsafe { objc2::msg_send![&*d, menuNeedsUpdate: &*menu] };
+    }
+    Ok((0..menu.numberOfItems()).filter_map(|i| menu.itemAtIndex(i)).map(|i| i.title().to_string()).collect())
+}
+
+/// The titles of the buttons in the sheet on the window, sorted.
+#[pyfunction]
+#[pyo3(signature = (*, window=None))]
+fn sheet_buttons(window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Vec<String>> {
+    let w = self::window(window)?;
+    let Some(sheet) = w.ns().attachedSheet() else { return Ok(Vec::new()) };
+    let mut all = Vec::new();
+    if let Some(c) = sheet.contentView() {
+        all_views(&c, &mut all);
+    }
+    let mut t: Vec<String> = all
+        .into_iter()
+        .filter_map(|v| v.downcast::<objc2_app_kit::NSButton>().ok())
+        .map(|b| b.title().to_string())
+        .filter(|t| !t.is_empty())
+        .collect();
+    t.sort();
+    Ok(t)
+}
+
+/// Closes the window as its close button does (asking to save a changed
+/// document).
+#[pyfunction]
+#[pyo3(signature = (*, window=None))]
+fn perform_close(window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<()> {
+    let w = self::window(window)?;
+    w.ns().performClose(None);
+    Ok(())
+}
+
+/// Whether the window shows the edited dot (unsaved changes).
+#[pyfunction]
+#[pyo3(signature = (*, window=None))]
+fn edited_dot(window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<bool> {
+    Ok(self::window(window)?.ns().isDocumentEdited())
+}
+
+/// The file the window's title bar stands for (its proxy icon), if any.
+#[pyfunction]
+#[pyo3(signature = (*, window=None))]
+fn represented_path(window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Option<String>> {
+    Ok(self::window(window)?.ns().representedURL().and_then(|u| u.path()).map(|p| p.to_string()))
+}
+
+/// The window's frame on screen: (x, y, width, height), y up from the
+/// bottom of the main screen.
+#[pyfunction]
+#[pyo3(signature = (*, window=None))]
+fn window_frame(window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<(f64, f64, f64, f64)> {
+    let f = self::window(window)?.ns().frame();
+    Ok((f.origin.x, f.origin.y, f.size.width, f.size.height))
+}
+
+/// Moves and sizes the window (its frame on screen).
+#[pyfunction]
+#[pyo3(signature = (x, y, width, height, *, window=None))]
+fn set_window_frame(x: f64, y: f64, width: f64, height: f64, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<()> {
+    let w = self::window(window)?;
+    let r = objc2_foundation::NSRect::new(objc2_foundation::NSPoint::new(x, y), objc2_foundation::NSSize::new(width, height));
+    w.ns().setFrame_display(r, true);
+    Ok(())
+}
+
 /// The sheet on the window (an alert, a sheet's window), if one is showing.
 #[pyfunction]
 #[pyo3(signature = (*, window=None))]
@@ -564,12 +721,24 @@ fn sheet_window(window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Option<PyWin
     let w = self::window(window)?;
     // The key window may be the sheet itself: ask its parent.
     let parent = w.ns().sheetParent().unwrap_or_else(|| w.ns().into());
-    Ok(parent.attachedSheet().map(|s| PyWindowRef(fk::WindowRef::from_ns(&s))))
+    Ok(parent.attachedSheet().map(|s| PyWindowRef::of(fk::WindowRef::from_ns(&s))))
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     for f in [
         wrap_pyfunction!(check, m)?,
+        wrap_pyfunction!(type_text, m)?,
+        wrap_pyfunction!(undo, m)?,
+        wrap_pyfunction!(style_at, m)?,
+        wrap_pyfunction!(complete, m)?,
+        wrap_pyfunction!(select_text, m)?,
+        wrap_pyfunction!(menu_titles, m)?,
+        wrap_pyfunction!(sheet_buttons, m)?,
+        wrap_pyfunction!(perform_close, m)?,
+        wrap_pyfunction!(edited_dot, m)?,
+        wrap_pyfunction!(represented_path, m)?,
+        wrap_pyfunction!(window_frame, m)?,
+        wrap_pyfunction!(set_window_frame, m)?,
         wrap_pyfunction!(skip, m)?,
         wrap_pyfunction!(finish, m)?,
         wrap_pyfunction!(wait_until, m)?,

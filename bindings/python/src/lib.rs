@@ -10,12 +10,14 @@ mod checks;
 mod controls;
 mod data;
 mod dialogs;
+mod documents;
 mod form;
 mod measure;
 mod menus;
 mod signal;
 mod table;
 mod tasks;
+mod text;
 mod util;
 mod values;
 mod views;
@@ -64,9 +66,11 @@ fn _ferrokit(m: &Bound<'_, PyModule>) -> PyResult<()> {
     data::register(m)?;
     charts::register(m)?;
     dialogs::register(m)?;
+    documents::register(m)?;
     checks::register(m)?;
     table::register(m)?;
     tasks::register(m)?;
+    text::register(m)?;
     app::register(m)?;
     measure::register(m)?;
     Ok(())

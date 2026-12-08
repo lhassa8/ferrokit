@@ -148,6 +148,25 @@ impl PyView {
         let items = crate::menus::menu_items(items)?;
         modified(self, |v| Ok(fk::AnyView::new(v.context_menu(items))))
     }
+    /// Publishes `value` under `name` while the focus is in this view, for
+    /// `focused_value(name)`: what a menu command acts on (the selected
+    /// note of the focused list, the editor's document).
+    pub(crate) fn focused_value(&mut self, name: String, value: Py<PyAny>) -> PyResult<PyView> {
+        // Ferrokit keys focused values by a static name: each name is kept
+        // once (an app has a few).
+        thread_local! {
+            static NAMES: RefCell<std::collections::HashSet<&'static str>> = RefCell::default();
+        }
+        let name: &'static str = NAMES.with_borrow_mut(|names| match names.get(name.as_str()) {
+            Some(n) => *n,
+            None => {
+                let n: &'static str = Box::leak(name.into_boxed_str());
+                names.insert(n);
+                n
+            }
+        });
+        modified(self, |v| Ok(fk::AnyView::new(v.focused_value(name, Val(value)))))
+    }
     /// Handles `command` while the focus is in this view; with `enabled`,
     /// only while it returns true.
     #[pyo3(signature = (command, action, enabled=None))]

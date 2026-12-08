@@ -246,8 +246,26 @@ pub(crate) fn toolbar_fixed_space() -> PyToolbarItem {
     PyToolbarItem::new(fk::toolbar_fixed_space())
 }
 
+/// TextEdit's Format menu, for rich text editors: Font (Show Fonts, Bold,
+/// Italic, Underline, Bigger, Smaller, Show Colors, Copy and Paste Style)
+/// and Text (alignment, Show Ruler, Copy and Paste Ruler). Give it to
+/// `App.menu("Format", fk.format_menu())`.
+#[pyfunction]
+fn format_menu() -> Vec<PyMenuItem> {
+    fk::format_menu().into_iter().map(|i| PyMenuItem(Some(i))).collect()
+}
+
+/// Customize Toolbar…, for a View menu: opens the main window's toolbar
+/// customisation sheet when its toolbar is customisable.
+#[pyfunction]
+fn customize_toolbar_item() -> PyMenuItem {
+    PyMenuItem(Some(fk::customize_toolbar_item()))
+}
+
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyMenuItem>()?;
+    m.add_function(wrap_pyfunction!(format_menu, m)?)?;
+    m.add_function(wrap_pyfunction!(customize_toolbar_item, m)?)?;
     m.add_class::<PyToolbarItem>()?;
     m.add_function(wrap_pyfunction!(menu_item, m)?)?;
     m.add_function(wrap_pyfunction!(menu_command, m)?)?;

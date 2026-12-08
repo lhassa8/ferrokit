@@ -9,7 +9,7 @@ use crate::prelude::*;
 
 fn window_or_focused(window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<fk::WindowRef> {
     match window {
-        Some(w) => Ok(w.0.clone()),
+        Some(w) => Ok((*w.0).clone()),
         None => fk::focused_window().ok_or_else(|| PyRuntimeError::new_err("no window to show it on: pass window=")),
     }
 }
@@ -115,7 +115,7 @@ impl PySheetHandle {
     /// The sheet's window.
     #[getter]
     fn window(&self) -> PyWindowRef {
-        PyWindowRef(self.0.window())
+        PyWindowRef::of(self.0.window())
     }
 }
 

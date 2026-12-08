@@ -164,6 +164,9 @@ class View:
         """A menu on right-click (Control-click)."""
     def on_command(self, command: str, action: _Action, enabled: Callable[[], object] | None = None) -> View:
         """Handles the command named `command` while the focus is inside."""
+    def focused_value(self, name: str, value: object) -> View:
+        """Publishes `value` under `name` while the focus is inside, for
+        `focused_value(name)`."""
 
 
 _Children = View | list[View]
@@ -329,13 +332,72 @@ def filter_editor(value: Signal[Filter], fields: Sequence[FilterField]) -> View:
 
 # ---- text, clipboard ----
 
-def text_editor(value: Signal[str], *, editable: _Bool | None = None, on_change: Callable[[str], object] | None = None,
-                code: bool = False, syntax: Literal["sql", "rust"] | None = None,
+@final
+class TextStyle:
+    """How a run of text looks: what it leaves unset stays the editor's own."""
+
+    def __new__(cls, color: _Color | None = None, *, background: _Color | None = None, bold: bool = False,
+                italic: bool = False, underline: bool = False) -> TextStyle: ...
+    @property
+    def color(self) -> str | None:
+        """The text colour as "#rrggbb", or None."""
+    @property
+    def background(self) -> str | None:
+        """The background as "#rrggbb", or None."""
+    @property
+    def bold(self) -> bool: ...
+    @property
+    def italic(self) -> bool: ...
+    @property
+    def underline(self) -> bool: ...
+
+
+_Run = tuple[int, int, TextStyle]
+
+
+@final
+class Syntax:
+    """How to colour a language; each method returns a new Syntax."""
+
+    def __new__(cls) -> Syntax: ...
+    @staticmethod
+    def sql() -> Syntax:
+        """SQL (SQLite's dialect)."""
+    @staticmethod
+    def rust() -> Syntax:
+        """Rust."""
+    def keywords(self, words: Sequence[str], style: TextStyle) -> Syntax:
+        """Words shown in `style`."""
+    def ignore_case(self) -> Syntax:
+        """Keywords match in any case (call before `keywords`)."""
+    def strings(self, quotes: str, style: TextStyle) -> Syntax:
+        """String literals opened by each character of `quotes`."""
+    def escape(self, escape: str) -> Syntax:
+        """Inside strings, `escape` makes the next character literal."""
+    def doubled_quotes(self) -> Syntax:
+        """Inside strings, a doubled quote is a literal quote."""
+    def quoted_identifiers(self, pairs: Sequence[tuple[str, str]]) -> Syntax:
+        """Quoted identifiers, left unstyled."""
+    def line_comment(self, prefix: str, style: TextStyle) -> Syntax:
+        """Comments from `prefix` to the end of the line."""
+    def block_comment(self, open: str, close: str, style: TextStyle) -> Syntax:
+        """Comments from `open` to `close`."""
+    def numbers(self, style: TextStyle) -> Syntax:
+        """Numbers."""
+    def highlight(self, text: str) -> list[_Run]:
+        """The styled runs of `text`: (start, end, TextStyle), string indices."""
+
+
+def text_editor(value: Signal[str] | None = None, *, rtf: Signal[bytes] | None = None, editable: _Bool | None = None,
+                on_change: Callable[[str], object] | None = None,
+                on_selection: Callable[[int, int], object] | None = None, code: bool = False,
+                syntax: Literal["sql", "rust"] | Syntax | None = None,
+                highlight: Callable[[str], Iterable[_Run]] | None = None, rich: bool = False, ruler: bool = False,
+                format_bar: bool = False, shared_undo: bool = False,
+                complete: Callable[[str, int], tuple[int, Sequence[str]] | None] | None = None,
                 font: str | float | None = None) -> View:
-    """A native plain-text editor (`NSTextView`) bound two ways to `value`:
-    input methods, spelling, find and undo from AppKit. `code` keeps quotes
-    as typed; `syntax` highlights it as code; `font` is a size or
-    "<family> <size>" ("monospaced 13")."""
+    """A native text editor (`NSTextView`): plain text bound to `value`, or
+    rich text's RTF bound to `rtf`. Offsets are string indices."""
 
 
 @final
@@ -623,6 +685,10 @@ class App:
         """Credits for About {app}."""
     def dock_menu(self, items: Callable[[], Sequence[MenuItem]]) -> App:
         """Items for the Dock icon's menu."""
+    def documents(self, kind: DocumentType) -> App:
+        """Makes this a document app for `kind`."""
+    def welcome(self, make: Callable[[], Window]) -> App:
+        """A welcome window shown at launch instead of an untitled document."""
     def on_command(self, command: str, action: _Action) -> App:
         """Handles a command when nothing nearer the focus does."""
     def run(self, on_launch: _Action | None = None) -> None:
@@ -782,3 +848,114 @@ def _t_table_menu(position: int, title: str, *, index: int = 0, window: WindowRe
 def _t_outline_select(name: str, *, index: int = 0, window: WindowRef | None = None) -> bool: ...
 def _t_outline_selected(*, index: int = 0, window: WindowRef | None = None) -> str | None: ...
 def _t_sheet_window(*, window: WindowRef | None = None) -> WindowRef | None: ...
+def _t_type_text(text: str, *, name: str | None = None, window: WindowRef | None = None) -> None: ...
+def _t_undo(*, name: str | None = None, window: WindowRef | None = None) -> None: ...
+def _t_menu_titles(path: Sequence[str]) -> list[str]: ...
+def _t_sheet_buttons(*, window: WindowRef | None = None) -> list[str]: ...
+def _t_perform_close(*, window: WindowRef | None = None) -> None: ...
+def _t_edited_dot(*, window: WindowRef | None = None) -> bool: ...
+def _t_represented_path(*, window: WindowRef | None = None) -> str | None: ...
+def _t_window_frame(*, window: WindowRef | None = None) -> tuple[float, float, float, float]: ...
+def _t_set_window_frame(x: float, y: float, width: float, height: float, *, window: WindowRef | None = None) -> None: ...
+def _t_style_at(at: int, *, name: str | None = None, window: WindowRef | None = None) -> TextStyle: ...
+def _t_complete(*, name: str | None = None, window: WindowRef | None = None) -> list[str]: ...
+def _t_select_text(start: int, end: int, *, name: str | None = None, window: WindowRef | None = None) -> None: ...
+def _remember_open_documents() -> None: ...
+
+
+# ---- documents (Py5) ----
+
+
+@final
+class Document:
+    """An open document: its content and its file."""
+
+    @property
+    def content(self) -> Signal[Any]:
+        """The content: bind views to it, or set it, to edit the document."""
+    @property
+    def path(self) -> str | None:
+        """The file, once opened or saved."""
+    @property
+    def title(self) -> str:
+        """The name in the title bar."""
+    @property
+    def window(self) -> WindowRef | None:
+        """The document's window, while it's open."""
+    def is_edited(self) -> bool:
+        """Whether the content differs from the file."""
+
+
+@final
+class DocumentType:
+    """One kind of document, for `App.documents`."""
+
+    def __new__(cls, extensions: Sequence[str], empty: Callable[[], Any], view: Callable[[Document], View], *,
+                read: Callable[[str], Any] | None = None, write: Callable[[Any, str], object] | None = None,
+                write_returning: Callable[[Any, str], Any] | None = None, related: Sequence[str] | None = None,
+                toolbar: Callable[[Document], Sequence[ToolbarItem]] | None = None,
+                size: tuple[float, float] | None = None,
+                window: Callable[[Window], Window] | None = None) -> DocumentType: ...
+
+
+@final
+class RelatedFiles:
+    """Access to the files beside a document, until `close()`."""
+
+    @property
+    def paths(self) -> list[str]: ...
+    def close(self) -> None: ...
+    def __enter__(self) -> RelatedFiles: ...
+    def __exit__(self, a: object, b: object, c: object) -> None: ...
+
+
+def new_document() -> WindowRef | None:
+    """Opens a new, empty document."""
+def open_document(path: _Path) -> WindowRef:
+    """Opens the document at `path` (OSError if it can't be read)."""
+def choose_documents() -> None:
+    """Shows the Open panel for the app's document types."""
+def save_document(window: WindowRef) -> None:
+    """Saves the document in `window` to its file."""
+def save_document_as(window: WindowRef, path: _Path) -> None:
+    """Saves the document in `window` to `path`."""
+def revert_document(window: WindowRef) -> None:
+    """Reads the document back from its file."""
+def document_edited(window: WindowRef) -> bool:
+    """Whether the document in `window` has unsaved changes."""
+def recent_documents() -> list[str]:
+    """The recent documents, newest first."""
+def set_recent_documents(paths: Sequence[_Path]) -> None:
+    """Replaces File ▸ Open Recent's list."""
+def remember_access(path: _Path) -> None:
+    """Keeps access to `path` for later launches (App Sandbox)."""
+def regain_access(path: _Path) -> bool:
+    """Reaches `path` again in the App Sandbox."""
+def show_welcome() -> bool:
+    """Shows the welcome window."""
+def welcome_window() -> WindowRef | None:
+    """The welcome window, while it's open."""
+def related_files(document: _Path, suffixes: Sequence[str]) -> RelatedFiles:
+    """Access to the files beside `document` named by these suffixes."""
+def quick_look(paths: Sequence[_Path], index: int = 0) -> None:
+    """Opens the Quick Look panel on `paths`."""
+def close_quick_look() -> None:
+    """Closes the Quick Look panel."""
+def is_quick_look_open() -> bool:
+    """Whether the Quick Look panel is open."""
+def thumbnail(path: _Path | Callable[[], _Path | None], *, size: tuple[float, float] | None = None) -> View:
+    """A file's thumbnail, as the Finder draws it."""
+def perform_in(window: WindowRef | None, command: str) -> bool:
+    """Runs `command` as if `window` were focused."""
+def can_perform_in(window: WindowRef | None, command: str) -> bool:
+    """Whether `perform_in` would run something."""
+def focused_value(name: str) -> Any:
+    """The value published under `name` nearest the focus, or None."""
+def focused_value_in(window: WindowRef, name: str) -> Any:
+    """`focused_value` as if `window` were focused."""
+def undoable_in(window: WindowRef, title: str, apply: _Action, revert: _Action) -> None:
+    """As `undoable`, in `window`'s undo history."""
+def format_menu() -> list[MenuItem]:
+    """TextEdit's Format menu, for rich text editors."""
+def customize_toolbar_item() -> MenuItem:
+    """Customize Toolbar…, for a View menu."""

@@ -242,3 +242,90 @@ def table_menu(position: int, title: str, *, index: int = 0, window: WindowRef |
 def sheet_window(*, window: WindowRef | None = None) -> WindowRef | None:
     """The sheet showing on the window (an alert, a sheet), if any."""
     return _t_sheet_window(window=window)
+
+
+# ---- documents: editors, the File menu, sheets, the title bar ----
+
+from ._ferrokit import (  # noqa: E402
+    _remember_open_documents,
+    _t_edited_dot,
+    _t_menu_titles,
+    _t_perform_close,
+    _t_represented_path,
+    _t_set_window_frame,
+    _t_sheet_buttons,
+    _t_type_text,
+    _t_undo,
+    _t_window_frame,
+)
+
+
+def type_text(text: str, *, name: str | None = None, window: WindowRef | None = None) -> None:
+    """Types `text` at the end of a text editor (the one named `name`, or the
+    window's first), as one undoable step."""
+    _t_type_text(text, name=name, window=window)
+
+
+def undo(*, name: str | None = None, window: WindowRef | None = None) -> None:
+    """Undoes a text editor's latest step."""
+    _t_undo(name=name, window=window)
+
+
+def menu_titles(*path: str) -> list[str]:
+    """The titles in a menu of the menu bar, by path: `menu_titles("File")`,
+    `menu_titles("File", "Open Recent")` (as it shows when opened)."""
+    return _t_menu_titles(list(path))
+
+
+def sheet_buttons(*, window: WindowRef | None = None) -> list[str]:
+    """The button titles of the sheet on the window, sorted."""
+    return _t_sheet_buttons(window=window)
+
+
+def perform_close(*, window: WindowRef | None = None) -> None:
+    """Closes the window as its close button does (a changed document asks)."""
+    _t_perform_close(window=window)
+
+
+def edited_dot(*, window: WindowRef | None = None) -> bool:
+    """Whether the window's close button shows the edited dot."""
+    return _t_edited_dot(window=window)
+
+
+def represented_path(*, window: WindowRef | None = None) -> str | None:
+    """The file the window's title bar stands for (its proxy icon)."""
+    return _t_represented_path(window=window)
+
+
+def window_frame(*, window: WindowRef | None = None) -> tuple[float, float, float, float]:
+    """The window's frame on screen: x, y (up from the bottom), width, height."""
+    return _t_window_frame(window=window)
+
+
+def set_window_frame(x: float, y: float, width: float, height: float, *, window: WindowRef | None = None) -> None:
+    """Moves and sizes the window."""
+    _t_set_window_frame(x, y, width, height, window=window)
+
+
+def remember_open_documents() -> None:
+    """Remembers the documents open now, as quitting does (they reopen at the
+    next launch when the user keeps windows)."""
+    _remember_open_documents()
+
+
+from ._ferrokit import _t_complete, _t_select_text, _t_style_at, TextStyle  # noqa: E402
+
+
+def style_at(at: int, *, name: str | None = None, window: WindowRef | None = None) -> TextStyle:
+    """The style of a text editor's character at index `at`, as shown."""
+    return _t_style_at(at, name=name, window=window)
+
+
+def complete(*, name: str | None = None, window: WindowRef | None = None) -> list[str]:
+    """Opens a text editor's completion list at the caret; the words offered."""
+    return _t_complete(name=name, window=window)
+
+
+def select_text(start: int, end: int, *, name: str | None = None, window: WindowRef | None = None) -> None:
+    """Selects `text[start:end]` in a text editor, as the user would."""
+    _t_select_text(start, end, name=name, window=window)

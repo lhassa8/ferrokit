@@ -17,22 +17,22 @@ Statuses:
 | view | partial | stacks with spacing and alignment, zstack, grid (column alignment), spacer, dynamic, for_each (keyed), watch; modifiers: padding (and x/y), width, height, frame, min sizes, fill, font, color, background, corner_radius, border, opacity, disabled, hidden, tooltip, accessibility label and value, on_click, on_hover, context_menu, on_command. Py6: shadow, material, glass, transitions, hover_highlight, popovers; Py5: focused_value |
 | appkit_views | bound | text (font, colour, wrap, truncate), button (default, cancel, destructive, symbol, style, size, disabled), divider, help_button, menu_button, scroll |
 | controls | partial | text, secure and search fields (placeholder, on_submit, on_commit), combo_box (fixed or computed suggestions), checkbox, toggle, slider (ticks, snap, vertical, circular, size), stepper, picker, segmented (values compared with `==`), date_picker (time, calendar, range), time_picker, color_well, progress (spinner, size), image (symbol or file, size, weight, colour, multicolor, fill, corner radius). Py6: symbol effects, hierarchical and palette symbols, `image_data`; `on_arrows` on text and search fields, `segmented` with computed options (`segmented_with`) |
-| models | partial | `Table` options through `table`: selection, on_select, on_activate, on_sort (and sorting elsewhere), on_edit, on_toggle, row_menu, Delete and Space keys, row_drag, reorderable, files dropped, on_paste, group_by, alternating_rows, column_lines, cell_spacing, on_columns_changed. `TextEditor` through `text_editor`: bound to a `Signal[str]`, on_change, editable (fixed or computed), code, syntax (SQL, Rust), font. Py5: rich text, shared undo, on_selection, cell_focus, on_icon_click, urls dropped, animated |
+| models | partial | `Table` options through `table`: selection, on_select, on_activate, on_sort (and sorting elsewhere), on_edit, on_toggle, row_menu, Delete and Space keys, row_drag, reorderable, files dropped, on_paste, group_by, alternating_rows, column_lines, cell_spacing, on_columns_changed. `TextEditor` through `text_editor`: bound to a `Signal[str]`, on_change, on_selection, editable (fixed or computed), code, syntax, highlight, rich text, ruler, format bar, shared undo, completion, font. Later: header menus, custom formatters, cell_focus, on_icon_click, urls dropped, animated |
 | table | partial | `table` from Arrow (a frame, a Signal holding one, or a function returning one) and `column`: kind (text, number, check, progress, date), title, width, min_width, decimals, fit, editable, sortable, dates with or without time, none_text, per-row style and icon. Py5: header menus, custom formatters |
 | outline | bound | `outline` (items and `node`s, key, selection, title, icon, icon colour, badge, extra and number columns, expanded, on_activate, lazy children, transparent) and `sidebar` (sections) |
-| text | planned Py5 | |
-| commands | bound | commands by name: `menu_command`, `toolbar_command`, `perform`, `can_perform`, `on_command` on views, windows and the app. Py5: `focused_value`, `perform_in` |
-| chrome | partial | menu items (title fixed or computed, shortcuts with modifiers, checked, disabled), separators, submenus, dynamic submenus, toolbar buttons, groups, pickers, search, spaces, `optional`/`disabled`; split (position, trailing, stacked, remember, collapsible panes). Py5: format menu, customize-toolbar item |
+| text | bound | `text_editor`: plain or rich text (RTF bytes), editable, code font, syntax highlighting (SQL, Rust, or a custom `Syntax`), a highlight callback, ruler and format bar, shared undo, completion, on_change and on_selection with Python string indices; `TextStyle`, `Syntax.highlight` |
+| commands | bound | commands by name: `menu_command`, `toolbar_command`, `perform`, `can_perform`, `on_command` on views, windows and the app, `focused_value`, `focused_value_in`, `perform_in`, `can_perform_in` |
+| chrome | partial | menu items (title fixed or computed, shortcuts with modifiers, checked, disabled), separators, submenus, dynamic submenus, toolbar buttons, groups, pickers, search, spaces, `optional`/`disabled`; split (position, trailing, stacked, remember, collapsible panes), `format_menu`, `customize_toolbar_item` |
 | dialogs | partial | alert (buttons, destructive, warning), open_panel (extensions, multiple, folders, starting folder, message, prompt), save_panel, sheet (a Window or a function building one; SheetHandle), and their async forms for `spawn_local` tasks: `alert_async`, `open_panel_async`, `save_panel_async`, `sheet_async` with a `Reply` |
 | appearance | partial | `set_appearance`, `is_dark`. Py6: `system_colors`, appearance events |
 | frame | planned Py2 | |
 | store | partial | `stored` (bool, int, float, str, typed by the default), `remove_stored`, `read_stored`, `write_stored` |
-| undo | partial | `undoable`, `set_undoable`. Py5: `undoable_in` (per document window) |
+| undo | bound | `undoable`, `set_undoable`, `undoable_in` (per document window) |
 | resource | bound | `Resource(source, fetch)`: get, peek, loading, error, refetch; `Cancel` for long loads. `Load`'s states are `get`, `loading` and `error` |
 | task | bound | `spawn_local(coro)` runs asyncio coroutines on the main thread inside the run loop (returns an `asyncio.Task`: cancel, done). `background`, `sleep` and `on_runtime` are asyncio's own: `asyncio.to_thread`, `asyncio.sleep`, any asyncio library |
-| documents | planned Py5 | |
+| documents | bound | `DocumentType` (read, write, write_returning, related files, toolbar, size, window style), `App.documents`, new/open/choose/save/save-as/revert, `Document` (content signal, path, title, edited), Open Recent (`recent_documents`, `set_recent_documents`), folder access (`remember_access`, `regain_access`), the welcome window, restoration. Exit app: `examples/notes.py` |
 | collection | bound | `collection`: title, subtitle, symbol, file thumbnail or colour swatch, key, item size, selection (one or many), on_activate |
-| syntax | planned Py5 | |
+| syntax | bound | `Syntax()`, `Syntax.sql()`, `Syntax.rust()`: keywords, case, strings, escapes, doubled quotes, quoted identifiers, line and block comments, numbers |
 | style | planned Py6 | |
 | surface | planned Py6 | |
 | material | planned Py6 | |
@@ -44,14 +44,14 @@ Statuses:
 | failure | bound | through `App(on_error=...)`, with Python's own failures |
 | filter | bound | `Filter` (rules as (key, op, value) tuples and groups, all/any/none; matches, to_sql, rules, combine), `filter_field` (text, number, choices), `filter_editor`; `show` applies one to a frame with pyarrow.compute |
 | form | bound | form (grouped or columns), section (footer), form_row (help), form_content, group_box, disclosure |
-| quicklook | planned Py5 | |
+| quicklook | partial | `quick_look`, `close_quick_look`, `is_quick_look_open`, `thumbnail`. Not planned yet: `PreviewExtension` (needs an appex target) |
 | services | partial | `open_url`, `move_to_trash`. Py6: the rest |
 | status | planned Py6 | |
 | motion | planned Py6 | |
 | popover | planned Py6 | |
 | canvas | planned Py6 | |
 | native | planned Py6 | through PyObjC views |
-| related | planned Py5 | |
+| related | bound | `related_files` (paths, close, context manager) |
 | value | bound | every view argument takes a value or a function of signals, as `IntoValue` does |
 | transfer | partial | `Clipboard` (general, private; text, PNG, files, clear); tables' row drag, file drops and paste. Py6: `DragItem` and promised files (with canvas) |
 | l10n | planned Py7 | |
