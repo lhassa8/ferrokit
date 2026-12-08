@@ -36,8 +36,14 @@ app.window(fk.Window("Check", size={size!r}, view=view))
 {textwrap.dedent(app_setup)}
 app.run(on_launch=check)
 '''
-    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=timeout,
-                          cwd=os.path.dirname(__file__))
+    try:
+        proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=timeout,
+                              cwd=os.path.dirname(__file__))
+    except subprocess.TimeoutExpired as e:
+        # The app reported but didn't quit (a sheet left up can hold it):
+        # the report still counts, and the hang says so.
+        out_text = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
+        proc = subprocess.CompletedProcess(e.cmd, -9, out_text, f"(didn't quit within {timeout} s)")
     for line in proc.stdout.splitlines():
         if line.startswith("RESULT "):
             out = json.loads(line[7:])

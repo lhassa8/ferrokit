@@ -224,7 +224,6 @@ def step(name, condition, then):
             then()
     testing.wait_until(15000, condition, go)
 def answer_alert():
-    testing.press_sheet_button("Delete")
     step("the sheet", lambda: testing.sheet_window() is not None and testing.exists("Forty-two", window=testing.sheet_window()), answer_sheet)
 def answer_sheet():
     testing.press("Forty-two", window=testing.sheet_window())
@@ -236,7 +235,8 @@ def start_abandoned():
         step("cancelling", lambda: testing.sheet_window() is None and other.done(), lambda: done(
             got=got, stuck=None, cancelled=other.cancelled()))
     step("the second sheet", lambda: testing.sheet_window() is not None, cancel)
-step("the alert", lambda: testing.sheet_window() is not None, answer_alert)
+# An alert's buttons can lag its sheet: press until the press lands.
+step("the alert", lambda: testing.sheet_window() is not None and testing.press_sheet_button("Delete"), answer_alert)
 ''')
     assert r["stuck"] is None, f"waited too long for {r['stuck']}"
     assert r["got"] == {"alert": 0, "sheet": 42}

@@ -1,6 +1,15 @@
 """The visual layer (Py6): canvases, motion, modifiers, the standard
 controls."""
+import platform
+import subprocess
+
 from harness import run_app
+
+# An Intel Mac virtual machine (GitHub's macos-15-intel) has no GPU that
+# symbol effects can draw with: Metal stops the app at the first frame
+# ("Target device architecture is nil"). Real Intel Macs have one.
+INTEL_VM = platform.machine() == "x86_64" and subprocess.run(
+    ["sysctl", "-n", "kern.hv_vmm_present"], capture_output=True, text=True).stdout.strip() == "1"
 
 
 def test_a_canvas_draws_takes_clicks_and_its_painter_ends_with_the_draw():
@@ -222,10 +231,12 @@ view = fk.vstack(
     fk.image(data=png(40, 20), description="Red block"),
     fk.image("cloud.sun.fill", hierarchical="blue", description="Weather"),
     fk.image("person.2.fill", palette=["red", "green"], description="People"),
-    fk.image("wifi", effect="variable_color", effect_while=lambda: count.get() < 5, description="Wi-Fi"),
-    fk.image("bell", effect="bounce", effect_on=trigger, description="Bell"),
+    fk.image("wifi", effect="variable_color", effect_while=lambda: count.get() < 5, description="Wi-Fi")
+    if EFFECTS else fk.image("wifi", description="Wi-Fi"),
+    fk.image("bell", effect="bounce", effect_on=trigger, description="Bell")
+    if EFFECTS else fk.image("bell", description="Bell"),
 )
-''', '''
+'''.replace("EFFECTS", str(not INTEL_VM)), '''
 before = len(asked)
 count.set(1)
 said = []
@@ -242,6 +253,7 @@ fk.later(look)
 ''')
     assert r["frame"][2:] == [40, 20], "a PNG from bytes, at its size"
     assert {"Red block", "Weather", "People", "Wi-Fi", "Bell"} <= set(r["names"])
-    assert r["after"] > r["before"] >= 1, "effect_on's trigger is read again when its signal changes"
+    if not INTEL_VM:
+        assert r["after"] > r["before"] >= 1, "effect_on's trigger is read again when its signal changes"
     assert all(r["said"]), r["said"]
     assert r["failures"] == []
