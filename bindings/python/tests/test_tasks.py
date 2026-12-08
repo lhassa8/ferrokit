@@ -214,30 +214,33 @@ async def abandoned():
     return await fk.sheet_async(lambda reply: fk.Window("Never", view=fk.button("Never answered", lambda: reply.send(1))))
 ''', '''
 task = fk.spawn_local(flow())
+# The main window, named: while a sheet is up the focused window can be
+# the sheet, and checks that look for "the window's sheet" then miss it.
+main = fk.windows()[0]
 # Sheets come and go slowly on CI runners: generous waits, and a wait that
 # runs out ends the test with what was reached instead of hanging it.
 def step(name, condition, then):
     def go(ok):
         if not ok:
-            done(got=got, stuck=name)
+            done(got=got, stuck=name, buttons=testing.sheet_buttons(window=main))
         else:
             then()
     testing.wait_until(15000, condition, go)
 def answer_alert():
-    step("the sheet", lambda: testing.sheet_window() is not None and testing.exists("Forty-two", window=testing.sheet_window()), answer_sheet)
+    step("the sheet", lambda: testing.sheet_window(window=main) is not None and testing.exists("Forty-two", window=testing.sheet_window(window=main)), answer_sheet)
 def answer_sheet():
-    testing.press("Forty-two", window=testing.sheet_window())
+    testing.press("Forty-two", window=testing.sheet_window(window=main))
     step("the task", lambda: task.done(), start_abandoned)
 def start_abandoned():
     other = fk.spawn_local(abandoned())
     def cancel():
         other.cancel()
-        step("cancelling", lambda: testing.sheet_window() is None and other.done(), lambda: done(
+        step("cancelling", lambda: testing.sheet_window(window=main) is None and other.done(), lambda: done(
             got=got, stuck=None, cancelled=other.cancelled()))
-    step("the second sheet", lambda: testing.sheet_window() is not None, cancel)
+    step("the second sheet", lambda: testing.sheet_window(window=main) is not None, cancel)
 # An alert's buttons can lag its sheet: press until the press lands.
-step("the alert", lambda: testing.sheet_window() is not None and testing.press_sheet_button("Delete"), answer_alert)
+step("the alert", lambda: testing.sheet_window(window=main) is not None and "Delete" in testing.sheet_buttons(window=main) and testing.press_sheet_button("Delete", window=main), answer_alert)
 ''')
-    assert r["stuck"] is None, f"waited too long for {r['stuck']}"
+    assert r["stuck"] is None, f"waited too long for {r['stuck']} (the sheet's buttons: {r.get('buttons')})"
     assert r["got"] == {"alert": 0, "sheet": 42}
     assert r["cancelled"] and r["failures"] == []
