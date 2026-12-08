@@ -159,7 +159,7 @@ pub(crate) fn table(source: Py<PyAny>, selection: Option<PyRef<'_, PySignal>>, o
     }
     let mut t = fk::table(&model);
     if let Some(sel) = selection {
-        t = t.selection(&sel.as_rows());
+        t = t.selection(&sel.typed::<Vec<usize>>()?);
     }
     if let Some(action) = on_activate {
         t = t.on_activate(move |row| call1("a table's on_activate", &action, |py| row.into_pyobject(py).unwrap().into_any()));

@@ -1,8 +1,17 @@
-//! The app and its windows.
+//! The app, its windows, the menu bar, and handles to open windows.
+
+use pyo3::exceptions::PyValueError;
 
 use crate::prelude::*;
 
-/// A window to open when the app starts.
+fn action(place: &'static str, f: Py<PyAny>) -> impl Fn() + 'static {
+    move || {
+        call0(place, &f);
+    }
+}
+
+/// A window: built with options, then given to `App.window`,
+/// `App.settings`, `open_window` or `sheet`.
 #[pyclass(unsendable, name = "Window", module = "ferrokit")]
 pub(crate) struct PyWindow {
     pub(crate) w: Option<fk::Window>,
@@ -10,9 +19,17 @@ pub(crate) struct PyWindow {
 
 impl PyWindow {
     pub(crate) fn map(&mut self, f: impl FnOnce(fk::Window) -> fk::Window) -> PyResult<PyWindow> {
-        let w = self.w.take().ok_or_else(|| PyRuntimeError::new_err("this window was already used"))?;
+        let w = self.take()?;
         Ok(PyWindow { w: Some(f(w)) })
     }
+    pub(crate) fn take(&mut self) -> PyResult<fk::Window> {
+        self.w.take().ok_or_else(|| PyRuntimeError::new_err("this window was already used"))
+    }
+}
+
+/// The `fk::Window` in `w` (a `Window`), taken.
+pub(crate) fn take_window(w: &Bound<'_, PyAny>) -> PyResult<fk::Window> {
+    w.cast::<PyWindow>().map_err(|_| PyValueError::new_err("expected a Window"))?.borrow_mut().take()
 }
 
 #[pymethods]
@@ -29,29 +46,277 @@ impl PyWindow {
         }
         Ok(PyWindow { w: Some(w) })
     }
+    /// The content size in points.
+    pub(crate) fn size(&mut self, width: f64, height: f64) -> PyResult<PyWindow> {
+        self.map(|w| w.size(width, height))
+    }
     /// The window's content.
     pub(crate) fn view(&mut self, view: &Bound<'_, PyAny>) -> PyResult<PyWindow> {
         let v = take_view(view)?;
         self.map(|w| w.view(v))
     }
-    /// A sidebar beside the content, as in Mail and the Finder.
-    pub(crate) fn sidebar(&mut self, view: &Bound<'_, PyAny>) -> PyResult<PyWindow> {
+    /// A sidebar beside the content, as in Mail and the Finder. `hidden`, a
+    /// `Signal[bool]`, shows or hides it, and follows the user's toggling.
+    #[pyo3(signature = (view, *, hidden=None))]
+    pub(crate) fn sidebar(&mut self, view: &Bound<'_, PyAny>, hidden: Option<PyRef<'_, PySignal>>) -> PyResult<PyWindow> {
         let v = take_view(view)?;
-        self.map(|w| w.sidebar(v))
+        let h = hidden.map(|h| h.typed::<bool>()).transpose()?;
+        self.map(|w| {
+            let w = w.sidebar(v);
+            match h {
+                Some(h) => w.sidebar_hidden(&h),
+                None => w,
+            }
+        })
+    }
+    /// An inspector after the content, as in Keynote. `hidden` as for
+    /// `sidebar`.
+    #[pyo3(signature = (view, *, hidden=None))]
+    pub(crate) fn inspector(&mut self, view: &Bound<'_, PyAny>, hidden: Option<PyRef<'_, PySignal>>) -> PyResult<PyWindow> {
+        let v = take_view(view)?;
+        let h = hidden.map(|h| h.typed::<bool>()).transpose()?;
+        self.map(|w| {
+            let w = w.inspector(v);
+            match h {
+                Some(h) => w.inspector_hidden(&h),
+                None => w,
+            }
+        })
+    }
+    /// A toolbar of `items` (`ToolbarItem`s). `style`: "unified",
+    /// "unified_compact", "expanded" or "preference". `customizable`: a
+    /// name to remember the user's layout under.
+    #[pyo3(signature = (items, *, style=None, customizable=None))]
+    pub(crate) fn toolbar(&mut self, items: &Bound<'_, PyAny>, style: Option<&str>, customizable: Option<&str>) -> PyResult<PyWindow> {
+        let items = crate::menus::toolbar_items(items)?;
+        let style = style.map(toolbar_style).transpose()?;
+        self.map(|w| {
+            let mut w = w.toolbar(items);
+            if let Some(s) = style {
+                w = w.toolbar_style(s);
+            }
+            if let Some(n) = customizable {
+                w = w.customizable_toolbar(n);
+            }
+            w
+        })
     }
     /// A search field in the toolbar, bound to `query`.
     pub(crate) fn toolbar_search(&mut self, query: PyRef<'_, PySignal>) -> PyResult<PyWindow> {
-        let q = query.as_text();
+        let q = query.typed::<String>()?;
         self.map(|w| w.toolbar(vec![fk::toolbar_space(), fk::toolbar_search("search", &q)]))
+    }
+    /// Hides the title in the title bar.
+    pub(crate) fn hide_title(&mut self) -> PyResult<PyWindow> {
+        self.map(|w| w.hide_title())
+    }
+    /// A title bar without its own background.
+    pub(crate) fn transparent_title_bar(&mut self) -> PyResult<PyWindow> {
+        self.map(|w| w.transparent_title_bar())
+    }
+    /// Content under the title bar and toolbar.
+    pub(crate) fn full_size_content(&mut self) -> PyResult<PyWindow> {
+        self.map(|w| w.full_size_content())
+    }
+    /// The window's background colour.
+    pub(crate) fn background(&mut self, color: &Bound<'_, PyAny>) -> PyResult<PyWindow> {
+        let c = crate::values::color(color)?;
+        self.map(|w| w.background(c))
+    }
+    /// Makes it a panel: "floating", "utility" or "hud".
+    pub(crate) fn panel(&mut self, style: &str) -> PyResult<PyWindow> {
+        let s = match style {
+            "floating" => fk::PanelStyle::Floating,
+            "utility" => fk::PanelStyle::Utility,
+            "hud" => fk::PanelStyle::Hud,
+            _ => return Err(PyValueError::new_err(format!("unknown panel style {style:?}: use \"floating\", \"utility\" or \"hud\""))),
+        };
+        self.map(|w| w.panel(s))
+    }
+    /// No full screen: the green button only zooms.
+    pub(crate) fn no_full_screen(&mut self) -> PyResult<PyWindow> {
+        self.map(|w| w.no_full_screen())
+    }
+    /// Saves the window's position and size under `name` and reopens it
+    /// there next time.
+    pub(crate) fn remember_frame(&mut self, name: &str) -> PyResult<PyWindow> {
+        self.map(|w| w.remember_frame(name))
+    }
+    /// How the window joins the app's others as tabs: "automatic",
+    /// "preferred" or "disallowed", among those of `group`.
+    #[pyo3(signature = (tabbing, group=None))]
+    pub(crate) fn tabbing(&mut self, tabbing: &str, group: Option<&str>) -> PyResult<PyWindow> {
+        let t = match tabbing {
+            "automatic" => fk::Tabbing::Automatic,
+            "preferred" => fk::Tabbing::Preferred,
+            "disallowed" => fk::Tabbing::Disallowed,
+            _ => return Err(PyValueError::new_err(format!("unknown tabbing {tabbing:?}"))),
+        };
+        self.map(|w| w.tabbing(t, group))
+    }
+    /// Handles the command named `command` while this window is focused;
+    /// `enabled`, a function, says when it can.
+    #[pyo3(signature = (command, action, enabled=None))]
+    pub(crate) fn on_command(&mut self, command: &str, action: Py<PyAny>, enabled: Option<Py<PyAny>>) -> PyResult<PyWindow> {
+        let c = crate::menus::command(command);
+        let run = self::action("a command's action", action);
+        self.map(|w| match enabled {
+            Some(e) => w.on_command_when(c, move || crate::menus::truthy("a command's enabled", &e), run),
+            None => w.on_command(c, run),
+        })
+    }
+    /// Files dropped on the window go to `action` (a list of paths): those
+    /// with one of `extensions`, or any file if it's empty.
+    pub(crate) fn on_drop_files(&mut self, extensions: Vec<String>, action: Py<PyAny>) -> PyResult<PyWindow> {
+        let exts: Vec<&str> = extensions.iter().map(String::as_str).collect();
+        let f = move |paths: Vec<std::path::PathBuf>| {
+            call1("a window's dropped files", &action, move |py| PyList::new(py, paths).expect("a list of paths").into_any());
+        };
+        self.map(|w| w.on_drop_files(&exts, f))
     }
 }
 
-/// The app: its name and windows. `run()` shows them and returns when the
-/// app quits.
+fn toolbar_style(s: &str) -> PyResult<fk::ToolbarStyle> {
+    Ok(match s {
+        "unified" => fk::ToolbarStyle::Unified,
+        "unified_compact" => fk::ToolbarStyle::UnifiedCompact,
+        "expanded" => fk::ToolbarStyle::Expanded,
+        "preference" => fk::ToolbarStyle::Preference,
+        _ => return Err(PyValueError::new_err(format!("unknown toolbar style {s:?}"))),
+    })
+}
+
+/// One of the app's open windows: what `windows()`, `open_window` and
+/// `focused_window` return, and what dialogs take.
+#[pyclass(unsendable, name = "WindowRef", module = "ferrokit")]
+#[derive(Clone)]
+pub(crate) struct PyWindowRef(pub(crate) fk::WindowRef);
+
+#[pymethods]
+impl PyWindowRef {
+    /// The window's title.
+    #[getter]
+    fn title(&self) -> String {
+        self.0.title()
+    }
+    #[setter]
+    fn set_title(&self, title: &str) {
+        self.0.set_title(title)
+    }
+    /// The content size in points.
+    #[getter]
+    fn size(&self) -> (f64, f64) {
+        self.0.size()
+    }
+    /// Resizes the content, keeping the top left corner.
+    fn set_size(&self, width: f64, height: f64) {
+        self.0.set_size(width, height)
+    }
+    /// Whether it's still open.
+    #[getter]
+    fn is_open(&self) -> bool {
+        self.0.is_open()
+    }
+    /// Whether it's the key window.
+    #[getter]
+    fn is_key(&self) -> bool {
+        self.0.is_key()
+    }
+    /// Closes it and tears down its views.
+    fn close(&self) {
+        self.0.close()
+    }
+    /// Brings it to the front and makes it key.
+    fn bring_to_front(&self) {
+        self.0.bring_to_front()
+    }
+    /// Puts it into full screen, or takes it out.
+    fn toggle_full_screen(&self) {
+        fk::toggle_full_screen(&self.0)
+    }
+    /// Whether it's in full screen.
+    #[getter]
+    fn is_full_screen(&self) -> bool {
+        fk::is_full_screen(&self.0)
+    }
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other.cast::<PyWindowRef>().is_ok_and(|o| std::ptr::eq(o.borrow().0.ns(), self.0.ns()))
+    }
+    fn __hash__(&self) -> u64 {
+        self.0.ns() as *const _ as usize as u64
+    }
+    fn __repr__(&self) -> String {
+        format!("<WindowRef {:?}>", self.0.title())
+    }
+}
+
+/// The app's windows, in the order they opened.
+#[pyfunction]
+fn windows() -> Vec<PyWindowRef> {
+    fk::windows().into_iter().map(PyWindowRef).collect()
+}
+
+/// The window commands go to: the key window, else the main one.
+#[pyfunction]
+fn focused_window() -> Option<PyWindowRef> {
+    fk::focused_window().map(PyWindowRef)
+}
+
+/// Opens a window now (while the app runs) and returns it: a `Window`, or
+/// a function building one (preferred in an action: the signals it makes
+/// belong to the window).
+#[pyfunction]
+fn open_window(window: &Bound<'_, PyAny>) -> PyResult<PyWindowRef> {
+    if window.is_callable() {
+        let f = window.clone().unbind();
+        let failed: Rc<RefCell<Option<PyErr>>> = Rc::default();
+        let fail = failed.clone();
+        let r = fk::open_with(move || {
+            Python::attach(|py| match f.call0(py).and_then(|w| take_window(w.bind(py))) {
+                Ok(w) => w,
+                Err(e) => {
+                    *fail.borrow_mut() = Some(e);
+                    fk::Window::new("")
+                }
+            })
+        });
+        if let Some(e) = failed.borrow_mut().take() {
+            r.close();
+            return Err(e);
+        }
+        return Ok(PyWindowRef(r));
+    }
+    Ok(PyWindowRef(fk::open(take_window(window)?)))
+}
+
+/// Opens the app's Settings window (see `App.settings`), or brings it to
+/// the front; None if the app has none.
+#[pyfunction]
+fn open_settings() -> Option<PyWindowRef> {
+    fk::open_settings().map(PyWindowRef)
+}
+
+/// The Dock icon's badge: a count or a short word, or None to remove it.
+#[pyfunction]
+#[pyo3(signature = (badge))]
+fn set_dock_badge(badge: Option<&str>) {
+    fk::set_dock_badge(badge)
+}
+
+/// The Dock icon's badge, if any.
+#[pyfunction]
+fn dock_badge() -> Option<String> {
+    fk::dock_badge()
+}
+
+type AppStep = Box<dyn FnOnce(fk::App) -> fk::App>;
+
+/// The app: its name, windows and menus. `run()` shows them and returns
+/// when the app quits.
 #[pyclass(unsendable, name = "App", module = "ferrokit")]
 pub(crate) struct PyApp {
     pub(crate) name: String,
-    pub(crate) windows: Vec<fk::Window>,
+    steps: Vec<AppStep>,
 }
 
 pub(crate) struct AssertSend<T>(pub(crate) T);
@@ -65,13 +330,55 @@ impl PyApp {
     #[pyo3(signature = (name, on_error=None))]
     pub(crate) fn new(name: String, on_error: Option<Py<PyAny>>) -> Self {
         ON_ERROR.with(|h| *h.borrow_mut() = on_error);
-        PyApp { name, windows: Vec::new() }
+        PyApp { name, steps: Vec::new() }
     }
     /// Adds a window to open at launch.
     pub(crate) fn window<'py>(mut slf: PyRefMut<'py, Self>, window: &Bound<'py, PyAny>) -> PyResult<PyRefMut<'py, Self>> {
-        let w = window.extract::<PyRefMut<'_, PyWindow>>()?.w.take().ok_or_else(|| PyRuntimeError::new_err("this window was already used"))?;
-        slf.windows.push(w);
+        let w = take_window(window)?;
+        slf.steps.push(Box::new(move |a| a.window(w)));
         Ok(slf)
+    }
+    /// The app's Settings window: "Settings…" (⌘,) opens it.
+    pub(crate) fn settings<'py>(mut slf: PyRefMut<'py, Self>, window: &Bound<'py, PyAny>) -> PyResult<PyRefMut<'py, Self>> {
+        let w = take_window(window)?;
+        slf.steps.push(Box::new(move |a| a.settings(w)));
+        Ok(slf)
+    }
+    /// Adds a menu to the menu bar ("View", "Go"…); "File", "Edit" and
+    /// "Help" add to the standard ones.
+    pub(crate) fn menu<'py>(mut slf: PyRefMut<'py, Self>, title: String, items: &Bound<'py, PyAny>) -> PyResult<PyRefMut<'py, Self>> {
+        let items = crate::menus::menu_items(items)?;
+        slf.steps.push(Box::new(move |a| a.menu(&title, items)));
+        Ok(slf)
+    }
+    /// Credits for About {app}, and a (title, url) link after them.
+    #[pyo3(signature = (credits, link=None))]
+    pub(crate) fn about(mut slf: PyRefMut<'_, Self>, credits: String, link: Option<(String, String)>) -> PyRefMut<'_, Self> {
+        slf.steps.push(Box::new(move |a| a.about(&credits, link.as_ref().map(|(t, u)| (t.as_str(), u.as_str())))));
+        slf
+    }
+    /// Items for the Dock icon's menu: `items()` returns a list of
+    /// `MenuItem`s, built each time the menu opens.
+    pub(crate) fn dock_menu(mut slf: PyRefMut<'_, Self>, items: Py<PyAny>) -> PyRefMut<'_, Self> {
+        slf.steps.push(Box::new(move |a| {
+            a.dock_menu(move || {
+                Python::attach(|py| match items.call0(py).and_then(|r| crate::menus::menu_items(r.bind(py))) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        report(py, "the Dock menu's items", &e);
+                        Vec::new()
+                    }
+                })
+            })
+        }));
+        slf
+    }
+    /// Handles the command named `command` when nothing nearer the focus
+    /// does.
+    pub(crate) fn on_command(mut slf: PyRefMut<'_, Self>, command: String, action: Py<PyAny>) -> PyRefMut<'_, Self> {
+        let c = crate::menus::command(&command);
+        slf.steps.push(Box::new(move |a| a.on_command(c, self::action("a command's action", action))));
+        slf
     }
     /// Shows the windows and runs until the app quits. `on_launch()` runs
     /// once they're on screen.
@@ -80,8 +387,8 @@ impl PyApp {
         // Ferrokit's own failures (an Objective-C exception, a panic) reach
         // the same place as Python's.
         let mut app = fk::App::new(&self.name).on_error(|f| record(f.place, f.message.clone()));
-        for w in self.windows.drain(..) {
-            app = app.window(w);
+        for step in self.steps.drain(..) {
+            app = step(app);
         }
         let started = Instant::now();
         let on_launch = RefCell::new(on_launch);
@@ -107,6 +414,13 @@ impl PyApp {
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyWindow>()?;
+    m.add_class::<PyWindowRef>()?;
     m.add_class::<PyApp>()?;
+    m.add_function(wrap_pyfunction!(windows, m)?)?;
+    m.add_function(wrap_pyfunction!(focused_window, m)?)?;
+    m.add_function(wrap_pyfunction!(open_window, m)?)?;
+    m.add_function(wrap_pyfunction!(open_settings, m)?)?;
+    m.add_function(wrap_pyfunction!(set_dock_badge, m)?)?;
+    m.add_function(wrap_pyfunction!(dock_badge, m)?)?;
     Ok(())
 }

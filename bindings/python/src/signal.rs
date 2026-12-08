@@ -24,16 +24,16 @@ impl Clone for Val {
 #[pyclass(unsendable, name = "Signal", module = "ferrokit")]
 pub(crate) struct PySignal {
     pub(crate) s: fk::Signal<Val>,
-    /// Bridges to typed signals (a text field's String), made once.
-    pub(crate) text: RefCell<Option<fk::Signal<String>>>,
-    pub(crate) rows: RefCell<Option<fk::Signal<Vec<usize>>>>,
+    /// Typed signals kept equal to this one (a checkbox's bool), made once
+    /// per type (`values::PySignal::typed`).
+    pub(crate) bridges: crate::values::Bridges,
 }
 
 #[pymethods]
 impl PySignal {
     #[new]
     pub(crate) fn new(value: Py<PyAny>) -> Self {
-        PySignal { s: fk::Signal::new(Val(value)), text: RefCell::new(None), rows: RefCell::new(None) }
+        PySignal::from_val(Val(value))
     }
 
     /// `Signal[int]`: for type annotations (evaluated at runtime before
@@ -113,55 +113,8 @@ pub(crate) fn computed(f: Py<PyAny>) -> PyComputed {
 }
 
 impl PySignal {
-    /// A `Signal<String>` kept equal to this one, both ways.
-    pub(crate) fn as_text(&self) -> fk::Signal<String> {
-        if let Some(t) = *self.text.borrow() {
-            return t;
-        }
-        let s = self.s;
-        let t = fk::Signal::new(s.with_untracked(|v| py_str(&v.0)));
-        keep(fk::Effect::new(move || {
-            if s.is_alive() && t.is_alive() {
-                let now = s.with(|v| py_str(&v.0));
-                t.set_if_changed(now);
-            }
-        }));
-        keep(fk::Effect::new(move || {
-            if s.is_alive() && t.is_alive() {
-                let typed = t.get();
-                if fk::untrack(|| s.with(|v| py_str(&v.0))) != typed {
-                    s.set(Python::attach(|py| Val(PyString::new(py, &typed).into_any().unbind())));
-                }
-            }
-        }));
-        *self.text.borrow_mut() = Some(t);
-        t
-    }
-
-    /// A `Signal<Vec<usize>>` kept equal to this one (a list of ints).
-    pub(crate) fn as_rows(&self) -> fk::Signal<Vec<usize>> {
-        if let Some(r) = *self.rows.borrow() {
-            return r;
-        }
-        let s = self.s;
-        let read = move |v: &Val| Python::attach(|py| v.0.bind(py).extract::<Vec<usize>>().unwrap_or_default());
-        let r = fk::Signal::new(s.with_untracked(read));
-        keep(fk::Effect::new(move || {
-            if s.is_alive() && r.is_alive() {
-                let now = s.with(read);
-                r.set_if_changed(now);
-            }
-        }));
-        keep(fk::Effect::new(move || {
-            if s.is_alive() && r.is_alive() {
-                let typed = r.get();
-                if fk::untrack(|| s.with(read)) != typed {
-                    s.set(Python::attach(|py| Val(PyList::new(py, &typed).unwrap().into_any().unbind())));
-                }
-            }
-        }));
-        *self.rows.borrow_mut() = Some(r);
-        r
+    pub(crate) fn from_val(v: Val) -> Self {
+        PySignal { s: fk::Signal::new(v), bridges: Default::default() }
     }
 }
 

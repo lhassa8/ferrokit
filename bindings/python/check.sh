@@ -12,6 +12,8 @@ PY=${PYTHON:-python}
 VENV=$("$PY" -c 'import sys; print(sys.prefix)')
 export MACOSX_DEPLOYMENT_TARGET=15.0
 
+echo "== parity with the Rust API"
+"$PY" parity.py --check
 echo "== clippy"
 cargo clippy --release -- -D warnings
 echo "== build into $VENV"

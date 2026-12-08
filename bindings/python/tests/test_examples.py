@@ -20,3 +20,9 @@ def test_chat():
 def test_sources():
     out = run_example("examples/sources.py", {"SNAP": "target/snap"})
     assert out.count("table()") == 3
+
+
+def test_settings():
+    out = run_example("examples/settings.py", {"CHECK": "all"})
+    assert "done, 0 failed" in out
+    assert out.count(" PASS ") == 9, out

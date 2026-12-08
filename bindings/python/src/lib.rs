@@ -5,11 +5,17 @@
 //! their cells from Arrow memory in Rust: Python isn't called per cell.
 
 mod app;
+mod checks;
+mod controls;
+mod dialogs;
+mod form;
 mod measure;
+mod menus;
 mod signal;
 mod table;
 mod tasks;
 mod util;
+mod values;
 mod views;
 
 /// What every module uses.
@@ -41,7 +47,7 @@ mod prelude {
     #[allow(unused_imports)]
     pub(crate) use pyo3_arrow::PyTable;
     #[allow(unused_imports)]
-    pub(crate) use crate::{app::*, signal::*, table::*, tasks::*, util::*, views::*};
+    pub(crate) use crate::{app::*, controls::*, menus::*, signal::*, table::*, tasks::*, util::*, values::*, views::*};
 }
 
 use pyo3::prelude::*;
@@ -50,6 +56,11 @@ use pyo3::prelude::*;
 fn _ferrokit(m: &Bound<'_, PyModule>) -> PyResult<()> {
     signal::register(m)?;
     views::register(m)?;
+    controls::register(m)?;
+    menus::register(m)?;
+    form::register(m)?;
+    dialogs::register(m)?;
+    checks::register(m)?;
     table::register(m)?;
     tasks::register(m)?;
     app::register(m)?;

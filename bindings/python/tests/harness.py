@@ -24,14 +24,16 @@ def done(**results):
 '''
 
 
-def run_app(setup: str, check: str, *, size=(480, 320), on_error=False, timeout=90) -> dict:
-    """`setup` builds `view` (module level); `check` runs after launch."""
+def run_app(setup: str, check: str, *, size=(480, 320), on_error=False, app_setup="", timeout=90) -> dict:
+    """`setup` builds `view` (module level); `app_setup` adds to `app` (menus,
+    commands); `check` runs after launch."""
     code = PRELUDE + textwrap.dedent(setup) + f'''
 hooked = []
 def check():
 {textwrap.indent(textwrap.dedent(check), "    ")}
 app = fk.App("Check"{", on_error=lambda place, message: hooked.append(place)" if on_error else ""})
 app.window(fk.Window("Check", size={size!r}, view=view))
+{textwrap.dedent(app_setup)}
 app.run(on_launch=check)
 '''
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=timeout,

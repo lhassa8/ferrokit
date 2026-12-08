@@ -22,7 +22,8 @@ arrow-schema = "*"
 arrow-cast = "*"
 arrow-select = "*"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSView", "NSResponder", "NSTableView", "NSControl", "NSWindow"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSView", "NSResponder", "NSTableView", "NSControl", "NSWindow", "NSButton", "NSTextField", "NSText", "NSAppearance", "NSAccessibility", "NSAccessibilityProtocols"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSRange"] }
 
 [build-dependencies]
 pyo3-build-config = "0.30"
