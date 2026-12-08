@@ -289,6 +289,13 @@ fn open_window(window: &Bound<'_, PyAny>) -> PyResult<PyWindowRef> {
     Ok(PyWindowRef(fk::open(take_window(window)?)))
 }
 
+/// Opens `window` as a new tab of `beside` (what the tab bar's + and a
+/// "New Tab" command do).
+#[pyfunction]
+fn open_tab(beside: PyRef<'_, PyWindowRef>, window: &Bound<'_, PyAny>) -> PyResult<PyWindowRef> {
+    Ok(PyWindowRef(fk::open_tab(&beside.0, take_window(window)?)))
+}
+
 /// Opens the app's Settings window (see `App.settings`), or brings it to
 /// the front; None if the app has none.
 #[pyfunction]
@@ -419,6 +426,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(windows, m)?)?;
     m.add_function(wrap_pyfunction!(focused_window, m)?)?;
     m.add_function(wrap_pyfunction!(open_window, m)?)?;
+    m.add_function(wrap_pyfunction!(open_tab, m)?)?;
     m.add_function(wrap_pyfunction!(open_settings, m)?)?;
     m.add_function(wrap_pyfunction!(set_dock_badge, m)?)?;
     m.add_function(wrap_pyfunction!(dock_badge, m)?)?;

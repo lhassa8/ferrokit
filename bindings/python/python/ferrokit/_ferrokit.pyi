@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, Generic, Literal, Protocol, TypeVar, final
 
 _T = TypeVar("_T")
+_S = TypeVar("_S")
 
 _FontStyle = Literal[
     "large_title", "title", "title2", "title3", "headline", "subheadline",
@@ -635,6 +636,8 @@ def focused_window() -> WindowRef | None:
     """The window commands go to."""
 def open_window(window: Window | Callable[[], Window]) -> WindowRef:
     """Opens a window now and returns it."""
+def open_tab(beside: WindowRef, window: Window) -> WindowRef:
+    """Opens `window` as a new tab of `beside`."""
 def open_settings() -> WindowRef | None:
     """Opens the Settings window, if the app has one."""
 def set_dock_badge(badge: str | None) -> None:
@@ -674,9 +677,65 @@ def move_to_trash(path: _Path) -> str:
 def spawn(work: Callable[[], _T], then: Callable[[_T], object]) -> None:
     """Runs `work()` on a background thread, then `then(result)` on the main
     thread, where it can set signals."""
-def stream(iterable: Iterable[_T], on_item: Callable[[_T], object], on_done: _Action | None = None) -> None:
+@final
+class Stream:
+    """A running `stream`."""
+
+    def cancel(self) -> None:
+        """Stops it: no more items reach `on_item`, `on_done` doesn't run, and
+        the generator is closed once the item it's computing is ready."""
+    @property
+    def cancelled(self) -> bool:
+        """Whether `cancel()` was called."""
+    @property
+    def finished(self) -> bool:
+        """Whether the generator is done (exhausted, failed or closed)."""
+
+
+def stream(iterable: Iterable[_T], on_item: Callable[[_T], object], on_done: _Action | None = None) -> Stream:
     """Pulls items from `iterable` on a background thread and calls
-    `on_item(item)` on the main thread for each, then `on_done()`."""
+    `on_item(item)` on the main thread for each, then `on_done()`; returns a
+    `Stream` whose `cancel()` stops it."""
+
+
+@final
+class Reporter:
+    """What `spawn_with_progress`'s work reports how far it is through."""
+
+    def report(self, fraction: float) -> None:
+        """How far the job is, 0 to 1 (cheap to call often)."""
+
+
+def spawn_with_progress(progress: Signal[float | None], work: Callable[[Reporter], _T],
+                        then: Callable[[_T], object]) -> None:
+    """`spawn` for a long job: `progress` reads 0.0 at once, the fractions
+    `work` reports, and None once it's done, just before `then(result)`."""
+
+
+@final
+class Cancel:
+    """Tells a resource's load whether its result is still wanted."""
+
+    def is_cancelled(self) -> bool:
+        """Whether a newer load replaced this one."""
+
+
+@final
+class Resource(Generic[_T]):
+    """A value loaded on a background thread: `fetch(source(), cancel)`, again
+    whenever the signals `source` reads change; only the newest result shows."""
+
+    def __new__(cls, source: Callable[[], _S], fetch: Callable[[_S, Cancel], _T]) -> Resource[_T]: ...
+    def get(self) -> _T | None:
+        """The latest loaded value (subscribing); None before the first."""
+    def peek(self) -> _T | None:
+        """The latest value, without subscribing."""
+    def loading(self) -> bool:
+        """Whether a load is running."""
+    def error(self) -> str | None:
+        """The latest finished load's error text, if it failed."""
+    def refetch(self) -> None:
+        """Loads again with the same inputs."""
 def later(f: _Action) -> None:
     """Runs `f` on a later pass of the main run loop."""
 def quit() -> None:
@@ -686,6 +745,7 @@ def quit() -> None:
 # ---- private: measurements and self-checks (see `ferrokit.testing`) ----
 
 def _timings() -> list[tuple[str, float]]: ...
+def _record_failure(place: str, message: str) -> None: ...
 def _snapshot(dir: str) -> None: ...
 def _footprint_mb() -> float: ...
 def _scroll_bench(rows: int, jumps: int) -> tuple[float, float]: ...

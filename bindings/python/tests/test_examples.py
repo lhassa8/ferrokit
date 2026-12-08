@@ -18,6 +18,13 @@ def test_chat():
     assert rate > 50, out
 
 
+def test_chat_checks():
+    # The stand-in model: CI has no MLX model (`MODEL=<folder>` for a real one).
+    out = run_example("examples/chat.py", {"CHECK": "all", "MODEL": "stand-in"})
+    assert "done, 0 failed" in out
+    assert out.count(" PASS ") == 8, out
+
+
 def test_sources():
     out = run_example("examples/sources.py", {"SNAP": "target/snap"})
     assert out.count("table()") == 3

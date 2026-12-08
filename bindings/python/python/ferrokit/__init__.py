@@ -13,6 +13,7 @@ from ._ferrokit import (  # noqa: F401
     untrack,
     button,
     can_perform,
+    Cancel,
     checkbox,
     Clipboard,
     collection,
@@ -60,6 +61,7 @@ from ._ferrokit import (  # noqa: F401
     open_settings,
     open_url,
     open_window,
+    open_tab,
     outline,
     perform,
     picker,
@@ -88,11 +90,13 @@ from ._ferrokit import (  # noqa: F401
     spacer,
     sparkline,
     spawn,
+    spawn_with_progress,
     split,
     stacked_bar_chart,
     stepper,
     stored,
     stream,
+    Stream,
     submenu,
     table,
     text,
@@ -108,6 +112,8 @@ from ._ferrokit import (  # noqa: F401
     toolbar_search,
     toolbar_space,
     ToolbarItem,
+    Reporter,
+    Resource,
     undoable,
     View,
     vstack,
@@ -116,6 +122,14 @@ from ._ferrokit import (  # noqa: F401
     WindowRef,
     windows,
     zstack,
+)
+from ._aio import (  # noqa: F401
+    alert_async,
+    open_panel_async,
+    Reply,
+    save_panel_async,
+    sheet_async,
+    spawn_local,
 )
 
 

@@ -12,7 +12,7 @@ Statuses:
 
 | Module | Status | Notes |
 | --- | --- | --- |
-| App and windows (lib) | partial | `App` (window, settings, menu, about, dock_menu, on_command, on_error, run), `Window` (size, view, sidebar and inspector with `hidden`, toolbar with style and customising, title bar options, background, panel, no_full_screen, remember_frame, tabbing, on_command, on_drop_files), `windows`, `focused_window`, `open_window`, `open_settings`, Dock badge, `later`, `quit`, `spawn`. Py4: `spawn_with_progress`, `open_tab`, `embed`; Py5: documents, welcome; Py6: menu-bar extras, URL schemes; Py7: crash reports, translations |
+| App and windows (lib) | partial | `App` (window, settings, menu, about, dock_menu, on_command, on_error, run), `Window` (size, view, sidebar and inspector with `hidden`, toolbar with style and customising, title bar options, background, panel, no_full_screen, remember_frame, tabbing, on_command, on_drop_files), `windows`, `focused_window`, `open_window`, `open_settings`, Dock badge, `later`, `quit`, `spawn`, `spawn_with_progress` (a `Reporter`), `stream` (cancellable), `open_tab`. Py6: `embed` (with wrapping NSViews); Py5: documents, welcome; Py6: menu-bar extras, URL schemes; Py7: crash reports, translations |
 | signal | partial | `Signal` (get, set, update, `peek`), `Memo` (`computed`, `peek`), `batch`, `untrack`. Effects stay internal: views are the readers |
 | view | partial | stacks with spacing and alignment, zstack, grid (column alignment), spacer, dynamic, for_each (keyed), watch; modifiers: padding (and x/y), width, height, frame, min sizes, fill, font, color, background, corner_radius, border, opacity, disabled, hidden, tooltip, accessibility label and value, on_click, on_hover, context_menu, on_command. Py6: shadow, material, glass, transitions, hover_highlight, popovers; Py5: focused_value |
 | appkit_views | bound | text (font, colour, wrap, truncate), button (default, cancel, destructive, symbol, style, size, disabled), divider, help_button, menu_button, scroll |
@@ -23,13 +23,13 @@ Statuses:
 | text | planned Py5 | |
 | commands | bound | commands by name: `menu_command`, `toolbar_command`, `perform`, `can_perform`, `on_command` on views, windows and the app. Py5: `focused_value`, `perform_in` |
 | chrome | partial | menu items (title fixed or computed, shortcuts with modifiers, checked, disabled), separators, submenus, dynamic submenus, toolbar buttons, groups, pickers, search, spaces, `optional`/`disabled`; split (position, trailing, stacked, remember, collapsible panes). Py5: format menu, customize-toolbar item |
-| dialogs | partial | alert (buttons, destructive, warning), open_panel (extensions, multiple, folders, starting folder, message, prompt), save_panel, sheet (a Window or a function building one; SheetHandle). Py4: the async forms (with asyncio) |
+| dialogs | partial | alert (buttons, destructive, warning), open_panel (extensions, multiple, folders, starting folder, message, prompt), save_panel, sheet (a Window or a function building one; SheetHandle), and their async forms for `spawn_local` tasks: `alert_async`, `open_panel_async`, `save_panel_async`, `sheet_async` with a `Reply` |
 | appearance | partial | `set_appearance`, `is_dark`. Py6: `system_colors`, appearance events |
 | frame | planned Py2 | |
 | store | partial | `stored` (bool, int, float, str, typed by the default), `remove_stored`, `read_stored`, `write_stored` |
 | undo | partial | `undoable`, `set_undoable`. Py5: `undoable_in` (per document window) |
-| resource | planned Py4 | |
-| task | planned Py4 | asyncio in the run loop |
+| resource | bound | `Resource(source, fetch)`: get, peek, loading, error, refetch; `Cancel` for long loads. `Load`'s states are `get`, `loading` and `error` |
+| task | bound | `spawn_local(coro)` runs asyncio coroutines on the main thread inside the run loop (returns an `asyncio.Task`: cancel, done). `background`, `sleep` and `on_runtime` are asyncio's own: `asyncio.to_thread`, `asyncio.sleep`, any asyncio library |
 | documents | planned Py5 | |
 | collection | bound | `collection`: title, subtitle, symbol, file thumbnail or colour swatch, key, item size, selection (one or many), on_activate |
 | syntax | planned Py5 | |
