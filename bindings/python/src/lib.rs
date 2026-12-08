@@ -14,6 +14,8 @@ mod documents;
 mod form;
 mod measure;
 mod menus;
+mod native;
+mod probes6;
 mod signal;
 mod table;
 mod tasks;
@@ -21,6 +23,8 @@ mod text;
 mod util;
 mod values;
 mod views;
+mod visual;
+mod widgets;
 
 /// What every module uses.
 mod prelude {
@@ -68,9 +72,13 @@ fn _ferrokit(m: &Bound<'_, PyModule>) -> PyResult<()> {
     dialogs::register(m)?;
     documents::register(m)?;
     checks::register(m)?;
+    probes6::register(m)?;
     table::register(m)?;
     tasks::register(m)?;
     text::register(m)?;
+    visual::register(m)?;
+    widgets::register(m)?;
+    native::register(m)?;
     app::register(m)?;
     measure::register(m)?;
     Ok(())

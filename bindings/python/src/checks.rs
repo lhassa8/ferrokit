@@ -9,21 +9,21 @@ use pyo3::exceptions::{PyLookupError, PyValueError};
 
 use crate::prelude::*;
 
-fn window(w: Option<PyRef<'_, PyWindowRef>>) -> PyResult<fk::WindowRef> {
+pub(crate) fn window(w: Option<PyRef<'_, PyWindowRef>>) -> PyResult<fk::WindowRef> {
     match w {
         Some(w) => Ok((*w.0).clone()),
         None => fk::focused_window().or_else(|| fk::windows().into_iter().next()).ok_or_else(|| PyRuntimeError::new_err("no window open")),
     }
 }
 
-fn all_views(v: &NSView, out: &mut Vec<Retained<NSView>>) {
+pub(crate) fn all_views(v: &NSView, out: &mut Vec<Retained<NSView>>) {
     out.push(objc2::Message::retain(v));
     for s in v.subviews().iter() {
         all_views(&s, out);
     }
 }
 
-fn views(w: &fk::WindowRef) -> Vec<Retained<NSView>> {
+pub(crate) fn views(w: &fk::WindowRef) -> Vec<Retained<NSView>> {
     let mut out = Vec::new();
     if let Some(c) = w.ns().contentView() {
         all_views(&c, &mut out);
@@ -431,7 +431,7 @@ fn table_selection(index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyRe
 
 // ---- outlines and sidebars ----
 
-fn outline_at(w: &fk::WindowRef, index: usize) -> PyResult<Retained<objc2_app_kit::NSOutlineView>> {
+pub(crate) fn outline_at(w: &fk::WindowRef, index: usize) -> PyResult<Retained<objc2_app_kit::NSOutlineView>> {
     views(w)
         .into_iter()
         .filter_map(|v| v.downcast::<objc2_app_kit::NSOutlineView>().ok())
@@ -440,7 +440,7 @@ fn outline_at(w: &fk::WindowRef, index: usize) -> PyResult<Retained<objc2_app_ki
 }
 
 /// The text a row's first cell shows.
-fn row_title(ov: &objc2_app_kit::NSOutlineView, row: isize) -> Option<String> {
+pub(crate) fn row_title(ov: &objc2_app_kit::NSOutlineView, row: isize) -> Option<String> {
     let cell = ov.viewAtColumn_row_makeIfNecessary(0, row, true)?;
     let mut all = vec![cell.clone()];
     all_views(&cell, &mut all);

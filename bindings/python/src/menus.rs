@@ -165,7 +165,7 @@ pub(crate) fn can_perform(name: &str) -> bool {
 pub(crate) struct PyToolbarItem(Option<fk::ToolbarItem>);
 
 impl PyToolbarItem {
-    fn new(t: fk::ToolbarItem) -> Self {
+    pub(crate) fn new(t: fk::ToolbarItem) -> Self {
         PyToolbarItem(Some(t))
     }
 }

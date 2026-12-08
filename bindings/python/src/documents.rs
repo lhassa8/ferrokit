@@ -53,7 +53,7 @@ fn io_error(py: Python<'_>, e: &PyErr) -> std::io::Error {
     std::io::Error::new(kind, if text.is_empty() { name } else { format!("{name}: {text}") })
 }
 
-fn os_error(e: std::io::Error) -> PyErr {
+pub(crate) fn os_error(e: std::io::Error) -> PyErr {
     PyOSError::new_err(e.to_string())
 }
 

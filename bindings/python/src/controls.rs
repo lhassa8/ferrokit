@@ -12,7 +12,7 @@ fn action(place: &'static str, f: Py<PyAny>) -> impl Fn() + 'static {
 
 /// (title, value) options: a list of pairs, a dict {title: value}, or a
 /// list of strings (each its own value).
-fn options(v: &Bound<'_, PyAny>) -> PyResult<Vec<(String, Py<PyAny>)>> {
+pub(crate) fn options(v: &Bound<'_, PyAny>) -> PyResult<Vec<(String, Py<PyAny>)>> {
     if let Ok(d) = v.cast::<PyDict>() {
         return d.iter().map(|(k, v)| Ok((k.str()?.to_string(), v.unbind()))).collect();
     }
@@ -312,26 +312,57 @@ pub(crate) fn progress(value: &Bound<'_, PyAny>, spinner: bool, size: Option<&st
     Ok(PyView::new(p))
 }
 
+fn symbol_effect(name: &str) -> PyResult<fk::SymbolEffect> {
+    use fk::SymbolEffect as E;
+    Ok(match name {
+        "bounce" => E::Bounce,
+        "pulse" => E::Pulse,
+        "variable_color" => E::VariableColor,
+        "scale" => E::Scale,
+        "wiggle" => E::Wiggle,
+        "rotate" => E::Rotate,
+        "breathe" => E::Breathe,
+        _ => {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "no symbol effect {name:?}: bounce, pulse, variable_color, scale, wiggle, rotate or breathe"
+            )))
+        }
+    })
+}
+
 /// An SF Symbol by name ("star.fill"), or a picture from a file with
-/// `file=`. `description` is what VoiceOver says (none: decorative).
+/// `file=` or from bytes (PNG, JPEG…) with `data=`. `description` is what
+/// VoiceOver says (none: decorative). A symbol's colours: `color` (one),
+/// `hierarchical` (shades of one), `palette` (one per layer) or
+/// `multicolor`. `effect` ("bounce", "pulse", "variable_color", "scale",
+/// "wiggle", "rotate", "breathe") runs while `effect_while` is true (a
+/// bool, or a function reading signals; always without it), or plays once
+/// each time `effect_on()`'s value changes.
 #[pyfunction]
-#[pyo3(signature = (symbol=None, *, file=None, description=None, size=None, weight=None, color=None, multicolor=false, fill=false, corner_radius=None))]
+#[pyo3(signature = (symbol=None, *, file=None, data=None, description=None, size=None, weight=None, color=None, hierarchical=None, palette=None, multicolor=false, fill=false, corner_radius=None, effect=None, effect_while=None, effect_on=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn image(
     symbol: Option<&str>,
     file: Option<std::path::PathBuf>,
+    data: Option<Vec<u8>>,
     description: Option<&str>,
     size: Option<f64>,
     weight: Option<&str>,
     color: Option<&Bound<'_, PyAny>>,
+    hierarchical: Option<&Bound<'_, PyAny>>,
+    palette: Option<Vec<Bound<'_, PyAny>>>,
     multicolor: bool,
     fill: bool,
     corner_radius: Option<f64>,
+    effect: Option<&str>,
+    effect_while: Option<&Bound<'_, PyAny>>,
+    effect_on: Option<Py<PyAny>>,
 ) -> PyResult<PyView> {
-    let mut i = match (symbol, file) {
-        (Some(s), None) => fk::image(s),
-        (None, Some(f)) => fk::image_file(f),
-        _ => return Err(pyo3::exceptions::PyValueError::new_err("give a symbol name or file=, not both")),
+    let mut i = match (symbol, file, data) {
+        (Some(s), None, None) => fk::image(s),
+        (None, Some(f), None) => fk::image_file(f),
+        (None, None, Some(d)) => fk::image_data(&d),
+        _ => return Err(pyo3::exceptions::PyValueError::new_err("give one of a symbol name, file= or data=")),
     };
     if let Some(d) = description {
         i = i.description(d);
@@ -345,6 +376,13 @@ pub(crate) fn image(
     if let Some(c) = color {
         i = i.color(crate::values::color(c)?);
     }
+    if let Some(c) = hierarchical {
+        i = i.hierarchical(crate::values::color(c)?);
+    }
+    if let Some(p) = palette {
+        let colors = p.iter().map(crate::values::color).collect::<PyResult<Vec<_>>>()?;
+        i = i.palette(&colors);
+    }
     if multicolor {
         i = i.multicolor();
     }
@@ -353,6 +391,26 @@ pub(crate) fn image(
     }
     if let Some(r) = corner_radius {
         i = i.corner_radius(r);
+    }
+    match (effect.map(symbol_effect).transpose()?, effect_on) {
+        (Some(e), Some(trigger)) => {
+            // Played when the trigger's value (its Python hash) changes.
+            i = i.effect_on(e, move || {
+                Python::attach(|py| trigger.call0(py).and_then(|v| v.bind(py).hash()).map_err(|err| report(py, "an image's effect_on", &err)).unwrap_or(0))
+            });
+        }
+        (Some(e), None) => {
+            i = match effect_while {
+                None => i.effect(e, true),
+                Some(w) => {
+                    let v = crate::values::value(w, "an image's effect_while", false, |x| x.extract::<bool>())?;
+                    with_value!(v, |x| i.effect(e, x))
+                }
+            };
+        }
+        (None, Some(_)) => return Err(pyo3::exceptions::PyValueError::new_err("effect_on needs an effect")),
+        (None, None) if effect_while.is_some() => return Err(pyo3::exceptions::PyValueError::new_err("effect_while needs an effect")),
+        (None, None) => {}
     }
     Ok(PyView::new(i))
 }

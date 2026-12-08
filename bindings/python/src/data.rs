@@ -23,7 +23,7 @@ fn keyed(py: Python<'_>, item: &Bound<'_, PyAny>, key: &Option<Py<PyAny>>, place
     Some(Keyed { key: Val(k), item: Val(item.clone().unbind()) })
 }
 
-fn on_item<R>(place: &'static str, f: &Py<PyAny>, item: &Keyed, fallback: R, convert: impl FnOnce(&Bound<'_, PyAny>) -> PyResult<R>) -> R {
+pub(crate) fn on_item<R>(place: &'static str, f: &Py<PyAny>, item: &Keyed, fallback: R, convert: impl FnOnce(&Bound<'_, PyAny>) -> PyResult<R>) -> R {
     Python::attach(|py| match f.call1(py, (item.item.0.clone_ref(py),)).and_then(|r| convert(r.bind(py))) {
         Ok(r) => r,
         Err(e) => {
@@ -33,7 +33,7 @@ fn on_item<R>(place: &'static str, f: &Py<PyAny>, item: &Keyed, fallback: R, con
     })
 }
 
-fn opt_string(r: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
+pub(crate) fn opt_string(r: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
     if r.is_none() { Ok(None) } else { Ok(Some(r.str()?.to_string())) }
 }
 
@@ -95,7 +95,7 @@ fn tree(py: Python<'_>, v: &Bound<'_, PyAny>, key: &Option<Py<PyAny>>) -> Option
     keyed(py, v, key, "an outline's key").map(fk::TreeNode::leaf)
 }
 
-fn roots(place: &'static str, f: &Py<PyAny>, key: &Option<Py<PyAny>>) -> Vec<fk::TreeNode<Keyed>> {
+pub(crate) fn roots(place: &'static str, f: &Py<PyAny>, key: &Option<Py<PyAny>>) -> Vec<fk::TreeNode<Keyed>> {
     Python::attach(|py| {
         let list = match f.call0(py) {
             Ok(l) => l,

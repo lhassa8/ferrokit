@@ -118,6 +118,16 @@ impl Bridge for i64 {
     }
 }
 
+impl Bridge for usize {
+    const NAME: &'static str = "an int (0 or more)";
+    fn from_py(v: &Bound<'_, PyAny>) -> PyResult<Self> {
+        v.extract()
+    }
+    fn to_py(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        Ok(self.into_pyobject(py)?.into_any().unbind())
+    }
+}
+
 impl Bridge for Vec<usize> {
     const NAME: &'static str = "a list of ints";
     fn from_py(v: &Bound<'_, PyAny>) -> PyResult<Self> {
@@ -292,6 +302,13 @@ pub(crate) fn color(v: &Bound<'_, PyAny>) -> PyResult<fk::Color> {
     if let Ok(t) = v.extract::<(f64, f64, f64)>() {
         return Ok(C::rgb(t.0, t.1, t.2));
     }
+    // (a colour, an opacity): ("green", 0.18).
+    if let Ok(t) = v.cast::<PyTuple>()
+        && t.len() == 2
+    {
+        let alpha: f64 = t.get_item(1)?.extract()?;
+        return Ok(color(&t.get_item(0)?)?.opacity(alpha));
+    }
     let name: String = v.extract().map_err(|_| PyValueError::new_err("a colour is a name, a hex string or an (r, g, b[, a]) tuple"))?;
     if let Some(digits) = name.strip_prefix('#') {
         if !(digits.len() == 6 || digits.len() == 8) || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -340,12 +357,20 @@ pub(crate) fn font(v: &Bound<'_, PyAny>) -> PyResult<fk::Font> {
     if let Ok(size) = v.extract::<f64>() {
         return Ok(F::system(size));
     }
+    // A font by family or PostScript name: ("Avenir Next", 14), with words
+    // after it as for a style: ("Georgia", 15, "bold italic").
+    if let Ok((name, size)) = v.extract::<(String, f64)>() {
+        return Ok(F::named(&name, size));
+    }
+    if let Ok((name, size, words)) = v.extract::<(String, f64, String)>() {
+        return font_words(F::named(&name, size), words.split_whitespace());
+    }
     let spec: String = v.extract()?;
     let mut words = spec.split_whitespace();
     let first = words.next().ok_or_else(|| PyValueError::new_err("an empty font"))?;
     let rest: Vec<&str> = words.collect();
     let mono = rest.contains(&"monospaced");
-    let mut f = match first {
+    let f = match first {
         "large_title" => F::large_title(),
         "title" => F::title(),
         "title2" => F::title2(),
@@ -364,7 +389,12 @@ pub(crate) fn font(v: &Bound<'_, PyAny>) -> PyResult<fk::Font> {
             Err(_) => return Err(PyValueError::new_err(format!("no font style {first:?}"))),
         },
     };
-    for w in rest {
+    font_words(f, rest.into_iter())
+}
+
+/// `f` with the words after a font: a weight, "bold", "italic", "digits".
+fn font_words<'a>(mut f: fk::Font, words: impl Iterator<Item = &'a str>) -> PyResult<fk::Font> {
+    for w in words {
         f = match w {
             "bold" => f.bold(),
             "italic" => f.italic(),

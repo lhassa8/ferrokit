@@ -441,6 +441,24 @@ impl PyApp {
         }));
         slf
     }
+    /// Adds an item to the right side of the menu bar.
+    pub(crate) fn menu_bar_extra<'py>(mut slf: PyRefMut<'py, Self>, extra: &Bound<'py, PyAny>) -> PyResult<PyRefMut<'py, Self>> {
+        let e = extra
+            .cast::<crate::widgets::PyMenuBarExtra>()
+            .map_err(|_| PyValueError::new_err("menu_bar_extra takes a MenuBarExtra"))?
+            .borrow_mut()
+            .0
+            .take()
+            .ok_or_else(|| PyRuntimeError::new_err("this MenuBarExtra is already in an app"))?;
+        slf.steps.push(Box::new(move |a| a.menu_bar_extra(e)));
+        Ok(slf)
+    }
+    /// Makes this a menu-bar app: no Dock icon and no menu bar of its own,
+    /// only its menu-bar extras (and any windows it opens).
+    pub(crate) fn menu_bar_only(mut slf: PyRefMut<'_, Self>) -> PyRefMut<'_, Self> {
+        slf.steps.push(Box::new(|a| a.menu_bar_only()));
+        slf
+    }
     /// Items for the Dock icon's menu: `items()` returns a list of
     /// `MenuItem`s, built each time the menu opens.
     pub(crate) fn dock_menu(mut slf: PyRefMut<'_, Self>, items: Py<PyAny>) -> PyRefMut<'_, Self> {

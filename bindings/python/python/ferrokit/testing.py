@@ -335,3 +335,229 @@ def complete(*, name: str | None = None, window: WindowRef | None = None) -> lis
 def select_text(start: int, end: int, *, name: str | None = None, window: WindowRef | None = None) -> None:
     """Selects `text[start:end]` in a text editor, as the user would."""
     _t_select_text(start, end, name=name, window=window)
+
+
+# ---- Py6: canvases, clickable views, notifications, menu-bar extras ----
+
+from ._ferrokit import (  # noqa: E402
+    _t_canvas_click,
+    _t_canvas_png,
+    _t_canvases,
+    _t_click_notification,
+    _t_click_view,
+    _t_hold_notifications,
+    _t_hover_view,
+    _t_menu_bar_click,
+    _t_menu_bar_close,
+    _t_menu_bar_panel_labels,
+    _t_menu_bar_panel_shown,
+    _t_menu_bar_titles,
+    _t_outline_icon_color,
+    _t_pdf_text,
+    _t_sent_notifications,
+    _t_set_time,
+    _t_visible_labels,
+)
+
+
+def canvases(prefix: str = "", *, window: WindowRef | None = None) -> list[tuple[str, list[str]]]:
+    """(description, drawing) of each canvas or chart whose VoiceOver
+    description starts with `prefix`: the drawing is one line per operation
+    (`fill rect 10,20 30x40 Blue`, `stroke arc 50,50 r40 0-144 Green`)."""
+    return _t_canvases(prefix, window=window)
+
+
+def canvas_click(prefix: str, x: float, y: float, *, index: int = 0, window: WindowRef | None = None) -> bool:
+    """Clicks a canvas (found by its description) at `x, y`, running its
+    `on_click`; False if it has none."""
+    return _t_canvas_click(prefix, x, y, index=index, window=window)
+
+
+def canvas_png(prefix: str, *, index: int = 0, window: WindowRef | None = None) -> bytes | None:
+    """A canvas or chart as PNG bytes (what its Copy Image copies)."""
+    png = _t_canvas_png(prefix, index=index, window=window)
+    return None if png is None else bytes(png)
+
+
+def click_view(name: str, *, prefix: bool = False, window: WindowRef | None = None) -> bool:
+    """Clicks the clickable view (`on_click`) VoiceOver names `name` (with
+    `prefix`, whose name starts with "`name`, ": a card named by its text),
+    as the mouse does. False if there's none."""
+    return _t_click_view(name, prefix=prefix, window=window)
+
+
+def hover_view(name: str, inside: bool = True, *, prefix: bool = False, window: WindowRef | None = None) -> bool:
+    """Moves the pointer into (or out of) a clickable view (see `click_view`)."""
+    return _t_hover_view(name, inside, prefix=prefix, window=window)
+
+
+def visible_labels(*, window: WindowRef | None = None) -> list[str]:
+    """The labels shown fully (not hidden or faded), outside sidebars."""
+    return _t_visible_labels(window=window)
+
+
+def outline_icon_color(name: str, *, index: int = 0, window: WindowRef | None = None) -> str | None:
+    """The colour of the icon on the outline's row `name` ("Green"), or None."""
+    return _t_outline_icon_color(name, index=index, window=window)
+
+
+def set_time(hour: int, minute: int, *, window: WindowRef | None = None) -> bool:
+    """Sets the window's time picker, as picking a time does."""
+    return _t_set_time(hour, minute, window=window)
+
+
+def hold_notifications() -> None:
+    """From now on `notify` records notifications instead of posting them."""
+    _t_hold_notifications()
+
+
+def sent_notifications() -> list[dict[str, Any]]:
+    """The notifications recorded since `hold_notifications`: id, title,
+    subtitle, body, sound, daily ((hour, minute) or None)."""
+    return _t_sent_notifications()
+
+
+def click_notification(id: str) -> bool:
+    """Runs the notification's click action, as clicking it would."""
+    return _t_click_notification(id)
+
+
+def menu_bar_titles() -> list[str]:
+    """The menu-bar extras' titles."""
+    return _t_menu_bar_titles()
+
+
+def menu_bar_click(index: int = 0) -> bool:
+    """Clicks a menu-bar extra: its panel or menu opens."""
+    return _t_menu_bar_click(index)
+
+
+def menu_bar_panel_shown(index: int = 0) -> bool:
+    """Whether a menu-bar extra's panel is showing."""
+    return _t_menu_bar_panel_shown(index)
+
+
+def menu_bar_panel_labels(index: int = 0) -> list[tuple[str, bool]]:
+    """The labels in a menu-bar extra's panel, each with whether it lies
+    wholly inside the panel."""
+    return _t_menu_bar_panel_labels(index)
+
+
+def menu_bar_close(index: int = 0) -> None:
+    """Closes a menu-bar extra's panel."""
+    _t_menu_bar_close(index)
+
+
+def pdf_text(data: bytes) -> str:
+    """A PDF's text, as PDFKit reads it ("" if unreadable)."""
+    return _t_pdf_text(data)
+
+
+# ---- Py6: chart gestures, tabs, the standard controls ----
+
+from ._ferrokit import (  # noqa: E402
+    _t_button_width,
+    _t_canvas_info,
+    _t_canvas_magnify,
+    _t_canvas_scroll,
+    _t_choose_path,
+    _t_click_button,
+    _t_is_on,
+    _t_level_indicators,
+    _t_link_info,
+    _t_path_shown,
+    _t_select_tab,
+    _t_set_level,
+    _t_set_tokens,
+    _t_tab_view,
+    _t_token_completions,
+    _t_tokens,
+    _t_tooltip_of,
+)
+
+
+def canvas_info(prefix: str = "", *, window: WindowRef | None = None) -> list[tuple[str, str, float, float]]:
+    """(description, VoiceOver role, width, height) of each canvas or chart
+    whose description starts with `prefix`."""
+    return _t_canvas_info(prefix, window=window)
+
+
+def canvas_scroll(prefix: str, dx: float, dy: float, x: float, y: float, *, index: int = 0, window: WindowRef | None = None) -> bool:
+    """Scrolls a canvas or chart as a trackpad does; whether it used it."""
+    return _t_canvas_scroll(prefix, dx, dy, x, y, index=index, window=window)
+
+
+def canvas_magnify(prefix: str, amount: float, x: float, y: float, *, index: int = 0, window: WindowRef | None = None) -> bool:
+    """Pinches a canvas or chart (0.5 is 50% larger); whether it used it."""
+    return _t_canvas_magnify(prefix, amount, x, y, index=index, window=window)
+
+
+def tab_view(*, window: WindowRef | None = None) -> dict[str, Any]:
+    """The window's tab view: style ("segmented", "bordered"), tabs,
+    selected, and segments (of a segmented control, or None)."""
+    return _t_tab_view(window=window)
+
+
+def select_tab(index: int, *, window: WindowRef | None = None) -> None:
+    """Chooses the tab at `index`, as a click on it does."""
+    _t_select_tab(index, window=window)
+
+
+def level_indicators(*, window: WindowRef | None = None) -> list[dict[str, Any]]:
+    """Gauges and ratings: style, value, warning, critical, editable."""
+    return _t_level_indicators(window=window)
+
+
+def set_level(style: str, value: float, *, window: WindowRef | None = None) -> bool:
+    """Sets the first level indicator of `style` ("rating") as a click does."""
+    return _t_set_level(style, value, window=window)
+
+
+def tokens(*, window: WindowRef | None = None) -> list[str]:
+    """The token field's tokens."""
+    return _t_tokens(window=window)
+
+
+def set_tokens(tokens: list[str], *, window: WindowRef | None = None) -> None:
+    """Sets the token field's tokens as editing does."""
+    _t_set_tokens(tokens, window=window)
+
+
+def token_completions(typed: str, *, window: WindowRef | None = None) -> list[str]:
+    """The completions the token field offers for `typed`."""
+    return _t_token_completions(typed, window=window)
+
+
+def path_shown(*, window: WindowRef | None = None) -> tuple[str | None, float]:
+    """The path control's path and height."""
+    return _t_path_shown(window=window)
+
+
+def choose_path(path: str, *, window: WindowRef | None = None) -> bool:
+    """Chooses `path` in the path control, as clicking a folder does."""
+    return _t_choose_path(path, window=window)
+
+
+def link_info(title: str, *, window: WindowRef | None = None) -> tuple[str | None, str, bool] | None:
+    """The link titled `title`: (URL, VoiceOver role, selectable)."""
+    return _t_link_info(title, window=window)
+
+
+def tooltip_of(title: str, *, window: WindowRef | None = None) -> str | None:
+    """The tooltip of the button titled `title`."""
+    return _t_tooltip_of(title, window=window)
+
+
+def is_on(title: str, *, window: WindowRef | None = None) -> bool | None:
+    """Whether the radio button or checkbox titled `title` is on."""
+    return _t_is_on(title, window=window)
+
+
+def click_button(title: str, *, window: WindowRef | None = None) -> bool:
+    """Clicks the button titled `title` (in any tab pane)."""
+    return _t_click_button(title, window=window)
+
+
+def button_width(title: str, *, window: WindowRef | None = None) -> float:
+    """The width of the button titled `title` (0 before it's laid out)."""
+    return _t_button_width(title, window=window)

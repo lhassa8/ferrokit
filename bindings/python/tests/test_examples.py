@@ -52,3 +52,15 @@ def test_sql_browser():
     out = run_example("examples/sql_browser.py", {"CHECK": "all"})
     assert "done, 0 failed" in out
     assert out.count(" PASS ") == 16, out
+
+
+def test_habits():
+    out = run_example("examples/habits.py", {"CHECK": "all"})
+    assert "done, 0 failed" in out
+    assert out.count(" PASS ") == 22, out
+
+
+def test_components():
+    out = run_example("examples/components.py", {"CHECK": "all"})
+    assert "done, 0 failed" in out
+    assert out.count(" PASS ") == 28, out

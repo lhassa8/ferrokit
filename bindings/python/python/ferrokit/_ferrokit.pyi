@@ -14,7 +14,7 @@ _FontStyle = Literal[
 ]
 # A text style or a size in points, optionally with words after it
 # ("body bold", "13 monospaced digits"): see `View.font`.
-_Font = _FontStyle | str | float
+_Font = _FontStyle | str | float | tuple[str, float] | tuple[str, float, str]  # (name, size[, words])
 _ColorName = Literal[
     "primary", "secondary", "tertiary", "quaternary",
     "fill", "secondary_fill", "tertiary_fill", "quaternary_fill",
@@ -24,7 +24,7 @@ _ColorName = Literal[
 ]
 # A name (following Dark Mode), "#rrggbb" or "#rrggbbaa", or an (r, g, b) or
 # (r, g, b, a) tuple of 0–1 components.
-_Color = _ColorName | str | tuple[float, float, float] | tuple[float, float, float, float]
+_Color = _ColorName | str | tuple[float, float, float] | tuple[float, float, float, float] | tuple[str, float]  # (colour, opacity)
 _Weight = Literal["ultralight", "thin", "light", "regular", "medium", "semibold", "bold", "heavy", "black"]
 _Align = Literal["start", "center", "end"]
 _ControlSize = Literal["mini", "small", "regular", "large"]
@@ -46,6 +46,7 @@ _TableSource = _ArrowStream | Signal[Any] | Callable[[], _ArrowStream]
 _ChartData = dict[str, float] | list[tuple[str, float]] | _ArrowStream
 # Options for `picker` and `segmented`: (title, value) pairs, {title: value},
 # or strings (each its own value).
+_Edge = Literal["below", "above", "leading", "trailing"]
 _Options = Sequence[tuple[str, _T]] | Mapping[str, _T] | Sequence[str]
 
 
@@ -135,7 +136,8 @@ class View:
     def font(self, font: _Font) -> View:
         """The font of the text inside: a text style ("headline"), or a size
         in points, with words after it: a weight ("semibold"), "bold",
-        "italic", "monospaced", "digits" (e.g. "body monospaced")."""
+        "italic", "monospaced", "digits" (e.g. "body monospaced"). A font
+        by name is a tuple: ("Avenir Next", 14), ("Georgia", 15, "bold")."""
     def color(self, color: _Color | Callable[[], _Color]) -> View:
         """The colour of the text inside."""
     def background(self, color: _Color | Callable[[], _Color]) -> View:
@@ -152,6 +154,24 @@ class View:
         """Hidden (and taking no space) while `when` is true."""
     def tooltip(self, text: _Text) -> View:
         """A tooltip."""
+    def shadow(self, shadow: Literal["soft", "floating"] | Shadow) -> View:
+        """A drop shadow: "soft", "floating" or a `Shadow`."""
+    def material(self, material: str) -> View:
+        """A system material behind the view: "sidebar", "header",
+        "titlebar", "menu", "popover", "hud", "sheet", "window", "content",
+        "under_window", "under_page", "selection" or "tooltip"."""
+    def glass(self, glass: Literal["regular", "clear"] | _Color | None = None) -> View:
+        """Liquid Glass behind the view (macOS 26; a material before):
+        "regular", "clear", or a colour to tint it."""
+    def transition(self, transition: str) -> View:
+        """How the view comes and goes in an `animated` change: "fade",
+        "slide" or "slide:leading" (below, above, leading, trailing)."""
+    def matched_geometry(self, id: str) -> View:
+        """Views with the same id morph into each other in an `animated` change."""
+    def hover_highlight(self, color: _Color) -> View:
+        """A background of `color` while the pointer is over the view."""
+    def popover(self, shown: Signal[bool], content: Callable[[], View], *, edge: _Edge = "below") -> View:
+        """A popover with `content()` anchored to the view while `shown`."""
     def accessibility_label(self, label: str) -> View:
         """What VoiceOver calls it."""
     def accessibility_value(self, value: _Text) -> View:
@@ -501,10 +521,17 @@ def color_well(value: Signal[str]) -> View:
 def progress(value: float | None | Callable[[], float | None], *, spinner: bool = False,
              size: _ControlSize | None = None) -> View:
     """A progress bar: 0–1, or None while the amount is unknown."""
-def image(symbol: str | None = None, *, file: _Path | None = None, description: str | None = None,
-          size: float | None = None, weight: _Weight | None = None, color: _Color | None = None,
-          multicolor: bool = False, fill: bool = False, corner_radius: float | None = None) -> View:
-    """An SF Symbol, or a picture from a file."""
+_SymbolEffect = Literal["bounce", "pulse", "variable_color", "scale", "wiggle", "rotate", "breathe"]
+
+def image(symbol: str | None = None, *, file: _Path | None = None, data: bytes | None = None,
+          description: str | None = None, size: float | None = None, weight: _Weight | None = None,
+          color: _Color | None = None, hierarchical: _Color | None = None, palette: Sequence[_Color] | None = None,
+          multicolor: bool = False, fill: bool = False, corner_radius: float | None = None,
+          effect: _SymbolEffect | None = None, effect_while: _Bool | None = None,
+          effect_on: Callable[[], object] | None = None) -> View:
+    """An SF Symbol, or a picture from a file or bytes; a symbol's colours
+    (`color`, `hierarchical`, `palette`, `multicolor`) and its effect, while
+    `effect_while` is true or once each time `effect_on()` changes."""
 
 
 # ---- forms ----
@@ -677,6 +704,11 @@ class App:
     def __new__(cls, name: str, on_error: Callable[[str, str], object] | None = None) -> App: ...
     def window(self, window: Window) -> App:
         """Adds a window to open at launch."""
+    def menu_bar_extra(self, extra: MenuBarExtra) -> App:
+        """Adds an item to the right side of the menu bar."""
+    def menu_bar_only(self) -> App:
+        """No Dock icon or main menu: the app is only its menu-bar extras
+        (and any windows it opens)."""
     def settings(self, window: Window) -> App:
         """The app's Settings window (⌘,)."""
     def menu(self, title: str, items: Sequence[MenuItem]) -> App:
@@ -960,3 +992,241 @@ def format_menu() -> list[MenuItem]:
     """TextEdit's Format menu, for rich text editors."""
 def customize_toolbar_item() -> MenuItem:
     """Customize Toolbar…, for a View menu."""
+
+
+# ---- Py6: the visual layer ----
+
+@final
+class Shadow:
+    """A drop shadow: blur `radius`, offset `y` (down) and `x`, `color`."""
+    def __new__(cls, radius: float, y: float, *, x: float = 0.0, color: _Color | None = None) -> Shadow: ...
+    @property
+    def radius(self) -> float: ...
+    @property
+    def x(self) -> float: ...
+    @property
+    def y(self) -> float: ...
+
+@final
+class Animation:
+    """How an animated change moves: `Animation.ease_in_out(0.3)`,
+    `Animation.spring(0.5, 0.7)`, `Animation.bouncy()`…"""
+    @staticmethod
+    def ease_in_out(seconds: float) -> Animation: ...
+    @staticmethod
+    def ease_out(seconds: float) -> Animation: ...
+    @staticmethod
+    def ease_in(seconds: float) -> Animation: ...
+    @staticmethod
+    def linear(seconds: float) -> Animation: ...
+    @staticmethod
+    def spring(response: float, damping: float) -> Animation: ...
+    @staticmethod
+    def bouncy() -> Animation: ...
+    @staticmethod
+    def snappy() -> Animation: ...
+    @staticmethod
+    def smooth() -> Animation: ...
+    def progress(self, seconds: float) -> float:
+        """How far along it is `seconds` in: 0 at the start, 1 at the end."""
+    @property
+    def duration(self) -> float:
+        """How long it takes, in seconds."""
+
+@final
+class Keyframes:
+    """Values a signal goes through, each with its own animation:
+    `Keyframes(1).to(1.2, 0.1).to(1, 0.2)`."""
+    def __new__(cls, value: float | None = None) -> Keyframes: ...
+    def to(self, value: float, seconds: float) -> Keyframes: ...
+    def linear(self, value: float, seconds: float) -> Keyframes: ...
+    def with_animation(self, value: float, animation: Animation) -> Keyframes: ...
+    def repeating(self) -> Keyframes: ...
+    @property
+    def duration(self) -> float: ...
+
+def animate(value: Signal[float], to: float, animation: Animation | None = None) -> None:
+    """Animates the float signal `value` to `to`, setting it every frame."""
+def keyframes(value: Signal[float], frames: Keyframes) -> None:
+    """Runs `value` through `frames`."""
+def stop_animation(value: Signal[float]) -> None:
+    """Stops what's animating `value`, leaving it where it is."""
+def animated(f: Callable[[], _T], animation: Animation | None = None) -> _T:
+    """Runs `f`; the views its changes add, remove or move animate."""
+def reduce_motion() -> bool:
+    """Whether the user asked for less motion (Accessibility settings)."""
+def has_liquid_glass() -> bool:
+    """Whether this Mac draws Liquid Glass (macOS 26 or later)."""
+def system_colors() -> dict[str, str | bool]:
+    """The system colours as shown now (hex), and "dark"."""
+def toolbar_popover(id: str, label: str, symbol: str, content: Callable[[], View]) -> ToolbarItem:
+    """A toolbar button showing `content()` in a popover."""
+
+@final
+class Painter:
+    """Draws on a canvas; valid only while its draw function runs."""
+    @property
+    def width(self) -> float: ...
+    @property
+    def height(self) -> float: ...
+    def set_opacity(self, opacity: float) -> None: ...
+    def fill_rect(self, x: float, y: float, w: float, h: float, color: _Color, *, radius: float = 0.0) -> None: ...
+    def stroke_rect(self, x: float, y: float, w: float, h: float, color: _Color, width: float = 1.0) -> None: ...
+    def fill_circle(self, cx: float, cy: float, r: float, color: _Color) -> None: ...
+    def stroke_circle(self, cx: float, cy: float, r: float, color: _Color, width: float = 1.0) -> None: ...
+    def stroke_arc(self, cx: float, cy: float, r: float, start: float, end: float, color: _Color, width: float = 1.0) -> None:
+        """An arc from `start` to `end` degrees, clockwise from twelve o'clock."""
+    def line(self, x1: float, y1: float, x2: float, y2: float, color: _Color, width: float = 1.0) -> None: ...
+    def polyline(self, points: Iterable[tuple[float, float]], color: _Color, width: float = 1.0) -> None: ...
+    def fill_polygon(self, points: Iterable[tuple[float, float]], color: _Color) -> None: ...
+    def text(self, x: float, y: float, text: str, *, size: float = 13.0, color: _Color | None = None,
+             align: _Align = "start", bold: bool = False) -> None: ...
+    def measure(self, text: str, size: float = 13.0) -> tuple[float, float]: ...
+
+_DragItem = str | bytes | os.PathLike[str] | tuple[str, Callable[[str], object]]
+
+def canvas(draw: Callable[[Painter], object], *, on_hover: Callable[[tuple[float, float] | None], object] | None = None,
+           on_click: Callable[[float, float], object] | None = None,
+           on_double_click: Callable[[float, float], object] | None = None,
+           on_drag: Callable[[str, float, float], object] | None = None,
+           on_scroll: Callable[[float, float], object] | None = None,
+           on_magnify: Callable[[float], object] | None = None,
+           description: _Text | None = None, draggable: Callable[[], _DragItem | None] | None = None,
+           exportable: str | None = None, min_size: tuple[float, float] | None = None) -> View:
+    """A view drawn by `draw(painter)`, redrawn when the signals it reads change."""
+
+def native(make: Callable[[], Any], *, update: Callable[[Any], object] | None = None,
+           measure: Callable[[Any], tuple[float, float]] | None = None,
+           flexible: tuple[bool, bool] = ..., on_remove: Callable[[Any], object] | None = None) -> View:
+    """Wraps an NSView Ferrokit doesn't have: `make()` returns a PyObjC
+    view (or a live NSView's address as an int), built once; `update(view)`
+    changes it in place whenever a signal it read changes; `flexible`
+    (across, down) is (True, True) by default."""
+
+# ---- Py6: controls ----
+
+def gauge(value: float | Callable[[], float], max: float, *, warning: float | None = None,
+          critical: float | None = None, discrete: bool = False) -> View:
+    """A level meter, yellow past `warning` and red past `critical`."""
+def rating(value: Signal[float], max: int = 5) -> View:
+    """Stars bound two ways to `value`."""
+def link(title: str, url: str) -> View:
+    """A link that opens `url`."""
+def path_control(path: Signal[str]) -> View:
+    """A folder path; clicking a folder chooses it."""
+def radio_group(value: Signal[_T], options: _Options[_T], *, horizontal: bool = False) -> View:
+    """Radio buttons bound by value to `value`."""
+def tabs(value: Signal[_T], pages: Sequence[tuple[str, _T, View]], *,
+         style: Literal["bordered", "segmented"] = "bordered") -> View:
+    """Pages under tabs, bound by value to `value`."""
+def token_field(value: Signal[list[str]], *, suggestions: Sequence[str] | None = None,
+                placeholder: str | None = None) -> View:
+    """Tokens bound two ways to `value`, completing from `suggestions`."""
+
+# ---- Py6: media and services ----
+
+def pdf_view(source: Callable[[], _Path | bytes | None], *, page: Signal[int] | None = None,
+             page_count: Signal[int] | None = None, highlight: Callable[[], str | None] | None = None,
+             layout: Literal["continuous", "single", "two_up"] = "continuous") -> View:
+    """A PDF (from a path or bytes), with its page bound to `page`."""
+def video_player(path: Callable[[], _Path | None] | None = None, *, url: Callable[[], str | None] | None = None,
+                 playing: Signal[bool] | None = None, time: Signal[float] | None = None,
+                 duration: Signal[float] | None = None, muted: _Bool | None = None, loops: bool = False,
+                 controls: Literal["inline", "floating", "none"] = "inline") -> View:
+    """A video, from a file or a URL."""
+
+@final
+class WebPage:
+    """A web page to show in `web_view`, steered from Python."""
+    def __new__(cls) -> WebPage: ...
+    def load(self, url: str) -> None:
+        """Loads a web address or a `file://` URL."""
+    def load_html(self, html: str, base_url: str | None = None) -> None: ...
+    def load_file(self, path: _Path) -> None:
+        """Shows a local HTML file, allowed to read its folder."""
+    @property
+    def title(self) -> str: ...
+    @property
+    def url(self) -> str: ...
+    @property
+    def is_loading(self) -> bool: ...
+    @property
+    def can_go_back(self) -> bool: ...
+    @property
+    def can_go_forward(self) -> bool: ...
+    def back(self) -> None: ...
+    def forward(self) -> None: ...
+    def reload(self) -> None: ...
+    def evaluate(self, script: str, then: Callable[[str | None, str | None], object]) -> None:
+        """Runs JavaScript; `then(result, error)`."""
+
+def web_view(page: WebPage, *, links_open_in_browser: bool = False) -> View:
+    """Shows `page`."""
+def column_browser(items: Callable[[], Sequence[Any]], *, title: Callable[[Any], str] | None = None,
+                   key: Callable[[Any], object] | None = None, icon: Callable[[Any], str | None] | None = None,
+                   selection: Signal[Any] | None = None, on_activate: Callable[[Any], object] | None = None,
+                   column_width: float | None = None) -> View:
+    """Finder's column view over a tree (items with `children`)."""
+def notify(title: str, *, subtitle: str | None = None, body: str | None = None, sound: bool = False,
+           id: str | None = None, daily_at: tuple[int, int] | None = None,
+           on_click: _Action | None = None) -> None:
+    """Posts a notification, now or every day at `daily_at` (hour, minute)."""
+def cancel_notification(id: str) -> None: ...
+def notifications_supported() -> bool:
+    """Whether the app can post notifications (it must be a bundle)."""
+def print_view(window: WindowRef, title: str, view: View) -> None:
+    """Prints `view` from `window` (the Print sheet)."""
+def pdf_data(view: View) -> bytes:
+    """`view` laid out on pages, as a PDF."""
+def save_pdf(view: View, path: _Path) -> None: ...
+def reveal_in_finder(paths: Sequence[_Path]) -> None: ...
+def file_dates(path: _Path) -> dict[str, datetime.datetime | None]:
+    """A file's "created", "modified" and "opened" dates."""
+def has_full_disk_access() -> bool: ...
+def asks_before_reading(path: _Path, full_disk_access: bool) -> bool:
+    """Whether macOS asks the user before the app reads `path`."""
+def share_button(items: Callable[[], Sequence[str | _Path]], *, title: str | None = None) -> View:
+    """The Share button (text, URLs, files)."""
+FULL_DISK_ACCESS_SETTINGS: str
+
+@final
+class MenuBarExtra:
+    """An item on the right side of the menu bar: a menu or a panel."""
+    def __new__(cls, symbol: str, *, title: _Text | None = None, accessibility_label: str | None = None,
+                menu: Sequence[MenuItem] | None = None, panel: View | None = None) -> MenuBarExtra: ...
+
+# Probes for ferrokit.testing (Py6).
+def _t_canvases(prefix: str = "", *, window: WindowRef | None = None) -> list[tuple[str, list[str]]]: ...
+def _t_canvas_click(prefix: str, x: float, y: float, *, index: int = 0, window: WindowRef | None = None) -> bool: ...
+def _t_canvas_png(prefix: str, *, index: int = 0, window: WindowRef | None = None) -> list[int] | None: ...
+def _t_canvas_info(prefix: str = "", *, window: WindowRef | None = None) -> list[tuple[str, str, float, float]]: ...
+def _t_canvas_scroll(prefix: str, dx: float, dy: float, x: float, y: float, *, index: int = 0, window: WindowRef | None = None) -> bool: ...
+def _t_canvas_magnify(prefix: str, amount: float, x: float, y: float, *, index: int = 0, window: WindowRef | None = None) -> bool: ...
+def _t_click_view(name: str, *, prefix: bool = False, window: WindowRef | None = None) -> bool: ...
+def _t_hover_view(name: str, inside: bool = True, *, prefix: bool = False, window: WindowRef | None = None) -> bool: ...
+def _t_visible_labels(*, window: WindowRef | None = None) -> list[str]: ...
+def _t_outline_icon_color(name: str, *, index: int = 0, window: WindowRef | None = None) -> str | None: ...
+def _t_set_time(hour: int, minute: int, *, window: WindowRef | None = None) -> bool: ...
+def _t_hold_notifications() -> None: ...
+def _t_sent_notifications() -> list[dict[str, Any]]: ...
+def _t_click_notification(id: str) -> bool: ...
+def _t_menu_bar_titles() -> list[str]: ...
+def _t_menu_bar_click(index: int = 0) -> bool: ...
+def _t_menu_bar_panel_shown(index: int = 0) -> bool: ...
+def _t_menu_bar_panel_labels(index: int = 0) -> list[tuple[str, bool]]: ...
+def _t_menu_bar_close(index: int = 0) -> None: ...
+def _t_pdf_text(data: bytes) -> str: ...
+def _t_tab_view(*, window: WindowRef | None = None) -> dict[str, Any]: ...
+def _t_select_tab(index: int, *, window: WindowRef | None = None) -> None: ...
+def _t_level_indicators(*, window: WindowRef | None = None) -> list[dict[str, Any]]: ...
+def _t_set_level(style: str, value: float, *, window: WindowRef | None = None) -> bool: ...
+def _t_tokens(*, window: WindowRef | None = None) -> list[str]: ...
+def _t_set_tokens(tokens: list[str], *, window: WindowRef | None = None) -> None: ...
+def _t_token_completions(typed: str, *, window: WindowRef | None = None) -> list[str]: ...
+def _t_path_shown(*, window: WindowRef | None = None) -> tuple[str | None, float]: ...
+def _t_choose_path(path: str, *, window: WindowRef | None = None) -> bool: ...
+def _t_link_info(title: str, *, window: WindowRef | None = None) -> tuple[str | None, str, bool] | None: ...
+def _t_tooltip_of(title: str, *, window: WindowRef | None = None) -> str | None: ...
+def _t_is_on(title: str, *, window: WindowRef | None = None) -> bool | None: ...
+def _t_click_button(title: str, *, window: WindowRef | None = None) -> bool: ...
+def _t_button_width(title: str, *, window: WindowRef | None = None) -> float: ...
