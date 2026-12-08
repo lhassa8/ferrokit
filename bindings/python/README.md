@@ -27,12 +27,19 @@ Briefcase (`pip install briefcase`), which apps don't configure themselves.
 
 ```bash
 ferrokit new "Shopping List"    # a to-do app with self-checks, in shopping-list/
+ferrokit new Notes --document   # or a document app: each window a text file
 ferrokit run                    # from the sources
 ferrokit check                  # its self-checks (CHECK=all)
 ferrokit bundle                 # dist/Shopping List.app, signed ad hoc
 ferrokit check --bundled        # the self-checks, in the bundled app
 ferrokit notarize               # with `sign` and `notary-profile` set
+ferrokit bundle --notarize      # all of it: bundle, check the bundle, notarise
 ```
+
+`bundle --notarize` sends the app to Apple only if the bundled self-checks
+pass. A document app's file types are `[[tool.ferrokit.documents]]` (name,
+extensions, and optionally role, uti, conforms-to, related, as in
+`cargo ferrokit`); the bundle registers them with the Finder.
 
 Until ferrokit is on PyPI, `bundle` needs its wheel: `ferrokit-wheel` in
 `[tool.ferrokit]`, `--wheel`, or `FERROKIT_WHEEL`. The bundle leaves out

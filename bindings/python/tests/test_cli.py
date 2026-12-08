@@ -70,11 +70,65 @@ def test_the_briefcase_project_carries_the_settings(tmp_path):
     folder = _cli.briefcase_project(_cli.Project(app), str(wheel))
     config = tomllib.loads((folder / "pyproject.toml").read_text())["tool"]["briefcase"]
     assert config["bundle"] == "dev.example" and config["license"] == "LicenseRef-Proprietary"
+    assert config["project_name"] == "todo"
     todo = config["app"]["todo"]
     assert todo["formal_name"] == "Todo" and todo["requires"] == [str(wheel)]
     assert todo["sources"] == ["src/todo"] and (folder / "src/todo/app.py").exists()
     assert todo["macOS"] == {"universal_build": False, "min_os_version": "15.0",
                              "info": {"CFBundleIdentifier": "dev.example.todo"}}
+
+
+def test_new_document_makes_a_document_app_whose_self_checks_pass(tmp_path):
+    made = cli("new", "Plain Notes", "--document", cwd=tmp_path)
+    assert made.returncode == 0 and "a document app" in made.stdout, made.stderr
+    app = tmp_path / "plain-notes"
+    settings = tomllib.loads((app / "pyproject.toml").read_text())["tool"]["ferrokit"]
+    assert settings["documents"] == [{"name": "Text", "extensions": ["txt", "md"]}]
+    assert "DocumentType" in (app / "src/plain_notes/app.py").read_text()
+    checked = cli("check", cwd=app)
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+    assert checked.stderr.count(" PASS") == 6
+
+
+def test_document_types_reach_info_plist(tmp_path):
+    cli("new", "Data", cwd=tmp_path)
+    app = tmp_path / "data"
+    config = app / "pyproject.toml"
+    config.write_text(config.read_text() + """
+[[tool.ferrokit.documents]]
+name = "Rows & Columns"
+extensions = ["db"]
+role = "viewer"
+uti = "org.example.db"
+related = ["-wal"]
+""")
+    project = _cli.Project(app)
+    info = _cli.document_info(project.documents)
+    assert info["CFBundleDocumentTypes"] == [
+        {"CFBundleTypeName": "Rows &amp; Columns", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
+         "LSItemContentTypes": ["org.example.db"], "CFBundleTypeExtensions": ["db"]},
+        {"CFBundleTypeName": "Rows &amp; Columns (related)", "CFBundleTypeRole": "Editor", "LSHandlerRank": "None",
+         "NSIsRelatedItemType": True, "CFBundleTypeExtensions": ["db-wal"]}]
+    assert info["UTImportedTypeDeclarations"][0]["UTTypeConformsTo"] == ["public.data"]
+    wheel = tmp_path / "ferrokit.whl"
+    wheel.write_bytes(b"")
+    folder = _cli.briefcase_project(project, str(wheel))
+    written = tomllib.loads((folder / "pyproject.toml").read_text())["tool"]["briefcase"]["app"]["data"]["macOS"]["info"]
+    assert written["CFBundleDocumentTypes"] == info["CFBundleDocumentTypes"]
+    config.write_text(config.read_text().replace('role = "viewer"', 'role = "reader"'))
+    assert "role is" in cli("check", cwd=app).stderr
+    config.write_text(config.read_text().replace('extensions = ["db"]', 'extensions = [".db"]'))
+    assert "without dots" in cli("check", cwd=app).stderr
+
+
+def test_bundle_notarize_needs_a_developer_id_before_it_builds(tmp_path):
+    cli("new", "Todo", cwd=tmp_path)
+    app = tmp_path / "todo"
+    refused = cli("bundle", "--notarize", cwd=app, env={"FERROKIT_WHEEL": ""})
+    assert refused.returncode == 2 and "needs a Developer ID" in refused.stderr
+    signed = cli("bundle", "--notarize", "--sign", "Developer ID Application: Someone (TEAM)", cwd=app)
+    assert signed.returncode == 2 and "needs `notary-profile`" in signed.stderr
+    assert not (app / "build").exists()
 
 
 @pytest.mark.skipif(not os.environ.get("FERROKIT_WHEEL"), reason="FERROKIT_WHEEL: a ferrokit wheel to bundle")

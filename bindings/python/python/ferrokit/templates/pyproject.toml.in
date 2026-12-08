@@ -24,6 +24,8 @@ min-macos = "15.0"
 # Until ferrokit is on PyPI, the wheel to bundle (a path relative to this file
 # works, e.g. a wheels/ folder beside it):
 # ferrokit-wheel = "path/to/ferrokit-0.0.1-cp311-abi3-….whl"
-# For distribution (ad hoc signing without it), then `ferrokit notarize`:
+# For distribution (ad hoc signing without it); then `ferrokit notarize`, or
+# both at once with `ferrokit bundle --notarize`:
 # sign = "Developer ID Application: Your Name (TEAMID)"
 # notary-profile = "my-profile"  # made once: xcrun notarytool store-credentials my-profile …
+{{documents}}

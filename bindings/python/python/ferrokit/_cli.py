@@ -1,9 +1,9 @@
 """`ferrokit`: make, run, check, bundle and notarise a Ferrokit app.
 
-    ferrokit new <name> [--id ID] [--path DIR]
+    ferrokit new <name> [--document] [--id ID] [--path DIR]
     ferrokit run [--bundled]
     ferrokit check [--bundled]
-    ferrokit bundle [--sign IDENTITY] [--wheel PATH]
+    ferrokit bundle [--sign IDENTITY] [--wheel PATH] [--notarize]
     ferrokit notarize
 
 The app's settings are `[tool.ferrokit]` in its `pyproject.toml`.
@@ -41,7 +41,16 @@ def _words(name: str) -> list[str]:
     return [w for w in re.split(r"[^A-Za-z0-9]+", name) if w]
 
 
-def new(name: str, app_id: str | None, path: str | None) -> Path:
+DOCUMENTS = """
+# Files the app opens: the Finder offers it for these (Open With, and a
+# double-click once chosen), and dropping them on its icon opens them.
+[[tool.ferrokit.documents]]
+name = "Text"
+extensions = ["txt", "md"]
+"""
+
+
+def new(name: str, app_id: str | None, path: str | None, document: bool = False) -> Path:
     words = _words(name)
     if not words or not words[0][0].isalpha():
         fail(f"{name!r}: a name starts with a letter (\"todo\", \"My Notes\")")
@@ -52,7 +61,7 @@ def new(name: str, app_id: str | None, path: str | None) -> Path:
     if target.exists() and any(target.iterdir()):
         fail(f"{target} already exists and isn't empty")
     values = {"name": package, "module": module, "display": display,
-              "id": app_id or f"com.example.{package}"}
+              "id": app_id or f"com.example.{package}", "documents": DOCUMENTS if document else ""}
 
     def fill(text: str) -> str:
         return re.sub(r"\{\{(\w+)\}\}", lambda m: values[m.group(1)], text)
@@ -67,7 +76,10 @@ def new(name: str, app_id: str | None, path: str | None) -> Path:
     for file in (templates / "app").iterdir():
         if file.name.endswith(".py"):
             (target / "src" / module / file.name).write_text(fill(file.read_text()))
-    print(f"Made {target}/: `cd {target}`, then `ferrokit run`.")
+    if document:
+        (target / "src" / module / "app.py").write_text(fill((templates / "document" / "app.py").read_text()))
+    kind = "a document app" if document else "an app"
+    print(f"Made {target}/ ({kind}): `cd {target}`, then `ferrokit run`.")
     return target
 
 
@@ -92,6 +104,7 @@ class Project:
         self.module: str = self.settings["module"]
         if "." not in self.id:
             fail(f"[tool.ferrokit] id {self.id!r}: reverse DNS, like com.example.app")
+        self.documents = [_document_type(d) for d in self.settings.get("documents", [])]
         self.source = root / "src" / self.module
         if not (self.source / "__main__.py").exists():
             fail(f"no src/{self.module}/__main__.py: the module `{self.module}` runs as the app")
@@ -105,6 +118,28 @@ class Project:
         if not binary.exists():
             fail(f"no {self.app.relative_to(self.root)}: run `ferrokit bundle` first")
         return binary
+
+
+DOCUMENT_KEYS = {"name", "extensions", "role", "uti", "conforms-to", "related"}
+
+
+def _document_type(d: Any) -> dict[str, Any]:
+    """One `[[tool.ferrokit.documents]]` entry, checked."""
+    where = "[[tool.ferrokit.documents]]"
+    if not isinstance(d, dict):
+        fail(f"{where}: each is a table (name, extensions…)")
+    unknown = set(d) - DOCUMENT_KEYS
+    if unknown:
+        fail(f"{where}: unknown {', '.join(sorted(unknown))} (known: {', '.join(sorted(DOCUMENT_KEYS))})")
+    extensions = d.get("extensions")
+    if not extensions or not all(isinstance(e, str) and e and not e.startswith(".") for e in extensions):
+        fail(f"{where} needs `extensions`, without dots: [\"txt\", \"md\"]")
+    role = d.get("role", "editor")
+    if role not in ("editor", "viewer"):
+        fail(f"{where}: role is \"editor\" (the default) or \"viewer\" (only reads these files)")
+    return {"name": str(d.get("name", "Document")), "extensions": list(extensions), "role": role.capitalize(),
+            "uti": d.get("uti"), "conforms-to": list(d.get("conforms-to", ["public.data"])),
+            "related": list(d.get("related", []))}
 
 
 def _source_env(project: Project) -> dict[str, str]:
@@ -148,7 +183,45 @@ def _toml(value: Any) -> str:
         return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
     if isinstance(value, list):
         return "[" + ", ".join(_toml(v) for v in value) + "]"
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{_toml(k)} = {_toml(v)}" for k, v in value.items()) + "}"
     raise TypeError(value)
+
+
+def _xml(text: str) -> str:
+    # Briefcase writes Info.plist values as they are, unescaped.
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def document_info(documents: list[dict[str, Any]]) -> dict[str, Any]:
+    """Info.plist's keys for the app's document types, as `cargo ferrokit`
+    writes them: the Editor (or Viewer) role at the Alternate rank, so the
+    app is offered for these files but never made their default unasked."""
+    if not documents:
+        return {}
+    types: list[dict[str, Any]] = []
+    for d in documents:
+        entry: dict[str, Any] = {"CFBundleTypeName": _xml(d["name"]), "CFBundleTypeRole": d["role"],
+                                 "LSHandlerRank": "Alternate"}
+        if d["uti"]:
+            entry["LSItemContentTypes"] = [_xml(d["uti"])]
+        entry["CFBundleTypeExtensions"] = [_xml(e) for e in d["extensions"]]
+        types.append(entry)
+        if d["related"]:
+            # Files beside a document that it opens too (a database's journal).
+            types.append({"CFBundleTypeName": _xml(d["name"] + " (related)"), "CFBundleTypeRole": "Editor",
+                          "LSHandlerRank": "None", "NSIsRelatedItemType": True,
+                          "CFBundleTypeExtensions": [_xml(e + r) for e in d["extensions"] for r in d["related"]]})
+    info: dict[str, Any] = {"CFBundleDocumentTypes": types}
+    declared = [d for d in documents if d["uti"]]
+    if declared:
+        # Imported, not exported: a kind of file others may own too.
+        info["UTImportedTypeDeclarations"] = [
+            {"UTTypeIdentifier": _xml(d["uti"]), "UTTypeDescription": _xml(d["name"]),
+             "UTTypeConformsTo": [_xml(c) for c in d["conforms-to"]],
+             "UTTypeTagSpecification": {"public.filename-extension": [_xml(e) for e in d["extensions"]]}}
+            for d in declared]
+    return info
 
 
 def _requires(project: Project, wheel: str | None) -> list[str]:
@@ -193,7 +266,8 @@ def briefcase_project(project: Project, wheel: str | None) -> Path:
     lines = [
         "# Written by `ferrokit bundle` from pyproject.toml's [tool.ferrokit]; don't edit.",
         "[tool.briefcase]",
-        f"project_name = {_toml(project.name)}",
+        # A PEP 621 name (Briefcase warns at "My App"); formal_name names the app.
+        f"project_name = {_toml(project.project.get('name') or project.module.replace('_', '-'))}",
         f"bundle = {_toml(bundle)}",
         f"version = {_toml(project.project.get('version', '0.1.0'))}",
         f"license = {_toml(_license(project))}",
@@ -215,6 +289,7 @@ def briefcase_project(project: Project, wheel: str | None) -> Path:
         # Briefcase names the bundle `<bundle>.<app>`; the id given wins.
         f'info."CFBundleIdentifier" = {_toml(project.id)}',
     ]
+    lines += [f"info.{_toml(k)} = {_toml(v)}" for k, v in document_info(project.documents).items()]
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "pyproject.toml").write_text("\n".join(lines) + "\n")
     return folder
@@ -280,7 +355,14 @@ def _briefcase() -> list[str]:
     return [sys.executable, "-m", "briefcase"]
 
 
-def bundle(project: Project, sign: str | None, wheel: str | None) -> Path:
+def bundle(project: Project, sign: str | None, wheel: str | None, notarizing: bool = False) -> Path:
+    identity = sign or project.settings.get("sign")
+    if notarizing:
+        # Fail before the build, not after it.
+        if not identity or not identity.startswith("Developer ID Application"):
+            fail("--notarize needs a Developer ID: `sign = \"Developer ID Application: …\"` in [tool.ferrokit], or --sign")
+        if not project.settings.get("notary-profile"):
+            fail("--notarize needs `notary-profile` in [tool.ferrokit] (made once: xcrun notarytool store-credentials …)")
     folder = briefcase_project(project, wheel)
     tool = _briefcase()
 
@@ -301,7 +383,6 @@ def bundle(project: Project, sign: str | None, wheel: str | None) -> Path:
         saved = thin(built, _machine())
         if saved:
             print(f"· thinned to {_machine()}: {saved / 1e6:.0f} MB less", flush=True)
-    identity = sign or project.settings.get("sign")
     step("package", "macOS", "app", "-p", "zip",
          *(["--identity", identity, "--no-notarize"] if identity else ["--adhoc-sign"]))
     # Briefcase's own zip of the app isn't needed: dist/ gets the app itself.
@@ -347,17 +428,20 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("name")
     p.add_argument("--id", help="the bundle identifier (com.example.<name> by default)")
     p.add_argument("--path", help="the folder to make (by default the name in lower case, words joined by -)")
+    p.add_argument("--document", action="store_true", help="a document app (each window a text file)")
     for command, help in (("run", "run the app"), ("check", "run the app's self-checks")):
         p = commands.add_parser(command, help=help)
         p.add_argument("--bundled", action="store_true", help="the bundled app in dist/, not the sources")
     p = commands.add_parser("bundle", help="make dist/<Name>.app")
     p.add_argument("--sign", help="a signing identity (ad hoc without one)")
     p.add_argument("--wheel", help="the ferrokit wheel to bundle")
+    p.add_argument("--notarize", action="store_true",
+                   help="then run the bundled self-checks, and notarise and staple the app if they pass")
     commands.add_parser("notarize", help="notarise and staple dist/<Name>.app")
     args = parser.parse_args(argv)
     try:
         if args.command == "new":
-            new(args.name, args.id, args.path)
+            new(args.name, args.id, args.path, args.document)
             return
         project = Project(Path.cwd())
         if args.command == "run":
@@ -365,7 +449,13 @@ def main(argv: list[str] | None = None) -> None:
         if args.command == "check":
             sys.exit(check(project, args.bundled))
         if args.command == "bundle":
-            bundle(project, args.sign, args.wheel)
+            bundle(project, args.sign, args.wheel, args.notarize)
+            if args.notarize:
+                # Apple keeps what it notarises: send only an app that works.
+                print("· running the bundled app's self-checks", flush=True)
+                if check(project, bundled=True) != 0:
+                    fail("the bundled app's self-checks failed: not sent for notarisation")
+                notarize(project)
         elif args.command == "notarize":
             notarize(project)
     except Fail as e:
