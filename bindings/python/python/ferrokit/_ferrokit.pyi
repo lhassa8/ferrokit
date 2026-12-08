@@ -582,10 +582,13 @@ _Modifier = Literal["command", "cmd", "shift", "option", "alt", "control", "ctrl
 
 def menu_item(title: _Text, action: _Action, *, key: str | None = None, modifiers: Sequence[_Modifier] | None = None,
               checked: _Bool | None = None, disabled: _Bool | None = None) -> MenuItem:
-    """A menu command; `key` is a ⌘ shortcut ("n" ⌘N, "N" ⇧⌘N)."""
+    """A menu command; `key` is a ⌘ shortcut: a letter ("n" ⌘N, "N" ⇧⌘N) or a
+    key's character ("\\r" ⌘↩, "\\x08" ⌘⌫, "\\x7f" ⌘⌦, "\\x1b" ⌘⎋,
+    "\\uf700"–"\\uf703" ⌘↑ ↓ ← →); `modifiers` add shift, option or control."""
 def menu_command(title: _Text, command: str, *, key: str | None = None,
                  modifiers: Sequence[_Modifier] | None = None) -> MenuItem:
-    """A menu item performing a command on whatever has focus."""
+    """A menu item performing a command on whatever has focus; `key` as for
+    `menu_item`."""
 def menu_separator() -> MenuItem:
     """A separator line."""
 def submenu(title: str, items: Sequence[MenuItem]) -> MenuItem:

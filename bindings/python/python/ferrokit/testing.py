@@ -190,7 +190,9 @@ def light_views(*, window: WindowRef | None = None) -> list[str]:
 # ---- tables (the `index`-th table in the window, 0 the first) ----
 
 def table_rows(*, index: int = 0, window: WindowRef | None = None) -> int:
-    """How many rows the table shows (group headers included)."""
+    """The number of rows the table shows. `index` (here and in the other
+    table helpers) picks a table when the window has several: 0 is the
+    first in layout order."""
     return _t_table_rows(index=index, window=window)
 
 

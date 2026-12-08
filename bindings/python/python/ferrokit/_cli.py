@@ -61,6 +61,9 @@ def new(name: str, app_id: str | None, path: str | None) -> Path:
     (target / "src" / module).mkdir(parents=True, exist_ok=True)
     (target / "pyproject.toml").write_text(fill((templates / "pyproject.toml.in").read_text()))
     (target / ".gitignore").write_text((templates / "gitignore.in").read_text())
+    # For coding agents: how a Ferrokit app is written (CLAUDE.md points there).
+    (target / "AGENTS.md").write_text(fill((templates / "AGENTS.md").read_text()))
+    (target / "CLAUDE.md").write_text("@AGENTS.md\n")
     for file in (templates / "app").iterdir():
         if file.name.endswith(".py"):
             (target / "src" / module / file.name).write_text(fill(file.read_text()))
@@ -301,6 +304,8 @@ def bundle(project: Project, sign: str | None, wheel: str | None) -> Path:
     identity = sign or project.settings.get("sign")
     step("package", "macOS", "app", "-p", "zip",
          *(["--identity", identity, "--no-notarize"] if identity else ["--adhoc-sign"]))
+    # Briefcase's own zip of the app isn't needed: dist/ gets the app itself.
+    shutil.rmtree(folder / "dist", ignore_errors=True)
     dist = project.app
     if dist.exists():
         shutil.rmtree(dist)
@@ -341,7 +346,7 @@ def main(argv: list[str] | None = None) -> None:
     p = commands.add_parser("new", help="make an app from the template")
     p.add_argument("name")
     p.add_argument("--id", help="the bundle identifier (com.example.<name> by default)")
-    p.add_argument("--path", help="the folder to make (the name by default)")
+    p.add_argument("--path", help="the folder to make (by default the name in lower case, words joined by -)")
     for command, help in (("run", "run the app"), ("check", "run the app's self-checks")):
         p = commands.add_parser(command, help=help)
         p.add_argument("--bundled", action="store_true", help="the bundled app in dist/, not the sources")

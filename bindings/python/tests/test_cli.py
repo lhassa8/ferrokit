@@ -21,13 +21,16 @@ def test_new_makes_an_app_whose_self_checks_pass(tmp_path):
     assert made.returncode == 0, made.stderr
     app = tmp_path / "shopping-list"
     assert sorted(p.relative_to(app).as_posix() for p in app.rglob("*") if p.is_file()) == [
-        ".gitignore", "pyproject.toml", "src/shopping_list/__init__.py",
+        ".gitignore", "AGENTS.md", "CLAUDE.md", "pyproject.toml", "src/shopping_list/__init__.py",
         "src/shopping_list/__main__.py", "src/shopping_list/app.py"]
     settings = tomllib.loads((app / "pyproject.toml").read_text())
     assert settings["project"]["name"] == "shopping-list"
     assert settings["tool"]["ferrokit"] == {"name": "Shopping List", "id": "dev.example.shopping",
                                             "module": "shopping_list", "min-macos": "15.0"}
     assert "{{" not in (app / "src/shopping_list/app.py").read_text()
+    agents = (app / "AGENTS.md").read_text()
+    assert "{{" not in agents and agents.startswith("# Working on Shopping List")
+    assert "python -m shopping_list" in agents
     checked = cli("check", cwd=app)
     assert checked.returncode == 0, checked.stdout + checked.stderr
     assert "[check] done, 0 failed" in checked.stderr
