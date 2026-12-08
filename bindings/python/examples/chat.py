@@ -29,10 +29,10 @@ def reply(prompt, tokens=120, rate=60.0):
         yield (WORDS[i % len(WORDS)] + " ", time.perf_counter())
 
 
-messages = fk.Signal([])  # a list of (who, Signal[str])
+messages: fk.Signal[list[tuple[str, fk.Signal[str]]]] = fk.Signal([])
 draft = fk.Signal("")
 busy = fk.Signal(False)
-delays = []
+delays: list[float] = []
 started = [0.0]
 
 

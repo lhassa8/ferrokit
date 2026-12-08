@@ -1,0 +1,5 @@
+# PyO3 objects: __call__ takes *args at runtime; the module has __all__.
+ferrokit._ferrokit.Computed.__call__
+ferrokit._ferrokit.__all__
+# Generic[...] provides __class_getitem__ for type checkers.
+ferrokit._ferrokit.(Signal|Computed).__class_getitem__

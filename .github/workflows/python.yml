@@ -1,0 +1,60 @@
+# The Python package (bindings/python): its checks on every Mac CI covers,
+# with the oldest supported Python, the newest, and the free-threaded build;
+# then the wheels (universal2: abi3 for 3.11+, and 3.14t), kept as a run
+# artifact. Nothing is published from here.
+name: Python
+
+on:
+  push:
+    paths: ["bindings/python/**", "crates/**", ".github/workflows/python.yml"]
+  pull_request:
+    paths: ["bindings/python/**", "crates/**", ".github/workflows/python.yml"]
+  workflow_dispatch:
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-latest, macos-15-intel]
+        python: ["3.11", "3.14", "3.14t"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: astral-sh/setup-uv@v6
+      - name: A venv with the test tools and data libraries
+        run: |
+          uv venv -p ${{ matrix.python }} .venv
+          VIRTUAL_ENV=$PWD/.venv uv pip install maturin mypy pytest polars pyarrow pandas numpy
+      - name: Checks (clippy, stubs, types, tests with real windows)
+        run: bindings/python/check.sh
+        env:
+          PYTHON: ${{ github.workspace }}/.venv/bin/python
+        timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 45 || 25 }}
+
+  wheels:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: astral-sh/setup-uv@v6
+      - name: Universal wheels (abi3 3.11+, and free-threaded 3.14t)
+        working-directory: bindings/python
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "15.0"
+        run: |
+          for py in 3.11 3.14t; do
+            uv venv -p $py /tmp/w-$py
+            VIRTUAL_ENV=/tmp/w-$py uv pip install maturin
+            /tmp/w-$py/bin/maturin build --release --target universal2-apple-darwin -i /tmp/w-$py/bin/python -o dist
+          done
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ferrokit-wheels
+          path: bindings/python/dist/*.whl

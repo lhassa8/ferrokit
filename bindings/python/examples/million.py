@@ -43,9 +43,9 @@ def sales(n=1_000_000):
 df = sales()
 T_DATA = time.perf_counter()
 query = fk.Signal("")
-selection = fk.Signal([])
+selection: fk.Signal[list[int]] = fk.Signal([])
 ticks = fk.Signal(0)
-filter_ms = []
+filter_ms: list[float] = []
 
 
 @fk.computed

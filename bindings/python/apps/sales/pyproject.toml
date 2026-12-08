@@ -10,7 +10,7 @@ formal_name = "Sales"
 description = "A million rows in a native table, from Python (Ferrokit spike)."
 sources = ["src/sales"]
 requires = [
-    "../../target/wheels/ferrokit-0.0.1-cp311-abi3-macosx_15_0_arm64.whl",
+    "../../target/wheels/ferrokit-0.0.1-cp311-abi3-macosx_15_0_arm64.macosx_15_0_universal2.macosx_15_0_x86_64.whl",
     "polars",
     "numpy",
 ]

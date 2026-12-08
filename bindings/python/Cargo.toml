@@ -23,3 +23,6 @@ arrow-cast = "*"
 arrow-select = "*"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSView", "NSResponder", "NSTableView", "NSControl", "NSWindow"] }
+
+[build-dependencies]
+pyo3-build-config = "0.30"

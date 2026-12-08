@@ -1,0 +1,22 @@
+"""The examples' own self-checks, as tests."""
+import re
+
+from harness import run_example
+
+
+def test_million():
+    out = run_example("examples/million.py", {"MEASURE": "1"})
+    worst = float(re.search(r"worst ([\d.]+) ms \(budget", out).group(1))
+    assert worst < 16.7
+    assert "filter runs                  4" in out
+
+
+def test_chat():
+    out = run_example("examples/chat.py", {"MEASURE": "1"})
+    rate = float(re.search(r"= ([\d.]+)/s", out).group(1))
+    assert rate > 50, out
+
+
+def test_sources():
+    out = run_example("examples/sources.py", {"SNAP": "target/snap"})
+    assert out.count("table()") == 3

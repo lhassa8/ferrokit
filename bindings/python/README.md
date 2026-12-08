@@ -1,0 +1,51 @@
+# Ferrokit for Python (in development, not published)
+
+Native Mac apps from Python, made of real AppKit controls. Ferrokit's Rust
+engine is compiled into the wheel: people using the package install it
+with pip and never need Rust.
+
+```python
+import ferrokit as fk
+
+count = fk.Signal(0)
+view = fk.vstack(
+    fk.text(lambda: f"Clicked {count.get()} times"),
+    fk.button("Click", lambda: count.update(lambda n: n + 1)),
+    spacing=8,
+).padding(20)
+
+app = fk.App("Counter")
+app.window(fk.Window("Counter", size=(300, 120), view=view))
+app.run()
+```
+
+## Working on it
+
+You need Rust (both Mac targets for universal wheels), and a venv with
+`maturin mypy pytest polars pyarrow pandas numpy`.
+
+```bash
+bindings/python/check.sh                                   # every check, the active venv
+PYTHON=/path/to/3.14t-venv/bin/python bindings/python/check.sh
+```
+
+`check.sh` runs:
+- clippy;
+- `maturin develop`;
+- `stubtest` (the `.pyi` against the real module);
+- mypy over the package and examples;
+- the pytest suite.
+
+Each test runs a real window in its own process (`tests/harness.py`): AppKit
+runs one app per process.
+
+| Path | What |
+| --- | --- |
+| `src/` | The native module, one file per area: `signal`, `views`, `table` (Arrow), `tasks`, `app`, `measure` (self-check hooks), `util` (failure reporting). |
+| `python/ferrokit/` | The package: re-exports, `show(df)`, `testing`, type stubs (`_ferrokit.pyi`, `py.typed`). |
+| `examples/` | `million.py` (a million rows), `chat.py` (a streamed reply), `sources.py` (Polars, pandas, pyarrow), `contention.py` (GIL vs free-threaded). `MEASURE=1` and `SNAP=<dir>` are their self-checks. |
+| `apps/sales/` | The million-row viewer as a Briefcase app. `FK_SNAP=<dir>` self-checks the built app. |
+| `tests/` | The pytest suite. |
+
+Wheels: `maturin build --release --target universal2-apple-darwin` with a
+3.11+ interpreter (abi3), and again with 3.14t (free-threaded).
