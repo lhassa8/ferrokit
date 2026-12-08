@@ -28,6 +28,17 @@ fn views(w: &fk::WindowRef) -> Vec<Retained<NSView>> {
     if let Some(c) = w.ns().contentView() {
         all_views(&c, &mut out);
     }
+    // The toolbar's controls (a search field, a picker) too.
+    if let Some(bar) = w.ns().toolbar() {
+        for item in bar.items().iter() {
+            if let Some(search) = item.downcast_ref::<objc2_app_kit::NSSearchToolbarItem>() {
+                out.push(Retained::into_super(Retained::into_super(Retained::into_super(search.searchField()))));
+            } else if let Some(v) = item.view() {
+                out.push(v.clone());
+                all_views(&v, &mut out);
+            }
+        }
+    }
     out
 }
 
@@ -44,8 +55,11 @@ fn names(v: &NSView) -> Vec<String> {
         out.push(b.title().to_string());
     }
     if let Some(f) = v.downcast_ref::<NSTextField>() {
-        if let Some(p) = f.placeholderString() {
-            out.push(p.to_string());
+        match f.placeholderString() {
+            Some(p) => out.push(p.to_string()),
+            // A search field shows "Search" when it has no placeholder.
+            None if v.downcast_ref::<objc2_app_kit::NSSearchField>().is_some() => out.push("Search".into()),
+            None => {}
         }
         // A label goes by its text.
         if !f.isEditable() {
@@ -62,8 +76,25 @@ fn named(w: &fk::WindowRef, name: &str) -> PyResult<Retained<NSView>> {
         .ok_or_else(|| PyLookupError::new_err(format!("no control named {name:?} in {:?}", w.title())))
 }
 
-fn field(w: &fk::WindowRef, name: &str) -> PyResult<Retained<NSTextField>> {
-    named(w, name)?.downcast::<NSTextField>().map_err(|_| PyValueError::new_err(format!("{name:?} isn't a text field")))
+/// A field or a text editor (an `NSTextView`, named on it or its scroll view).
+enum Editable {
+    Field(Retained<NSTextField>),
+    Editor(Retained<objc2_app_kit::NSTextView>),
+}
+
+fn editable(w: &fk::WindowRef, name: &str) -> PyResult<Editable> {
+    let v = named(w, name)?;
+    let v = match v.downcast::<NSTextField>() {
+        Ok(f) => return Ok(Editable::Field(f)),
+        Err(v) => v,
+    };
+    let v = match v.downcast::<objc2_app_kit::NSScrollView>() {
+        Ok(s) => s.documentView().ok_or_else(|| PyValueError::new_err(format!("{name:?} is empty")))?,
+        Err(v) => v,
+    };
+    v.downcast::<objc2_app_kit::NSTextView>()
+        .map(Editable::Editor)
+        .map_err(|_| PyValueError::new_err(format!("{name:?} isn't a text field or editor")))
 }
 
 /// Reports one self-check: `[check] <name> PASS|FAIL <note>`.
@@ -104,22 +135,38 @@ fn wait_until(timeout_ms: u64, condition: Py<PyAny>, then: Py<PyAny>) {
     )
 }
 
-/// Sets the text of the field named `name` and posts the change, as typing
-/// does.
+/// Sets the text of the field or text editor named `name`, as typing does.
 #[pyfunction]
 #[pyo3(signature = (name, text, *, window=None))]
 fn edit(name: &str, text: &str, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<()> {
     let w = self::window(window)?;
-    fk::testing::post_edit(&*field(&w, name)?, text);
+    match editable(&w, name)? {
+        Editable::Field(f) => fk::testing::post_edit(&f, text),
+        Editable::Editor(tv) => {
+            // As typing over a select-all: through the text view's own
+            // input path, so its delegate, undo and bindings all see it.
+            if !tv.isEditable() {
+                return Err(PyValueError::new_err(format!("{name:?} isn't editable")));
+            }
+            // SAFETY: selectAll: and insertText: (an NSString) on the main thread.
+            unsafe {
+                tv.selectAll(None);
+                objc2::msg_send![&*tv, insertText: &*NSString::from_str(text)]
+            }
+        }
+    }
     Ok(())
 }
 
-/// The text of the field named `name`.
+/// The text of the field or text editor named `name`.
 #[pyfunction]
 #[pyo3(signature = (name, *, window=None))]
 fn text_of(name: &str, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<String> {
     let w = self::window(window)?;
-    Ok(field(&w, name)?.stringValue().to_string())
+    Ok(match editable(&w, name)? {
+        Editable::Field(f) => f.stringValue().to_string(),
+        Editable::Editor(tv) => tv.string().to_string(),
+    })
 }
 
 /// Clicks the control named `name` (a button's title, a label), running
@@ -128,7 +175,10 @@ fn text_of(name: &str, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Strin
 #[pyo3(signature = (name, *, window=None))]
 fn press(name: &str, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<bool> {
     let w = self::window(window)?;
-    let v = named(&w, name)?;
+    let v = match named(&w, name) {
+        Ok(v) => v,
+        Err(e) => return toolbar_press(&w, name).ok_or(e),
+    };
     let c = v.downcast::<NSControl>().map_err(|_| PyValueError::new_err(format!("{name:?} isn't a control")))?;
     if !c.isEnabled() {
         return Ok(false);
@@ -136,6 +186,21 @@ fn press(name: &str, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<bool> {
     // SAFETY: performClick: on a control, on the main thread.
     unsafe { objc2::msg_send![&*c, performClick: Option::<&objc2::runtime::AnyObject>::None] }
     Ok(true)
+}
+
+/// Clicks the toolbar item labelled `name` (one without a view of its own,
+/// such as an image button): sends its action to its target, as a click
+/// does. None if there's no such item; false if it's disabled.
+fn toolbar_press(w: &fk::WindowRef, name: &str) -> Option<bool> {
+    let bar = w.ns().toolbar()?;
+    let item = bar.items().iter().find(|i| i.label().to_string() == name)?;
+    if !item.isEnabled() {
+        return Some(false);
+    }
+    let action = item.action()?;
+    let app = objc2_app_kit::NSApplication::sharedApplication(objc2::MainThreadMarker::new()?);
+    // SAFETY: the item's own target/action pair, sent from the item on the main thread.
+    Some(unsafe { app.sendAction_to_from(action, item.target().as_deref(), Some(&item)) })
 }
 
 /// Whether the control named `name` is enabled.
@@ -293,6 +358,215 @@ fn dark_views(window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<(usize, usize)
     Ok((dark, all.len()))
 }
 
+// ---- tables ----
+
+/// The window's `fk.table` tables, in view order (outlines, sidebars and other
+/// table views don't count).
+fn tables(w: &fk::WindowRef) -> Vec<Retained<objc2_app_kit::NSTableView>> {
+    views(w)
+        .into_iter()
+        .filter_map(|v| v.downcast::<objc2_app_kit::NSTableView>().ok())
+        .filter(|tv| crate::table::model_for(&**tv as *const _ as usize).is_some())
+        .collect()
+}
+
+fn table_at(w: &fk::WindowRef, index: usize) -> PyResult<Retained<objc2_app_kit::NSTableView>> {
+    tables(w).into_iter().nth(index).ok_or_else(|| PyLookupError::new_err(format!("no table #{index} in {:?}", w.title())))
+}
+
+fn model(tv: &objc2_app_kit::NSTableView) -> PyResult<Rc<fk::TableModel<u32>>> {
+    crate::table::model_for(tv as *const _ as usize).ok_or_else(|| PyLookupError::new_err("that table wasn't made by fk.table"))
+}
+
+/// How many rows the table shows (group headers included).
+#[pyfunction]
+#[pyo3(signature = (*, index=0, window=None))]
+fn table_rows(index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<usize> {
+    let w = self::window(window)?;
+    Ok(table_at(&w, index)?.numberOfRows() as usize)
+}
+
+/// The table's column titles, in the order shown.
+#[pyfunction]
+#[pyo3(signature = (*, index=0, window=None))]
+fn table_columns(index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Vec<String>> {
+    let w = self::window(window)?;
+    Ok(table_at(&w, index)?.tableColumns().iter().map(|c| c.title().to_string()).collect())
+}
+
+/// The cells of the row shown at `position` (0: the top), as ⌘C copies
+/// them. IndexError past the end or for a group header.
+#[pyfunction]
+#[pyo3(signature = (position, *, index=0, window=None))]
+fn table_row(position: usize, index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Vec<String>> {
+    let w = self::window(window)?;
+    let m = model(&*table_at(&w, index)?)?;
+    let Some(row) = m.row_at(position) else {
+        return Err(pyo3::exceptions::PyIndexError::new_err(format!("no data row shown at {position}")));
+    };
+    let before = m.selection();
+    m.select(&[row]);
+    let text = m.selected_text();
+    m.select(&before);
+    Ok(text.split('\t').map(str::to_string).collect())
+}
+
+/// The selected rows (data frame row numbers).
+#[pyfunction]
+#[pyo3(signature = (*, index=0, window=None))]
+fn table_selection(index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Vec<usize>> {
+    let w = self::window(window)?;
+    Ok(model(&*table_at(&w, index)?)?.selection())
+}
+
+// ---- outlines and sidebars ----
+
+fn outline_at(w: &fk::WindowRef, index: usize) -> PyResult<Retained<objc2_app_kit::NSOutlineView>> {
+    views(w)
+        .into_iter()
+        .filter_map(|v| v.downcast::<objc2_app_kit::NSOutlineView>().ok())
+        .nth(index)
+        .ok_or_else(|| PyLookupError::new_err(format!("no outline #{index} in {:?}", w.title())))
+}
+
+/// The text a row's first cell shows.
+fn row_title(ov: &objc2_app_kit::NSOutlineView, row: isize) -> Option<String> {
+    let cell = ov.viewAtColumn_row_makeIfNecessary(0, row, true)?;
+    let mut all = vec![cell.clone()];
+    all_views(&cell, &mut all);
+    all.into_iter().filter_map(|v| v.downcast::<NSTextField>().ok()).map(|f| f.stringValue().to_string()).find(|s| !s.is_empty())
+}
+
+/// Selects the row titled `name` in an outline or sidebar, as a click does.
+/// False if no row (of those expanded) has that title.
+#[pyfunction]
+#[pyo3(signature = (name, *, index=0, window=None))]
+fn outline_select(name: &str, index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<bool> {
+    let w = self::window(window)?;
+    let ov = outline_at(&w, index)?;
+    let Some(row) = (0..ov.numberOfRows()).find(|&r| row_title(&ov, r).as_deref() == Some(name)) else { return Ok(false) };
+    ov.selectRowIndexes_byExtendingSelection(&objc2_foundation::NSIndexSet::indexSetWithIndex(row as usize), false);
+    Ok(true)
+}
+
+/// The title of the outline's or sidebar's selected row, or None.
+#[pyfunction]
+#[pyo3(signature = (*, index=0, window=None))]
+fn outline_selected(index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Option<String>> {
+    let w = self::window(window)?;
+    let ov = outline_at(&w, index)?;
+    let row = ov.selectedRow();
+    Ok(if row < 0 { None } else { row_title(&ov, row) })
+}
+
+/// Sorts by the column `column` (its name), as a header click does.
+#[pyfunction]
+#[pyo3(signature = (column, ascending=true, *, index=0, window=None))]
+fn table_sort(column: &str, ascending: bool, index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<()> {
+    let w = self::window(window)?;
+    let tv = table_at(&w, index)?;
+    let d = objc2_foundation::NSSortDescriptor::sortDescriptorWithKey_ascending(Some(&NSString::from_str(column)), ascending);
+    tv.setSortDescriptors(&NSArray::from_retained_slice(&[d]));
+    tv.displayIfNeeded();
+    Ok(())
+}
+
+/// Selects the rows shown at `positions`, as clicks do (the table's
+/// selection signal and `on_select` hear of it).
+#[pyfunction]
+#[pyo3(signature = (positions, *, index=0, window=None))]
+fn table_select(positions: Vec<usize>, index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<()> {
+    let w = self::window(window)?;
+    let tv = table_at(&w, index)?;
+    let set = objc2_foundation::NSMutableIndexSet::new();
+    for p in positions {
+        set.addIndex(p);
+    }
+    tv.selectRowIndexes_byExtendingSelection(&set, false);
+    Ok(())
+}
+
+fn key(w: &fk::WindowRef, view: &NSView, chars: &str, code: u16) {
+    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
+    let ev = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+        NSEventType::KeyDown,
+        objc2_foundation::NSPoint::new(0.0, 0.0),
+        NSEventModifierFlags::empty(),
+        0.0,
+        w.ns().windowNumber(),
+        None,
+        &NSString::from_str(chars),
+        &NSString::from_str(chars),
+        false,
+        code,
+    );
+    if let Some(ev) = ev {
+        view.keyDown(&ev);
+    }
+}
+
+/// Presses a key in the table: "return" (opens the selected row), "delete"
+/// or "space".
+#[pyfunction]
+#[pyo3(signature = (name, *, index=0, window=None))]
+fn table_key(name: &str, index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<()> {
+    let w = self::window(window)?;
+    let tv = table_at(&w, index)?;
+    let (chars, code) = match name {
+        "return" => ("\r", 36),
+        "delete" => ("\u{7f}", 51),
+        "space" => (" ", 49),
+        _ => return Err(PyValueError::new_err(format!("unknown key {name:?}: use \"return\", \"delete\" or \"space\""))),
+    };
+    w.ns().makeFirstResponder(Some(&tv));
+    key(&w, &tv, chars, code);
+    Ok(())
+}
+
+/// Edits the cell of the row shown at `position` in column `column` (its
+/// name) as the user does: starts editing, types `text`, presses Return.
+#[pyfunction]
+#[pyo3(signature = (position, column, text, *, index=0, window=None))]
+fn table_edit(position: usize, column: &str, text: &str, index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<bool> {
+    let w = self::window(window)?;
+    let tv = table_at(&w, index)?;
+    let col = tv.columnWithIdentifier(&NSString::from_str(column));
+    if col < 0 {
+        return Err(PyLookupError::new_err(format!("no column {column:?}")));
+    }
+    tv.selectRowIndexes_byExtendingSelection(&objc2_foundation::NSIndexSet::indexSetWithIndex(position), false);
+    tv.editColumn_row_withEvent_select(col, position as isize, None, true);
+    let Some(editor) = w.ns().firstResponder().and_then(|r| r.downcast::<objc2_app_kit::NSTextView>().ok()) else { return Ok(false) };
+    editor.setString(&NSString::from_str(text));
+    // SAFETY: insertNewline: on the field editor, main thread.
+    let _: () = unsafe { objc2::msg_send![&*editor, insertNewline: Option::<&objc2::runtime::AnyObject>::None] };
+    Ok(true)
+}
+
+/// Chooses `title` in the right-click menu of the row shown at `position`.
+#[pyfunction]
+#[pyo3(signature = (position, title, *, index=0, window=None))]
+fn table_menu(position: usize, title: &str, index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<bool> {
+    let w = self::window(window)?;
+    let tv = table_at(&w, index)?;
+    tv.selectRowIndexes_byExtendingSelection(&objc2_foundation::NSIndexSet::indexSetWithIndex(position), false);
+    let Some(menu) = tv.menu() else { return Ok(false) };
+    let Some(i) = menu.itemArray().iter().position(|m| m.title().to_string() == title) else { return Ok(false) };
+    menu.update();
+    menu.performActionForItemAtIndex(i as isize);
+    Ok(true)
+}
+
+/// The sheet on the window (an alert, a sheet's window), if one is showing.
+#[pyfunction]
+#[pyo3(signature = (*, window=None))]
+fn sheet_window(window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Option<PyWindowRef>> {
+    let w = self::window(window)?;
+    // The key window may be the sheet itself: ask its parent.
+    let parent = w.ns().sheetParent().unwrap_or_else(|| w.ns().into());
+    Ok(parent.attachedSheet().map(|s| PyWindowRef(fk::WindowRef::from_ns(&s))))
+}
+
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     for f in [
         wrap_pyfunction!(check, m)?,
@@ -315,6 +589,18 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(ax_elements, m)?,
         wrap_pyfunction!(ax_audit, m)?,
         wrap_pyfunction!(dark_views, m)?,
+        wrap_pyfunction!(table_rows, m)?,
+        wrap_pyfunction!(table_columns, m)?,
+        wrap_pyfunction!(table_row, m)?,
+        wrap_pyfunction!(table_selection, m)?,
+        wrap_pyfunction!(outline_select, m)?,
+        wrap_pyfunction!(outline_selected, m)?,
+        wrap_pyfunction!(table_sort, m)?,
+        wrap_pyfunction!(table_select, m)?,
+        wrap_pyfunction!(table_key, m)?,
+        wrap_pyfunction!(table_edit, m)?,
+        wrap_pyfunction!(table_menu, m)?,
+        wrap_pyfunction!(sheet_window, m)?,
     ] {
         // Private in the native module; `ferrokit.testing` re-exports them.
         let name = format!("_t_{}", f.getattr("__name__")?.extract::<String>()?);

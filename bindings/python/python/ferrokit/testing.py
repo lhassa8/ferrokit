@@ -29,7 +29,7 @@ def snapshot(directory: str) -> None:
 
 
 def scroll_bench(rows: int, jumps: int) -> tuple[float, float]:
-    """Scrolls the first window's table through `rows` rows in `jumps` jumps,
+    """Scrolls the first window's first table (an `fk.table`) through `rows` rows in `jumps` jumps,
     drawing each: (total ms, worst ms)."""
     return _scroll_bench(rows, jumps)
 
@@ -64,6 +64,18 @@ from ._ferrokit import (  # noqa: E402
     _t_tab,
     _t_text_of,
     _t_wait_until,
+    _t_table_rows,
+    _t_table_columns,
+    _t_table_row,
+    _t_table_selection,
+    _t_outline_select,
+    _t_outline_selected,
+    _t_table_sort,
+    _t_table_select,
+    _t_table_key,
+    _t_table_edit,
+    _t_table_menu,
+    _t_sheet_window,
 )
 
 
@@ -167,3 +179,66 @@ def ax_audit(*, window: WindowRef | None = None) -> list[str]:
 def dark_views(*, window: WindowRef | None = None) -> tuple[int, int]:
     """(dark, total) views in the window."""
     return _t_dark_views(window=window)
+
+
+# ---- tables (the `index`-th table in the window, 0 the first) ----
+
+def table_rows(*, index: int = 0, window: WindowRef | None = None) -> int:
+    """How many rows the table shows (group headers included)."""
+    return _t_table_rows(index=index, window=window)
+
+
+def table_columns(*, index: int = 0, window: WindowRef | None = None) -> list[str]:
+    """The column titles, in the order shown."""
+    return _t_table_columns(index=index, window=window)
+
+
+def table_row(position: int, *, index: int = 0, window: WindowRef | None = None) -> list[str]:
+    """The cells of the row shown at `position` (0 the top), as ⌘C copies them."""
+    return _t_table_row(position, index=index, window=window)
+
+
+def table_selection(*, index: int = 0, window: WindowRef | None = None) -> list[int]:
+    """The selected rows (row numbers of the data)."""
+    return _t_table_selection(index=index, window=window)
+
+
+def outline_select(name: str, *, index: int = 0, window: WindowRef | None = None) -> bool:
+    """Selects the row titled `name` in an outline or sidebar, as a click
+    does; False if no shown row has that title."""
+    return _t_outline_select(name, index=index, window=window)
+
+
+def outline_selected(*, index: int = 0, window: WindowRef | None = None) -> str | None:
+    """The title of the outline's or sidebar's selected row."""
+    return _t_outline_selected(index=index, window=window)
+
+
+def table_sort(column: str, ascending: bool = True, *, index: int = 0, window: WindowRef | None = None) -> None:
+    """Sorts by `column`, as a header click does."""
+    _t_table_sort(column, ascending, index=index, window=window)
+
+
+def table_select(positions: list[int], *, index: int = 0, window: WindowRef | None = None) -> None:
+    """Selects the rows shown at `positions`, as clicks do."""
+    _t_table_select(positions, index=index, window=window)
+
+
+def table_key(name: str, *, index: int = 0, window: WindowRef | None = None) -> None:
+    """Presses "return", "delete" or "space" in the table."""
+    _t_table_key(name, index=index, window=window)
+
+
+def table_edit(position: int, column: str, text: str, *, index: int = 0, window: WindowRef | None = None) -> bool:
+    """Edits a cell as the user does: double-click, type, Return."""
+    return _t_table_edit(position, column, text, index=index, window=window)
+
+
+def table_menu(position: int, title: str, *, index: int = 0, window: WindowRef | None = None) -> bool:
+    """Chooses `title` in the row's right-click menu."""
+    return _t_table_menu(position, title, index=index, window=window)
+
+
+def sheet_window(*, window: WindowRef | None = None) -> WindowRef | None:
+    """The sheet showing on the window (an alert, a sheet), if any."""
+    return _t_sheet_window(window=window)

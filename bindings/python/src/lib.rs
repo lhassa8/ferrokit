@@ -5,8 +5,10 @@
 //! their cells from Arrow memory in Rust: Python isn't called per cell.
 
 mod app;
+mod charts;
 mod checks;
 mod controls;
+mod data;
 mod dialogs;
 mod form;
 mod measure;
@@ -59,6 +61,8 @@ fn _ferrokit(m: &Bound<'_, PyModule>) -> PyResult<()> {
     controls::register(m)?;
     menus::register(m)?;
     form::register(m)?;
+    data::register(m)?;
+    charts::register(m)?;
     dialogs::register(m)?;
     checks::register(m)?;
     table::register(m)?;

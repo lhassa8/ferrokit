@@ -7,12 +7,18 @@ builds and updates the AppKit views. Not published.
 from ._ferrokit import (  # noqa: F401
     alert,
     App,
+    area_chart,
     bar_chart,
     batch,
+    untrack,
     button,
     can_perform,
     checkbox,
+    Clipboard,
+    collection,
     color_well,
+    Column,
+    column,
     combo_box,
     Computed,
     computed,
@@ -22,6 +28,10 @@ from ._ferrokit import (  # noqa: F401
     dock_badge,
     dynamic,
     dynamic_submenu,
+    Filter,
+    filter_editor,
+    filter_field,
+    FilterField,
     focused_window,
     for_each,
     form,
@@ -30,27 +40,37 @@ from ._ferrokit import (  # noqa: F401
     FormRow,
     grid,
     group_box,
+    heatmap,
     help_button,
+    histogram,
     hstack,
     image,
     is_dark,
     later,
+    line_chart,
     menu_button,
     menu_command,
     menu_item,
     menu_separator,
     MenuItem,
     move_to_trash,
+    Node,
+    node,
     open_panel,
     open_settings,
     open_url,
     open_window,
+    outline,
     perform,
     picker,
+    pie_chart,
     progress,
     quit,
+    read_stored,
     remove_stored,
+    write_stored,
     save_panel,
+    scatter_chart,
     scroll,
     search_field,
     Section,
@@ -62,17 +82,21 @@ from ._ferrokit import (  # noqa: F401
     set_undoable,
     sheet,
     SheetHandle,
+    sidebar,
     Signal,
     slider,
     spacer,
+    sparkline,
     spawn,
     split,
+    stacked_bar_chart,
     stepper,
     stored,
     stream,
     submenu,
     table,
     text,
+    text_editor,
     text_field,
     time_picker,
     toggle,
@@ -95,34 +119,141 @@ from ._ferrokit import (  # noqa: F401
 )
 
 
-def show(data, title="Data"):
+def _show_in_process(tbl, title):
+    """`show` in a child process: the table goes over as an Arrow file in the
+    temporary folder, which the child removes once it has read it."""
+    import os
+    import subprocess
+    import sys
+    import tempfile
+
+    import pyarrow as pa
+
+    fd, path = tempfile.mkstemp(prefix="ferrokit-show-", suffix=".arrow")
+    with os.fdopen(fd, "wb") as f, pa.ipc.new_file(f, tbl.schema) as writer:
+        writer.write_table(tbl)
+    return subprocess.Popen([sys.executable, "-m", "ferrokit._show", path, title])
+
+
+def _filter_mask(tbl, f):
+    """The rows of the pyarrow table `tbl` that the Filter `f` lets
+    through, as a boolean array (pyarrow.compute, no per-row Python)."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    texts = {"contains": pc.match_substring, "begins_with": pc.starts_with, "ends_with": pc.ends_with}
+    numbers = {"==": pc.equal, "!=": pc.not_equal, "<": pc.less, ">": pc.greater, "<=": pc.less_equal,
+               ">=": pc.greater_equal}
+    parts = []
+    for rule in f.rules:
+        if isinstance(rule, Filter):
+            parts.append(_filter_mask(tbl, rule))
+            continue
+        key, op, value = rule
+        if key not in tbl.column_names:
+            continue
+        col = tbl[key]
+        if op in texts:
+            m = texts[op](pc.cast(col, pa.string()), str(value), ignore_case=True)
+        elif op in ("is", "is_not"):
+            m = pc.equal(pc.cast(col, pa.string()), str(value))
+            if op == "is_not":
+                parts.append(pc.fill_null(pc.invert(m), True))  # a missing value "is not" anything
+                continue
+        elif op in numbers:
+            if value != value:  # a number not filled in yet: left out
+                continue
+            m = numbers[op](col, value)
+        else:
+            continue
+        parts.append(pc.fill_null(m, False))  # a missing value fails every other test
+    every = pa.array([True] * tbl.num_rows) if tbl.num_rows else pa.array([], pa.bool_())
+    if not parts:
+        return every
+    combined = parts[0]
+    for m in parts[1:]:
+        combined = pc.and_(combined, m) if f.combine == "all" else pc.or_(combined, m)
+    return pc.invert(combined) if f.combine == "none" else combined
+
+
+def show(data, title="Data", *, process=None):
     """Shows a data frame (anything with __arrow_c_stream__: Polars, pandas,
-    pyarrow) in a native window: every row, sortable by any column, with a
-    toolbar filter over the text columns. Returns when the app quits."""
+    pyarrow) in a native window: every row, sortable by any column, a
+    toolbar search over the text columns, a filter editor over every column
+    (the toolbar's Filter), and the selected row in an inspector.
+
+    Returns when the app quits; called while an app is running, it opens a
+    window and returns at once. With `process=True` (the default in a
+    Jupyter notebook, whose kernel can't run an app) the window opens in a
+    separate Python process, which gets a copy of the data, and `show`
+    returns the process (a `subprocess.Popen`)."""
+    import sys
+
     import pyarrow as pa
     import pyarrow.compute as pc
 
     tbl = data if isinstance(data, pa.Table) else pa.table(data)
-    texts = [f.name for f in tbl.schema
-             if pa.types.is_string(f.type) or pa.types.is_large_string(f.type) or pa.types.is_string_view(f.type)]
+    if process is None:
+        process = "ipykernel" in sys.modules and not windows()
+    if process:
+        return _show_in_process(tbl, title)
+    text_columns = [f.name for f in tbl.schema
+                    if pa.types.is_string(f.type) or pa.types.is_large_string(f.type) or pa.types.is_string_view(f.type)]
+    numeric = [f.name for f in tbl.schema if pa.types.is_integer(f.type) or pa.types.is_floating(f.type)]
     query = Signal("")
+    rule = Signal(Filter())
+    filtering = Signal(False)
+    inspector_hidden = Signal(True)
+    selection = Signal([])
 
     @computed
     def rows():
+        shown = tbl
+        f = rule.get()
+        if not f.is_empty:
+            shown = shown.filter(_filter_mask(shown, f))
         q = query.get().strip()
-        if not q or not texts:
-            return tbl
-        mask = None
-        for name in texts:
-            m = pc.match_substring(tbl[name], q, ignore_case=True)
-            mask = m if mask is None else pc.or_(mask, m)
-        return tbl.filter(mask)
+        if q and text_columns:
+            mask = None
+            for name in text_columns:
+                m = pc.fill_null(pc.match_substring(shown[name], q, ignore_case=True), False)
+                mask = m if mask is None else pc.or_(mask, m)
+            shown = shown.filter(mask)
+        return shown
 
+    def details():
+        r, sel = rows(), selection.get()
+        if not sel or sel[0] >= r.num_rows:
+            return text("No row selected", color="secondary").padding(12)
+        values = r.slice(sel[0], 1).to_pylist()[0]
+        return vstack(
+            grid([[text(k, color="secondary"), text("—" if v is None else str(v))] for k, v in values.items()]),
+            spacer(),
+        ).padding(12)
+
+    def status():
+        n, picked = rows().num_rows, len(selection.get())
+        out = f"{n:,} of {tbl.num_rows:,} rows"
+        return out + (f" · {picked:,} selected" if picked else "")
+
+    fields = [filter_field(f.name, f.name, "number" if f.name in numeric else "text") for f in tbl.schema]
     view = vstack(
-        table(rows),
-        text(lambda: f"{rows().num_rows:,} of {tbl.num_rows:,} rows", font="caption", color="secondary").padding(6),
+        filter_editor(rule, fields).hidden(lambda: not filtering.get()),
+        table(rows, selection),
+        text(status, font="caption", color="secondary").padding(6),
         spacing=0,
     )
+    window = (Window(title, size=(1100, 700), view=view)
+              .inspector(dynamic(details), hidden=inspector_hidden)
+              .toolbar([
+                  toolbar_button("filter", "Filter", "line.3.horizontal.decrease.circle",
+                                 lambda: filtering.set(not filtering.get())),
+                  toolbar_space(),
+                  toolbar_search("search", query),
+              ]))
+    if windows():
+        open_window(window)
+        return
     app = App(title)
-    app.window(Window(title, size=(1100, 700), view=view).toolbar_search(query))
+    app.window(window)
     app.run()

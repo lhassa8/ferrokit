@@ -348,13 +348,13 @@ pub(crate) fn dynamic(build: Py<PyAny>) -> PyView {
 /// An item of `for_each`: its Python value and its key.
 #[derive(Clone)]
 pub(crate) struct Keyed {
-    key: Val,
-    item: Val,
+    pub(crate) key: Val,
+    pub(crate) item: Val,
 }
 
 /// A `for_each` key, compared and hashed as Python does.
 #[derive(Clone)]
-pub(crate) struct Key(Val);
+pub(crate) struct Key(pub(crate) Val);
 
 impl PartialEq for Key {
     fn eq(&self, other: &Self) -> bool {
@@ -440,39 +440,6 @@ pub(crate) fn watch(f: Py<PyAny>) -> PyView {
 
 // ---- charts ----
 
-/// A bar chart: `data()` returns a dict {label: value}, a list of
-/// (label, value) pairs, or a two-column data frame.
-#[pyfunction]
-pub(crate) fn bar_chart(data: Py<PyAny>) -> PyView {
-    PyView::new(
-        fk::bar_chart(move || {
-            let Some(v) = call0("a chart's data", &data) else { return Vec::new() };
-            Python::attach(|py| {
-                pairs(v.bind(py)).unwrap_or_else(|e| {
-                    report(py, "a chart's data", &e);
-                    Vec::new()
-                })
-            })
-        })
-        .min_size(300.0, 200.0),
-    )
-}
-
-pub(crate) fn pairs(v: &Bound<'_, PyAny>) -> PyResult<Vec<(String, f64)>> {
-    if let Ok(d) = v.cast::<PyDict>() {
-        return d.iter().map(|(k, v)| Ok((k.str()?.to_string(), v.extract::<f64>()?))).collect();
-    }
-    if v.hasattr("__arrow_c_stream__")? {
-        let batch = load(v)?;
-        let labels = batch.column(0).clone();
-        let values = arrow_cast::cast(batch.column(1), &DataType::Float64).map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
-        let values = values.as_primitive::<Float64Type>();
-        let fmt = arrow_cast::display::ArrayFormatter::try_new(labels.as_ref(), &Default::default()).map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
-        return Ok((0..batch.num_rows()).map(|i| (fmt.value(i).to_string(), values.value(i))).collect());
-    }
-    v.try_iter()?.map(|p| p?.extract::<(String, f64)>()).collect()
-}
-
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyView>()?;
     m.add_function(wrap_pyfunction!(text, m)?)?;
@@ -487,6 +454,5 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(dynamic, m)?)?;
     m.add_function(wrap_pyfunction!(for_each, m)?)?;
     m.add_function(wrap_pyfunction!(watch, m)?)?;
-    m.add_function(wrap_pyfunction!(bar_chart, m)?)?;
     Ok(())
 }

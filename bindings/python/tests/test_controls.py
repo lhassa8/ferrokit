@@ -206,3 +206,31 @@ testing.wait_until(2000, lambda: testing.frame("Right")[0] < before, lambda ok: 
 ''')
     assert r["before"] > 100
     assert r["after"] < 20, r
+
+
+def test_read_and_write_stored_keep_values_per_item():
+    r = run_app('view = fk.text("x")', '''
+key = "ferrokit-test-per-item"
+fk.remove_stored(key)
+before = fk.read_stored(key, int)
+fk.write_stored(key, 42)
+now, as_str = fk.read_stored(key, int), fk.read_stored(key + "-missing", str)
+fk.write_stored(key, True)
+flag = fk.read_stored(key, bool)
+fk.remove_stored(key)
+done(before=before, now=now, as_str=as_str, flag=flag)
+''')
+    assert r["before"] is None and r["now"] == 42 and r["as_str"] is None and r["flag"] is True
+
+
+def test_segmented_options_can_be_computed():
+    r = run_app('''
+modes = fk.Signal(["List", "Grid"])
+mode = fk.Signal("Grid")
+view = fk.segmented(mode, lambda: modes.get()).accessibility_label("Mode")
+''', '''
+modes.set(["List", "Grid", "Columns"])
+fk.later(lambda: done(mode=mode.get(), exists=testing.exists("Mode")))
+''')
+    assert r["mode"] == "Grid" and r["exists"]
+    assert r["failures"] == []

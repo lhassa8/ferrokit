@@ -20,14 +20,16 @@ pub(crate) fn _footprint_mb() -> f64 {
     fk::testing::footprint_mb()
 }
 
-/// Scrolls the first window's table through `rows` rows in `jumps` jumps,
+/// Scrolls the first window's first `fk.table` table through `rows` rows in `jumps` jumps,
 /// drawing each: (total ms, worst ms), as native_csv's check does.
 #[pyfunction]
 pub(crate) fn _scroll_bench(rows: isize, jumps: isize) -> PyResult<(f64, f64)> {
     use objc2_app_kit::{NSTableView, NSView};
     pub(crate) fn find(v: &NSView) -> Option<objc2::rc::Retained<NSTableView>> {
         for s in v.subviews().iter() {
-            if let Ok(t) = s.clone().downcast::<NSTableView>() {
+            if let Ok(t) = s.clone().downcast::<NSTableView>()
+                && crate::table::model_for(&*t as *const NSTableView as usize).is_some()
+            {
                 return Some(t);
             }
             if let Some(t) = find(&s) {
@@ -38,7 +40,7 @@ pub(crate) fn _scroll_bench(rows: isize, jumps: isize) -> PyResult<(f64, f64)> {
     }
     let w = fk::windows().into_iter().next().ok_or_else(|| PyRuntimeError::new_err("no window"))?;
     let content = w.ns().contentView().ok_or_else(|| PyRuntimeError::new_err("no content"))?;
-    let tv = find(&content).ok_or_else(|| PyRuntimeError::new_err("no table"))?;
+    let tv = find(&content).ok_or_else(|| PyRuntimeError::new_err("no fk.table in the first window"))?;
     let (t, mut worst) = (Instant::now(), 0.0f64);
     let step = (rows / jumps).max(1);
     let mut row = 0;

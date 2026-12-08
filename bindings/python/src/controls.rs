@@ -116,12 +116,27 @@ fn field(mut f: fk::TextField, placeholder: Option<&str>, on_submit: Option<Py<P
     f
 }
 
+fn arrows(f: Py<PyAny>) -> impl Fn(i32) + 'static {
+    move |d| call1("a field's on_arrows", &f, move |py| d.into_pyobject(py).expect("an int").into_any())
+}
+
 /// A text field bound two ways to `value` (a `Signal[str]`). `on_submit`
-/// runs on Return; `on_commit` whenever editing ends.
+/// runs on Return; `on_commit` whenever editing ends; `on_arrows(-1 | 1)`
+/// takes ↑ and ↓ while typing (a field filtering a list moves its selection).
 #[pyfunction]
-#[pyo3(signature = (value, placeholder=None, *, on_submit=None, on_commit=None))]
-pub(crate) fn text_field(value: PyRef<'_, PySignal>, placeholder: Option<&str>, on_submit: Option<Py<PyAny>>, on_commit: Option<Py<PyAny>>) -> PyResult<PyView> {
-    Ok(PyView::new(field(fk::text_field(&value.typed::<String>()?), placeholder, on_submit, on_commit)))
+#[pyo3(signature = (value, placeholder=None, *, on_submit=None, on_commit=None, on_arrows=None))]
+pub(crate) fn text_field(
+    value: PyRef<'_, PySignal>,
+    placeholder: Option<&str>,
+    on_submit: Option<Py<PyAny>>,
+    on_commit: Option<Py<PyAny>>,
+    on_arrows: Option<Py<PyAny>>,
+) -> PyResult<PyView> {
+    let mut f = field(fk::text_field(&value.typed::<String>()?), placeholder, on_submit, on_commit);
+    if let Some(a) = on_arrows {
+        f = f.on_arrows(arrows(a));
+    }
+    Ok(PyView::new(f))
 }
 
 /// A password field bound two ways to `value`.
@@ -131,11 +146,15 @@ pub(crate) fn secure_field(value: PyRef<'_, PySignal>, placeholder: Option<&str>
     Ok(PyView::new(field(fk::secure_field(&value.typed::<String>()?), placeholder, on_submit, on_commit)))
 }
 
-/// A search field bound two ways to `value` (updated as the user types).
+/// A search field bound two ways to `value` (updated as the user types);
+/// `on_arrows` as for `text_field`.
 #[pyfunction]
-#[pyo3(signature = (value, placeholder=None, *, on_submit=None))]
-pub(crate) fn search_field(value: PyRef<'_, PySignal>, placeholder: Option<&str>, on_submit: Option<Py<PyAny>>) -> PyResult<PyView> {
+#[pyo3(signature = (value, placeholder=None, *, on_submit=None, on_arrows=None))]
+pub(crate) fn search_field(value: PyRef<'_, PySignal>, placeholder: Option<&str>, on_submit: Option<Py<PyAny>>, on_arrows: Option<Py<PyAny>>) -> PyResult<PyView> {
     let mut f = fk::search_field(&value.typed::<String>()?);
+    if let Some(a) = on_arrows {
+        f = f.on_arrows(arrows(a));
+    }
     if let Some(p) = placeholder {
         f = f.placeholder(p);
     }
@@ -221,9 +240,24 @@ pub(crate) fn picker(value: PyRef<'_, PySignal>, options: &Bound<'_, PyAny>) -> 
     Ok(PyView::new(fk::picker(&index, opts.iter().enumerate().map(|(i, (t, _))| (t.as_str(), i)).collect())))
 }
 
-/// A segmented control choosing `value` from `options` (as `picker`).
+/// A segmented control choosing `value` from `options` (as `picker`), or
+/// from a function returning them, re-read when the signals it reads change
+/// (segments come and go).
 #[pyfunction]
 pub(crate) fn segmented(value: PyRef<'_, PySignal>, options: &Bound<'_, PyAny>) -> PyResult<PyView> {
+    if options.is_callable() {
+        let f = options.clone().unbind();
+        let opts = move || {
+            Python::attach(|py| match f.call0(py).and_then(|o| self::options(o.bind(py))) {
+                Ok(o) => o.into_iter().map(|(t, v)| (t, crate::views::Key(Val(v)))).collect(),
+                Err(e) => {
+                    report(py, "a segmented control's options", &e);
+                    Vec::new()
+                }
+            })
+        };
+        return Ok(PyView::new(fk::segmented_with(&value.typed::<crate::views::Key>()?, opts)));
+    }
     let opts = self::options(options)?;
     let index = value.index_in(Python::attach(|py| opts.iter().map(|(_, v)| v.clone_ref(py)).collect()));
     Ok(PyView::new(fk::segmented(&index, opts.iter().enumerate().map(|(i, (t, _))| (t.as_str(), i)).collect())))

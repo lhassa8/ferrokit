@@ -178,6 +178,45 @@ fn stored(key: &str, default: &Bound<'_, PyAny>) -> PyResult<PySignal> {
     Err(PyTypeError::new_err("stored keeps a bool, int, float or str: the default says which"))
 }
 
+/// The user-defaults value under `key`, read as `type` (bool, int, float or
+/// str), or None: for values kept per document or per item, where a
+/// `stored` signal for each would be too many.
+#[pyfunction]
+#[pyo3(signature = (key, r#type))]
+fn read_stored(py: Python<'_>, key: &str, r#type: &Bound<'_, pyo3::types::PyType>) -> PyResult<Py<PyAny>> {
+    let b = py.get_type::<pyo3::types::PyBool>();
+    let out = if r#type.is(&b) {
+        fk::read_stored::<bool>(key).map(|v| v.into_pyobject(py).map(|x| x.to_owned().into_any().unbind()))
+    } else if r#type.is(py.get_type::<pyo3::types::PyInt>()) {
+        fk::read_stored::<i64>(key).map(|v| v.into_pyobject(py).map(|x| x.into_any().unbind()))
+    } else if r#type.is(py.get_type::<pyo3::types::PyFloat>()) {
+        fk::read_stored::<f64>(key).map(|v| v.into_pyobject(py).map(|x| x.into_any().unbind()))
+    } else if r#type.is(py.get_type::<PyString>()) {
+        fk::read_stored::<String>(key).map(|v| v.into_pyobject(py).map(|x| x.into_any().unbind()))
+    } else {
+        return Err(PyTypeError::new_err("read_stored reads a bool, int, float or str"));
+    };
+    Ok(out.transpose()?.unwrap_or_else(|| py.None()))
+}
+
+/// Writes `value` (a bool, int, float or str) under `key` in user defaults
+/// now (see `read_stored`).
+#[pyfunction]
+fn write_stored(key: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
+    if let Ok(b) = value.cast::<pyo3::types::PyBool>() {
+        fk::write_stored(key, &b.is_true());
+    } else if let Ok(i) = value.cast::<pyo3::types::PyInt>() {
+        fk::write_stored(key, &i.extract::<i64>()?);
+    } else if let Ok(f) = value.cast::<pyo3::types::PyFloat>() {
+        fk::write_stored(key, &f.value());
+    } else if let Ok(s) = value.cast::<PyString>() {
+        fk::write_stored(key, &s.to_string());
+    } else {
+        return Err(PyTypeError::new_err("write_stored keeps a bool, int, float or str"));
+    }
+    Ok(())
+}
+
 /// Removes the user-defaults value under `key`.
 #[pyfunction]
 fn remove_stored(key: &str) {
@@ -238,6 +277,8 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sheet, m)?)?;
     m.add_function(wrap_pyfunction!(stored, m)?)?;
     m.add_function(wrap_pyfunction!(remove_stored, m)?)?;
+    m.add_function(wrap_pyfunction!(read_stored, m)?)?;
+    m.add_function(wrap_pyfunction!(write_stored, m)?)?;
     m.add_function(wrap_pyfunction!(undoable, m)?)?;
     m.add_function(wrap_pyfunction!(set_undoable, m)?)?;
     m.add_function(wrap_pyfunction!(set_appearance, m)?)?;

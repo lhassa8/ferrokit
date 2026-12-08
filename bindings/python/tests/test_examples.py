@@ -26,3 +26,15 @@ def test_settings():
     out = run_example("examples/settings.py", {"CHECK": "all"})
     assert "done, 0 failed" in out
     assert out.count(" PASS ") == 9, out
+
+
+def test_native_csv():
+    out = run_example("examples/native_csv.py", {"CHECK": "all"})
+    assert "done, 0 failed" in out
+    assert out.count(" PASS ") == 11, out
+
+
+def test_sql_browser():
+    out = run_example("examples/sql_browser.py", {"CHECK": "all"})
+    assert "done, 0 failed" in out
+    assert out.count(" PASS ") == 16, out

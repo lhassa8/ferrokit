@@ -219,8 +219,15 @@ impl PySignal {
     /// value of the wrong type now raises `TypeError`; one set later is
     /// reported, and the control keeps its value.
     pub(crate) fn typed<T: Bridge>(&self) -> PyResult<fk::Signal<T>> {
+        // A typed signal is owned by whatever was being built when it was
+        // made (a dynamic branch, a sheet): once that closes it's freed, and
+        // the next control bound to this signal gets a new one. (0.17 has no
+        // public way to make a signal no view owns.)
         if let Some(t) = self.bridges.borrow().get(&TypeId::of::<T>()) {
-            return Ok(*t.downcast_ref::<fk::Signal<T>>().expect("bridge type"));
+            let t = *t.downcast_ref::<fk::Signal<T>>().expect("bridge type");
+            if t.is_alive() {
+                return Ok(t);
+            }
         }
         let initial = Python::attach(|py| {
             self.s.with_untracked(|v| T::from_py(v.0.bind(py))).map_err(|e| {

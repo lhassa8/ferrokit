@@ -41,7 +41,7 @@ class _ArrowStream(Protocol):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
 
 
-_TableSource = _ArrowStream | Callable[[], _ArrowStream]
+_TableSource = _ArrowStream | Signal[Any] | Callable[[], _ArrowStream]
 _ChartData = dict[str, float] | list[tuple[str, float]] | _ArrowStream
 # Options for `picker` and `segmented`: (title, value) pairs, {title: value},
 # or strings (each its own value).
@@ -64,6 +64,9 @@ class Signal(Generic[_T]):
         """Sets the value; views reading it update."""
     def update(self, f: Callable[[_T], _T]) -> None:
         """Sets it to `f(value)`."""
+    def peek(self) -> _T:
+        """The value, without subscribing: an effect or view reading it this
+        way doesn't re-run when it changes."""
 
 
 @final
@@ -73,6 +76,8 @@ class Computed(Generic[_T]):
 
     def get(self) -> _T:
         """The value (subscribing the view or effect computing now)."""
+    def peek(self) -> _T:
+        """The value, without subscribing (see `Signal.peek`)."""
     def __call__(self) -> _T:
         """The same as `get()`, so it can be passed where a function is
         expected (`table(rows)`)."""
@@ -82,12 +87,20 @@ def computed(f: Callable[[], _T]) -> Computed[_T]:
     """A value computed by `f` from signals; usable as a decorator."""
 def batch(f: Callable[[], _T]) -> _T:
     """Runs `f`; signals set inside update the views once, at the end."""
+def untrack(f: Callable[[], _T]) -> _T:
+    """Runs `f` without subscribing to the signals it reads: the effect or
+    view running it doesn't re-run when they change."""
 def stored(key: str, default: _T) -> Signal[_T]:
     """A Signal holding the user-defaults value under `key` (or `default`
     until one is set); every change is written back. The default's type
     (bool, int, float or str) is the value's."""
 def remove_stored(key: str) -> None:
     """Removes the user-defaults value under `key`."""
+def read_stored(key: str, type: type[_T]) -> _T | None:
+    """The user-defaults value under `key`, read as `type` (bool, int,
+    float or str), or None: for values kept per document or per item."""
+def write_stored(key: str, value: bool | int | float | str) -> None:
+    """Writes `value` under `key` in user defaults now."""
 def undoable(title: str, apply: _Action, revert: _Action) -> None:
     """Runs `apply()` now and records `revert` under `title` in the front
     window's undo history (⌘Z)."""
@@ -188,17 +201,193 @@ def for_each(items: Callable[[], Iterable[_T]], row: Callable[[_T], View],
 def watch(f: Callable[[], object]) -> View:
     """Runs `f()` now and whenever the signals it reads change; shows
     nothing."""
-def bar_chart(data: Callable[[], _ChartData]) -> View:
-    """A bar chart of what `data()` returns, updated in place."""
+_ColumnKind = Literal["text", "number", "check", "progress", "date"]
+_CellStyle = dict[str, Any]  # color, background (colours), italic, strikethrough (bools)
+
+
+@final
+class Column:
+    """A table column's settings, made by `column`."""
+
+
+def column(name: str, title: str | None = None, *, kind: _ColumnKind | None = None, width: float | None = None,
+           min_width: float | None = None, decimals: int | None = None, fit: bool | None = None,
+           editable: bool = False, sortable: bool = True, with_time: bool | None = None, short_dates: bool = True,
+           none_text: str | None = None, style: Callable[[int], _CellStyle | None] | None = None,
+           icon: Callable[[int], str | None] | None = None) -> Column:
+    """How `table` shows the data's column `name`: its title, kind (from the
+    data's type by default: numbers right-aligned, booleans as checkboxes,
+    dates), width, decimals, whether cells are editable. `style(row)` and
+    `icon(row)` (an SF Symbol) style a row's cell."""
 def table(source: _TableSource, selection: Signal[list[int]] | None = None,
-          on_activate: Callable[[int], object] | None = None) -> View:
-    """A native table (`NSTableView`) of a data frame, or of a function
-    returning one (re-run when the signals it reads change): millions of rows,
-    sorting by any column, ⌘C, type-select and VoiceOver. Cells are read in
-    Rust; Python isn't called per cell."""
+          on_activate: Callable[[int], object] | None = None, *, columns: Sequence[Column] | None = None,
+          on_select: Callable[[list[int]], object] | None = None,
+          on_sort: Callable[[str, bool], object] | None = None, sort_in_place: bool = True,
+          on_edit: Callable[[int, str, str], object] | None = None,
+          on_toggle: Callable[[int, str, bool], object] | None = None,
+          row_menu: Mapping[str, Callable[[int], object]] | Sequence[tuple[str, Callable[[int], object]]] | None = None,
+          on_delete: Callable[[list[int]], object] | None = None,
+          on_space: Callable[[list[int]], object] | None = None, row_drag: bool = False,
+          reorderable: Callable[[list[int], int], object] | None = None,
+          on_files_dropped: Callable[[list[str], int], object] | None = None,
+          file_types: Sequence[str] | None = None, on_paste: Callable[[str], object] | None = None,
+          group_by: Callable[[int], object] | None = None, alternating_rows: bool = True,
+          column_lines: bool = False, cell_spacing: float | None = None,
+          on_columns_changed: Callable[[list[tuple[str, float]]], object] | None = None) -> View:
+    """A native table (`NSTableView`) of a data frame, a Signal holding one,
+    or a function returning one (re-run when the signals it reads change):
+    millions of rows, sorting by any column, ⌘C, type-select and VoiceOver.
+    Cells are read in Rust; Python isn't called per cell. Rows passed to
+    callbacks are the data's row numbers, whatever the sort. `columns`
+    picks and sets up columns; `sort_in_place=False` with `on_sort` sorts
+    elsewhere (in a database); `on_edit(row, column, text)` hears edited
+    cells; `row_menu` is the rows' context menu."""
 
 
-# ---- controls ----
+# ---- outlines, sidebars, collections ----
+
+@final
+class Node:
+    """An item with children, for `outline` and `sidebar`."""
+
+
+def node(item: object, children: Sequence[object] | None = None) -> Node:
+    """An item and its children (items or nodes)."""
+def outline(items: Callable[[], Sequence[object]], title: Callable[[Any], str] | None = None, *,
+            key: Callable[[Any], object] | None = None, selection: Signal[Any] | None = None,
+            icon: Callable[[Any], str | None] | None = None, icon_color: Callable[[Any], _Color | None] | None = None,
+            badge: Callable[[Any], str | None] | None = None,
+            columns: Sequence[tuple[str, float, Callable[[Any], object]]] | None = None,
+            number_columns: Sequence[tuple[str, float, Callable[[Any], object]]] | None = None,
+            expanded: bool = False, on_activate: Callable[[Any], object] | None = None,
+            has_children: Callable[[Any], bool] | None = None, load_children: Callable[[Any], object] | None = None,
+            transparent: bool = False) -> View:
+    """A tree (`NSOutlineView`): `items()` returns items and `node`s.
+    `selection` holds the selected item's key (the item itself by default)
+    or None; `title`, `icon` (an SF Symbol) and `badge` describe an item;
+    `columns` are (title, width, value(item)) beside the tree."""
+def sidebar(sections: Callable[[], Sequence[Node]], title: Callable[[Any], str] | None = None, *,
+            key: Callable[[Any], object] | None = None, selection: Signal[Any] | None = None,
+            icon: Callable[[Any], str | None] | None = None, icon_color: Callable[[Any], _Color | None] | None = None,
+            badge: Callable[[Any], str | None] | None = None,
+            on_activate: Callable[[Any], object] | None = None) -> View:
+    """A Mac sidebar (a source list, as in Mail and the Finder):
+    `sections()` returns `node(heading, items)`s. Options as for `outline`."""
+def collection(items: Callable[[], Sequence[_T]], title: Callable[[_T], str] | None = None, *,
+               subtitle: Callable[[_T], str | None] | None = None, symbol: Callable[[_T], str | None] | None = None,
+               file: Callable[[_T], _Path | None] | None = None, swatch: Callable[[_T], _Color | None] | None = None,
+               key: Callable[[_T], object] | None = None, item_size: tuple[float, float] | None = None,
+               selection: Signal[list[Any]] | None = None, multiple: bool = False,
+               on_activate: Callable[[_T], object] | None = None) -> View:
+    """A grid of tiles (`NSCollectionView`): a symbol, a file's thumbnail or
+    a colour swatch, a title and subtitle per item; `selection` holds the
+    selected items' keys."""
+
+
+# ---- filters ----
+
+_FilterOp = Literal["contains", "begins_with", "ends_with", "is", "is_not", "==", "!=", "<", ">", "<=", ">="]
+_FilterRule = tuple[str, _FilterOp, object]
+
+
+@final
+class Filter:
+    """Rules a row must pass, as a filter editor makes them."""
+
+    def __new__(cls, rules: Sequence[_FilterRule | Filter] | None = None,
+                combine: Literal["all", "any", "none"] = "all") -> Filter: ...
+    @property
+    def rules(self) -> list[_FilterRule | Filter]:
+        """The rules: (key, op, value) tuples, and Filters for groups."""
+    @property
+    def combine(self) -> Literal["all", "any", "none"]:
+        """How the rules combine."""
+    @property
+    def is_empty(self) -> bool:
+        """Whether it has no rules (every row passes)."""
+    def matches(self, row: Mapping[str, object] | Callable[[str], object]) -> bool:
+        """Whether `row` passes: a mapping from field keys to values, or a
+        function from a key to its value."""
+    def to_sql(self) -> str:
+        """The filter as a SQL condition (for a WHERE)."""
+
+
+@final
+class FilterField:
+    """A field the filter editor offers, made by `filter_field`."""
+
+
+def filter_field(key: str, title: str | None = None,
+                 kind: Literal["text", "number"] | Sequence[str] | None = None) -> FilterField:
+    """A field the filter editor offers: its key, title, and kind ("text",
+    "number", or a list of choices)."""
+def filter_editor(value: Signal[Filter], fields: Sequence[FilterField]) -> View:
+    """AppKit's filter builder (`NSPredicateEditor`, as Mail's rules use),
+    bound two ways to `value`."""
+
+
+# ---- text, clipboard ----
+
+def text_editor(value: Signal[str], *, editable: _Bool | None = None, on_change: Callable[[str], object] | None = None,
+                code: bool = False, syntax: Literal["sql", "rust"] | None = None,
+                font: str | float | None = None) -> View:
+    """A native plain-text editor (`NSTextView`) bound two ways to `value`:
+    input methods, spelling, find and undo from AppKit. `code` keeps quotes
+    as typed; `syntax` highlights it as code; `font` is a size or
+    "<family> <size>" ("monospaced 13")."""
+
+
+@final
+class Clipboard:
+    """A pasteboard: the system's, or one of the app's own."""
+
+    @staticmethod
+    def general() -> Clipboard:
+        """The system clipboard."""
+    @staticmethod
+    def private() -> Clipboard:
+        """A new pasteboard of the app's own."""
+    def set_text(self, text: str) -> None: ...
+    def text(self) -> str | None: ...
+    def set_png(self, png: bytes) -> None: ...
+    def png(self) -> bytes | None: ...
+    def set_files(self, paths: Sequence[_Path]) -> None: ...
+    def files(self) -> list[str]: ...
+    def clear(self) -> None: ...
+
+
+# ---- charts ----
+
+_Format = int | Literal["number", "percent", "date", "datetime"] | str  # or "currency:USD"
+_Rule = dict[str, Any]  # {"y": 2} or {"x": 5}, with "label" and "color"
+_Points = Sequence[tuple[float, float]] | Mapping[float, float]
+_Series = Mapping[str, _Points] | Sequence[tuple[str, _Points] | tuple[str, _Points, _Color]]
+
+
+def bar_chart(data: Callable[[], _ChartData], *, value_format: _Format | None = None, x_format: _Format | None = None, colors: Sequence[_Color] | None = None, rules: Sequence[_Rule] | None = None, selection: Signal[int | None] | None = None, x_selection: Signal[float | None] | None = None, x_range: Signal[tuple[float, float] | None] | None = None, zoomable: bool = False, legend: bool = True, min_size: tuple[float, float] | None = None, exportable: str | None = None) -> View:
+    """A bar chart: `data()` returns {label: value}, (label, value) pairs or
+    a two-column frame. Every chart takes `value_format` and `x_format` (an
+    int for decimals, "number", "percent", "date", "datetime",
+    "currency:USD"), `colors`, `rules` ({"y": 2, "label": ...}), `selection`
+    (the picked bar or point), `x_selection`, `x_range` and `zoomable`,
+    `legend`, `min_size`, and `exportable` (a file name for the context menu's Export)."""
+def pie_chart(data: Callable[[], _ChartData], *, value_format: _Format | None = None, x_format: _Format | None = None, colors: Sequence[_Color] | None = None, rules: Sequence[_Rule] | None = None, selection: Signal[int | None] | None = None, x_selection: Signal[float | None] | None = None, x_range: Signal[tuple[float, float] | None] | None = None, zoomable: bool = False, legend: bool = True, min_size: tuple[float, float] | None = None, exportable: str | None = None, donut: bool = False) -> View:
+    """Shares of a whole; `donut` makes a ring."""
+def line_chart(data: Callable[[], _Series], *, value_format: _Format | None = None, x_format: _Format | None = None, colors: Sequence[_Color] | None = None, rules: Sequence[_Rule] | None = None, selection: Signal[int | None] | None = None, x_selection: Signal[float | None] | None = None, x_range: Signal[tuple[float, float] | None] | None = None, zoomable: bool = False, legend: bool = True, min_size: tuple[float, float] | None = None, exportable: str | None = None) -> View:
+    """Lines: {name: points} or (name, points[, colour]) series."""
+def area_chart(data: Callable[[], _Series], *, value_format: _Format | None = None, x_format: _Format | None = None, colors: Sequence[_Color] | None = None, rules: Sequence[_Rule] | None = None, selection: Signal[int | None] | None = None, x_selection: Signal[float | None] | None = None, x_range: Signal[tuple[float, float] | None] | None = None, zoomable: bool = False, legend: bool = True, min_size: tuple[float, float] | None = None, exportable: str | None = None) -> View:
+    """Lines filled down to zero."""
+def scatter_chart(data: Callable[[], _Series], *, value_format: _Format | None = None, x_format: _Format | None = None, colors: Sequence[_Color] | None = None, rules: Sequence[_Rule] | None = None, selection: Signal[int | None] | None = None, x_selection: Signal[float | None] | None = None, x_range: Signal[tuple[float, float] | None] | None = None, zoomable: bool = False, legend: bool = True, min_size: tuple[float, float] | None = None, exportable: str | None = None) -> View:
+    """Points."""
+def histogram(data: Callable[[], Sequence[float]], *, value_format: _Format | None = None, x_format: _Format | None = None, colors: Sequence[_Color] | None = None, rules: Sequence[_Rule] | None = None, selection: Signal[int | None] | None = None, x_selection: Signal[float | None] | None = None, x_range: Signal[tuple[float, float] | None] | None = None, zoomable: bool = False, legend: bool = True, min_size: tuple[float, float] | None = None, exportable: str | None = None, bins: int | None = None) -> View:
+    """How values spread, in `bins` bins."""
+def sparkline(data: Callable[[], Sequence[float]], *, value_format: _Format | None = None, x_format: _Format | None = None, colors: Sequence[_Color] | None = None, rules: Sequence[_Rule] | None = None, selection: Signal[int | None] | None = None, x_selection: Signal[float | None] | None = None, x_range: Signal[tuple[float, float] | None] | None = None, zoomable: bool = False, legend: bool = True, min_size: tuple[float, float] | None = None, exportable: str | None = None) -> View:
+    """A small line without axes."""
+def heatmap(data: Callable[[], Sequence[tuple[str, str, float]]], *, value_format: _Format | None = None, x_format: _Format | None = None, colors: Sequence[_Color] | None = None, rules: Sequence[_Rule] | None = None, selection: Signal[int | None] | None = None, x_selection: Signal[float | None] | None = None, x_range: Signal[tuple[float, float] | None] | None = None, zoomable: bool = False, legend: bool = True, min_size: tuple[float, float] | None = None, exportable: str | None = None) -> View:
+    """(row, column, value) cells, coloured by value."""
+def stacked_bar_chart(data: Callable[[], Mapping[str, Sequence[float]] | Sequence[tuple[str, Sequence[float]]]], *, value_format: _Format | None = None, x_format: _Format | None = None, colors: Sequence[_Color] | None = None, rules: Sequence[_Rule] | None = None, selection: Signal[int | None] | None = None, x_selection: Signal[float | None] | None = None, x_range: Signal[tuple[float, float] | None] | None = None, zoomable: bool = False, legend: bool = True, min_size: tuple[float, float] | None = None, exportable: str | None = None, series_names: Sequence[str] | None = None, grouped: bool = False) -> View:
+    """Bars of several series each, stacked (or side by side, `grouped`)."""
+
 
 def button(title: _Text, action: _Action, *, default: bool = False, cancel: bool = False,
            destructive: bool = False, symbol: _Text | None = None, style: _ButtonStyle | None = None,
@@ -211,13 +400,16 @@ def menu_button(title: str, items: Sequence[MenuItem], *, symbol: str | None = N
 def help_button(action: _Action) -> View:
     """The round "?" button."""
 def text_field(value: Signal[str], placeholder: str | None = None, *, on_submit: _Action | None = None,
-               on_commit: _Action | None = None) -> View:
-    """A text field bound two ways to `value`."""
+               on_commit: _Action | None = None, on_arrows: Callable[[int], object] | None = None) -> View:
+    """A text field bound two ways to `value`; `on_arrows(-1 | 1)` takes ↑
+    and ↓ while typing (a field filtering a list moves its selection)."""
 def secure_field(value: Signal[str], placeholder: str | None = None, *, on_submit: _Action | None = None,
                  on_commit: _Action | None = None) -> View:
     """A password field bound two ways to `value`."""
-def search_field(value: Signal[str], placeholder: str | None = None, *, on_submit: _Action | None = None) -> View:
-    """A search field bound two ways to `value`."""
+def search_field(value: Signal[str], placeholder: str | None = None, *, on_submit: _Action | None = None,
+                 on_arrows: Callable[[int], object] | None = None) -> View:
+    """A search field bound two ways to `value`; `on_arrows` as for
+    `text_field`."""
 def combo_box(value: Signal[str], suggestions: Sequence[str] | Callable[[], Sequence[str]],
               placeholder: str | None = None) -> View:
     """A text field with suggestions."""
@@ -233,8 +425,9 @@ def stepper(value: Signal[float], min: float, max: float, step: float = 1.0) -> 
     """Up and down arrows stepping `value`."""
 def picker(value: Signal[_T], options: _Options[_T]) -> View:
     """A pop-up menu choosing `value` from `options`."""
-def segmented(value: Signal[_T], options: _Options[_T]) -> View:
-    """A segmented control choosing `value` from `options`."""
+def segmented(value: Signal[_T], options: _Options[_T] | Callable[[], _Options[_T]]) -> View:
+    """A segmented control choosing `value` from `options`, or from a
+    function returning them (re-read when the signals it reads change)."""
 def date_picker(value: Signal[datetime.datetime], *, with_time: bool = False, calendar: bool = False,
                 min: datetime.datetime | None = None, max: datetime.datetime | None = None) -> View:
     """A date picker bound two ways to `value`."""
@@ -517,3 +710,15 @@ def _t_press_sheet_button(title: str, *, window: WindowRef | None = None) -> boo
 def _t_ax_elements(*, window: WindowRef | None = None) -> list[dict[str, Any]]: ...
 def _t_ax_audit(*, window: WindowRef | None = None) -> list[str]: ...
 def _t_dark_views(*, window: WindowRef | None = None) -> tuple[int, int]: ...
+def _t_table_rows(*, index: int = 0, window: WindowRef | None = None) -> int: ...
+def _t_table_columns(*, index: int = 0, window: WindowRef | None = None) -> list[str]: ...
+def _t_table_row(position: int, *, index: int = 0, window: WindowRef | None = None) -> list[str]: ...
+def _t_table_selection(*, index: int = 0, window: WindowRef | None = None) -> list[int]: ...
+def _t_table_sort(column: str, ascending: bool = True, *, index: int = 0, window: WindowRef | None = None) -> None: ...
+def _t_table_select(positions: Sequence[int], *, index: int = 0, window: WindowRef | None = None) -> None: ...
+def _t_table_key(name: str, *, index: int = 0, window: WindowRef | None = None) -> None: ...
+def _t_table_edit(position: int, column: str, text: str, *, index: int = 0, window: WindowRef | None = None) -> bool: ...
+def _t_table_menu(position: int, title: str, *, index: int = 0, window: WindowRef | None = None) -> bool: ...
+def _t_outline_select(name: str, *, index: int = 0, window: WindowRef | None = None) -> bool: ...
+def _t_outline_selected(*, index: int = 0, window: WindowRef | None = None) -> str | None: ...
+def _t_sheet_window(*, window: WindowRef | None = None) -> WindowRef | None: ...

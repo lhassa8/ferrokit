@@ -49,6 +49,12 @@ impl PySignal {
         self.s.with(|v| v.0.clone_ref(py))
     }
 
+    /// The value, without subscribing: an effect or view reading it this
+    /// way doesn't re-run when it changes.
+    pub(crate) fn peek(&self, py: Python<'_>) -> Py<PyAny> {
+        self.s.with_untracked(|v| v.0.clone_ref(py))
+    }
+
     /// Sets the value; views reading it update.
     pub(crate) fn set(&self, value: Py<PyAny>) {
         self.s.set(Val(value));
@@ -90,6 +96,11 @@ impl PyComputed {
         self.m.get().0.clone_ref(py)
     }
 
+    /// The value, without subscribing (see `Signal.peek`).
+    pub(crate) fn peek(&self, py: Python<'_>) -> Py<PyAny> {
+        fk::untrack(|| self.m.get().0.clone_ref(py))
+    }
+
     /// Calling it is the same as `get()`, so it can be passed where a
     /// function is expected (`table(rows)`).
     pub(crate) fn __call__(&self, py: Python<'_>) -> Py<PyAny> {
@@ -124,10 +135,18 @@ pub(crate) fn batch(py: Python<'_>, f: Py<PyAny>) -> PyResult<Py<PyAny>> {
     fk::batch(|| f.call0(py))
 }
 
+/// Runs `f` without subscribing to the signals it reads: the effect or
+/// view running it doesn't re-run when they change.
+#[pyfunction]
+pub(crate) fn untrack(py: Python<'_>, f: Py<PyAny>) -> PyResult<Py<PyAny>> {
+    fk::untrack(|| f.call0(py))
+}
+
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PySignal>()?;
     m.add_class::<PyComputed>()?;
     m.add_function(wrap_pyfunction!(computed, m)?)?;
     m.add_function(wrap_pyfunction!(batch, m)?)?;
+    m.add_function(wrap_pyfunction!(untrack, m)?)?;
     Ok(())
 }
