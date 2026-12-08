@@ -135,7 +135,9 @@ def checks() -> None:
     def synced(ok: bool) -> None:
         t.check("sync", ok and busy and "Synced 7 settings" in t.labels() and t.is_enabled("Sync Now"),
                 f"busy while running: {busy}; status {status.get()!r}")
-        fk.later(themes)
+        # AppKit animates the bar out of indeterminate mode (about 2 s) before
+        # every view takes a new appearance; then count, as the Rust app does.
+        fk.spawn(lambda: time.sleep(2.5), lambda _: fk.later(themes))
 
     t.wait_until(5000, lambda: not syncing.get(), synced)
 
