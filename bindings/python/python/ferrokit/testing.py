@@ -48,6 +48,7 @@ from ._ferrokit import (  # noqa: E402
     _t_ax_elements,
     _t_check,
     _t_dark_views,
+    _t_light_views,
     _t_edit,
     _t_exists,
     _t_finish,
@@ -179,6 +180,11 @@ def ax_audit(*, window: WindowRef | None = None) -> list[str]:
 def dark_views(*, window: WindowRef | None = None) -> tuple[int, int]:
     """(dark, total) views in the window."""
     return _t_dark_views(window=window)
+
+
+def light_views(*, window: WindowRef | None = None) -> list[str]:
+    """The class names of the window's views that draw light now."""
+    return _t_light_views(window=window)
 
 
 # ---- tables (the `index`-th table in the window, 0 the first) ----

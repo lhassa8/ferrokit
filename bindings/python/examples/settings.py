@@ -143,18 +143,35 @@ def checks() -> None:
 
 
 def themes() -> None:
-    # Theme picker → app appearance → every native view.
-    theme.set("light")
+    # Theme picker → app appearance → every native view. A view can take its
+    # new appearance a pass later (a bar still animating, say), so each count
+    # waits up to 3 s for every view to follow.
     snap = os.environ.get("SNAP")
+    theme.set("light")
+    t.wait_until(3000, lambda: t.dark_views()[0] == 0, lambda _: light_done(snap))
+
+
+def light_done(snap: str | None) -> None:
     if snap:
         t.snapshot(f"{snap}/light")
-    light, total = t.dark_views()
+    light, _ = t.dark_views()
     theme.set("dark")
-    if snap:
-        t.snapshot(f"{snap}/dark")
-    dark, total = t.dark_views()
-    theme.set("system")
-    t.check("theme-picker", light == 0 and dark == total, f"Light: {light} of {total} views dark; Dark: {dark} of {total}")
+
+    def dark_done(_: bool) -> None:
+        if snap:
+            t.snapshot(f"{snap}/dark")
+        dark, total = t.dark_views()
+        still_light = t.light_views()
+        theme.set("system")
+        t.check("theme-picker", light == 0 and dark == total,
+                f"Light: {light} of {total} views dark; Dark: {dark} of {total}"
+                + (f"; still light: {sorted(set(still_light))}" if still_light else ""))
+        finish()
+
+    t.wait_until(3000, lambda: not t.light_views(), dark_done)
+
+
+def finish() -> None:
     failures = t.failures()
     t.check("no-failures", not failures, f"{failures}")
     t.finish()

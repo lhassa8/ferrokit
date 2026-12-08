@@ -343,19 +343,29 @@ fn ax_audit(window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Vec<String>> {
     Ok(fk::testing::ax_audit(&w))
 }
 
+/// Whether `v` draws with a dark appearance now.
+fn is_dark(v: &NSView) -> bool {
+    // SAFETY: the appearance names are AppKit's constants.
+    let names = unsafe { NSArray::from_slice(&[objc2_app_kit::NSAppearanceNameAqua, objc2_app_kit::NSAppearanceNameDarkAqua]) };
+    v.effectiveAppearance().bestMatchFromAppearancesWithNames(&names).is_some_and(|n: Retained<NSString>| n.to_string().contains("Dark"))
+}
+
 /// (dark, total): how many of the window's views draw dark now, of all.
 #[pyfunction]
 #[pyo3(signature = (*, window=None))]
 fn dark_views(window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<(usize, usize)> {
     let w = self::window(window)?;
-    // SAFETY: the appearance names are AppKit's constants.
-    let names = unsafe { NSArray::from_slice(&[objc2_app_kit::NSAppearanceNameAqua, objc2_app_kit::NSAppearanceNameDarkAqua]) };
     let all = views(&w);
-    let dark = all
-        .iter()
-        .filter(|v| v.effectiveAppearance().bestMatchFromAppearancesWithNames(&names).is_some_and(|n: Retained<NSString>| n.to_string().contains("Dark")))
-        .count();
+    let dark = all.iter().filter(|v| is_dark(v)).count();
     Ok((dark, all.len()))
+}
+
+/// The class names of the window's views that draw light now.
+#[pyfunction]
+#[pyo3(signature = (*, window=None))]
+fn light_views(window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Vec<String>> {
+    let w = self::window(window)?;
+    Ok(views(&w).iter().filter(|v| !is_dark(v)).map(|v| v.class().name().to_string_lossy().into_owned()).collect())
 }
 
 // ---- tables ----
@@ -758,6 +768,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(ax_elements, m)?,
         wrap_pyfunction!(ax_audit, m)?,
         wrap_pyfunction!(dark_views, m)?,
+        wrap_pyfunction!(light_views, m)?,
         wrap_pyfunction!(table_rows, m)?,
         wrap_pyfunction!(table_columns, m)?,
         wrap_pyfunction!(table_row, m)?,

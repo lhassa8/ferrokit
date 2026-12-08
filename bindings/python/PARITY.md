@@ -60,7 +60,7 @@ Statuses:
 | Module intents | not planned | App Intents need Swift and a compiled app; revisit with users asking |
 | Module updates | planned Py7 | |
 | Module spotlight | planned Py7 | |
-| Module testing | partial | check, skip, finish, wait_until; controls by VoiceOver name (toolbar ones too): edit (fields and text editors), text_of, press (toolbar items too), is_enabled, exists, labels, frame, focus, focused, tab, selection; shortcut, press_sheet_button, sheet_window, ax_elements, ax_audit, dark_views; tables: table_rows, table_columns, table_row, table_selection, table_select, table_sort, table_key, table_edit, table_menu; outlines: outline_select, outline_selected; failures, timings, footprint, snapshot, scroll bench. Py6: canvas probes; Py7: notifications |
+| Module testing | partial | check, skip, finish, wait_until; controls by VoiceOver name (toolbar ones too): edit (fields and text editors), text_of, press (toolbar items too), is_enabled, exists, labels, frame, focus, focused, tab, selection; shortcut, press_sheet_button, sheet_window, ax_elements, ax_audit, dark_views, light_views; tables: table_rows, table_columns, table_row, table_selection, table_select, table_sort, table_key, table_edit, table_menu; outlines: outline_select, outline_selected; failures, timings, footprint, snapshot, scroll bench. Py6: canvas probes; Py7: notifications |
 | Module input | planned Py4 | real clicks and keys through the event queue (`input::ready`); the checks so far drive AppKit's own entry points instead |
 | Module soak | planned Py7 | |
 | Module probes | not planned | Ferrokit's own internals checks |
