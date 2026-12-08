@@ -19,6 +19,27 @@ app.window(fk.Window("Counter", size=(300, 120), view=view))
 app.run()
 ```
 
+## Making an app
+
+The `ferrokit` command makes, runs, checks and ships an app. Its settings
+are `[tool.ferrokit]` in the app's `pyproject.toml`; bundling goes through
+Briefcase (`pip install briefcase`), which apps don't configure themselves.
+
+```bash
+ferrokit new "Shopping List"    # a to-do app with self-checks, in shopping-list/
+ferrokit run                    # from the sources
+ferrokit check                  # its self-checks (CHECK=all)
+ferrokit bundle                 # dist/Shopping List.app, signed ad hoc
+ferrokit check --bundled        # the self-checks, in the bundled app
+ferrokit notarize               # with `sign` and `notary-profile` set
+```
+
+Until ferrokit is on PyPI, `bundle` needs its wheel: `ferrokit-wheel` in
+`[tool.ferrokit]`, `--wheel`, or `FERROKIT_WHEEL`. The bundle leaves out
+Python's tests, IDLE, Tk and ensurepip, and is thinned to the Mac's
+architecture unless `universal = true`. The template app comes to 58 MB
+(18 MB zipped).
+
 ## Working on it
 
 You need Rust (both Mac targets for universal wheels), and a venv with
@@ -42,7 +63,7 @@ runs one app per process.
 | Path | What |
 | --- | --- |
 | `src/` | The native module, one file per area: `signal`, `views`, `table` (Arrow), `tasks`, `app`, `measure` (self-check hooks), `util` (failure reporting). |
-| `python/ferrokit/` | The package: re-exports, `show(df)`, `testing`, type stubs (`_ferrokit.pyi`, `py.typed`). |
+| `python/ferrokit/` | The package: re-exports, `show(df)`, `testing`, type stubs (`_ferrokit.pyi`, `py.typed`), the `ferrokit` command (`_cli.py`) and its template (`templates/`). |
 | `examples/` | `million.py` (a million rows), `chat.py` (a chat with a local MLX model or a stand-in: history, streaming, Stop; `CHECK=all`), `sources.py` (Polars, pandas, pyarrow), `contention.py` (GIL vs free-threaded), `settings.py` (a settings form, the port of the Rust example; `CHECK=all`), `notes.py` (a document app: plain-text notes with Open Recent, save, revert and restoration, the port of the Rust example; `CHECK=all`), `habits.py` (a habit tracker: cards and progress rings drawn on canvases, a calendar, charts, reminders, a menu-bar panel, a printable report; the port of the Rust example; `CHECK=all`), `components.py` (the standard controls and every chart, in a trip budget: tabs, a token field, a rating, a gauge, a path control, zooming and selecting charts; `CHECK=all`). `MEASURE=1`, `CHECK=all` and `SNAP=<dir>` are their self-checks. `PARITY.md` lists every module of the Rust API with its Python status. |
 | `apps/sales/` | The million-row viewer as a Briefcase app. `FK_SNAP=<dir>` self-checks the built app. |
 | `tests/` | The pytest suite. |

@@ -1,0 +1,28 @@
+[project]
+name = "{{name}}"
+version = "0.1.0"
+description = "{{display}}: a native Mac app made with Ferrokit."
+requires-python = ">=3.11"
+dependencies = ["ferrokit"]
+
+# How `ferrokit bundle` makes the app (through Briefcase, which you don't
+# need to configure).
+[tool.ferrokit]
+# The app's name in the menu bar, the Finder and the Dock.
+name = "{{display}}"
+# Its bundle identifier: reverse DNS, yours.
+id = "{{id}}"
+# The package under src/ that runs as the app (`python -m {{module}}`).
+module = "{{module}}"
+min-macos = "15.0"
+# A square PNG (1024 px is best).
+# icon = "icon.png"
+# Python's library leaves out its tests, IDLE, Tk and ensurepip; to keep any:
+# keep-stdlib = ["tkinter"]
+# Intel Macs too: every dependency then needs universal2 wheels.
+# universal = true
+# Until ferrokit is on PyPI, the wheel to bundle:
+# ferrokit-wheel = "path/to/ferrokit-0.0.1-cp311-abi3-….whl"
+# For distribution (ad hoc signing without it), then `ferrokit notarize`:
+# sign = "Developer ID Application: Your Name (TEAMID)"
+# notary-profile = "my-profile"  # made once: xcrun notarytool store-credentials my-profile …
