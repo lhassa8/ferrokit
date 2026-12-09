@@ -23,6 +23,7 @@ Things that trip people up:
 ## Where the docs are
 
 Read before guessing: names are regular, but behaviour has rules. In the installed package (`python -c "import ferrokit, os; print(os.path.dirname(ferrokit.__file__))"`):
+- `guide/`: the guide, chapter by chapter (state, layout, controls, tables, the app shell, charts, styling, services, testing and shipping), every example a working program. Read the chapter on what you're building.
 - `API.md`: every public function and class with its signature and docs, on one page. Search it for what you need before writing code.
 - `_ferrokit.pyi`: the same as type stubs (editors and mypy read them).
 - `testing.py`: the self-check helpers.

@@ -19,6 +19,12 @@ app.window(fk.Window("Counter", size=(300, 120), view=view))
 app.run()
 ```
 
+## The guide
+
+[`python/ferrokit/guide`](python/ferrokit/guide/README.md), in the
+package too: eleven chapters from a first window to the App Store. Every
+example runs as a test (`tests/test_guide.py`) and passes mypy.
+
 ## Making an app
 
 The `ferrokit` command makes, runs, checks and ships an app. Its settings
