@@ -40,6 +40,21 @@
 - [Custom native views](guide/14-custom-native-views.md)
 - [Coming from egui, Iced or Slint](guide/15-coming-from-egui-iced-slint.md)
 
+# Python
+
+- [Ferrokit for Python](python.md)
+  - [Getting started](python/guide/01-getting-started.md)
+  - [State: signals, computed values, asyncio](python/guide/02-state.md)
+  - [Views and layout](python/guide/03-views-and-layout.md)
+  - [Controls and forms](python/guide/04-controls-and-forms.md)
+  - [Tables (Polars, pandas, Arrow), outlines and editors](python/guide/05-tables-outlines-editors.md)
+  - [The app shell: menus, toolbars, sheets, documents](python/guide/06-app-shell.md)
+  - [Charts and more controls](python/guide/07-charts-and-more-controls.md)
+  - [Styling and motion](python/guide/08-styling-and-motion.md)
+  - [Web, PDF, video and services](python/guide/09-web-pdf-video-and-services.md)
+  - [Testing and shipping: self-checks, Briefcase, Sparkle, the App Store](python/guide/10-testing-and-shipping.md)
+  - [Coming from Tkinter, PyQt or Toga](python/guide/11-coming-from-tkinter-pyqt-toga.md)
+
 ---
 
 [For AI coding agents](agents.md)

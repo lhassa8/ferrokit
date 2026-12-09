@@ -39,6 +39,8 @@ def source_of(rel: str) -> pathlib.Path:
 
 def origin_of(md: pathlib.Path) -> pathlib.Path:
     """The file git knows: the guide is copied in from the crate."""
+    if md.parent.name == "guide" and md.parent.parent.name == "python":
+        return pathlib.Path("bindings/python/python/ferrokit/guide") / md.name
     if md.parent.name == "guide":
         return pathlib.Path("crates/ferrokit/guide") / md.name
     return md

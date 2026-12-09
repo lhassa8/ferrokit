@@ -5,6 +5,7 @@
 # The website: copied in by scripts/site.sh
 /site/src/guide/
 /site/src/images/
+/site/src/python/
 /site/src/stability.md
 /site/src/migrating.md
 /site/snippets/Cargo.lock

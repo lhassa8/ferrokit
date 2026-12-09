@@ -29,6 +29,13 @@ for f in crates/ferrokit/guide/[0-9][0-9]-*.md; do
     s{\]\(crate::(?:[A-Za-z_]+::)*([A-Za-z_]+)\)}{](https://docs.rs/ferrokit/latest/ferrokit/?search=$1)}g;
   ' "$f" > "site/src/guide/${f:t}"
 done
+# The Python guide, from the package (its chapter list, from its README,
+# goes into the Python page), and Python's AGENTS.md and API.md.
+py=bindings/python/python/ferrokit
+rm -rf site/src/python
+mkdir -p site/src/python/guide
+cp $py/guide/[0-9][0-9]-*.md site/src/python/guide/
+perl -ne 'print if /^\d+\. \[/ .. /^$/' $py/guide/README.md | perl -pe 's{\]\((\d\d-[a-z-]+\.md)\)}{](python/guide/$1)}g' > site/src/python/guide/README-list.md
 cp assets/sql-browser.png assets/habits.png assets/charts-dark.png assets/rowboat-*.jpg site/src/images/
 # The stability policy and the migration guide, from the repository's root
 # (their links to other root files pointed at GitHub, to each other at the pages).
@@ -74,6 +81,19 @@ echo "site: writing llms.txt, llms-full.txt"
     print -r -- "- [$title]($site/guide/${f:t:r}.md)"
   done
   print
+  print -r -- "## Python"
+  print
+  print -r -- "Ferrokit for Python (import ferrokit as fk; in development on the python-spike branch, not on PyPI yet): the same native views from Python, Arrow-backed tables for Polars, pandas and pyarrow, asyncio in the run loop, and a ferrokit command (new, run, check, bundle through Briefcase, notarize, appcast, bundle --app-store)."
+  print
+  print -r -- "- [Ferrokit for Python]($site/python.md)"
+  print -r -- "- [AGENTS.md for Python apps]($site/python/AGENTS.md): read first for a Python app."
+  print -r -- "- [API.md for Python]($site/python/API.md): every public function and class."
+  print -r -- "- [llms-python-full.txt]($site/llms-python-full.txt): both in one file."
+  for f in site/src/python/guide/[0-9][0-9]-*.md; do
+    title=$(grep -m1 '^# ' $f | sed 's/^# //')
+    print -r -- "- [Python guide: $title]($site/python/guide/${f:t:r}.md)"
+  done
+  print
   print -r -- "## Optional"
   print
   print -r -- "- [API reference on docs.rs](https://docs.rs/ferrokit)"
@@ -83,6 +103,11 @@ cp crates/ferrokit/AGENTS.md crates/ferrokit/API.md $out/
 # Files served as they are at the site's root (Search Console's verification file).
 for f in site/static/*(N); do cp $f $out/; done
 { cat crates/ferrokit/AGENTS.md; print; print -r -- "---"; print; cat crates/ferrokit/API.md } > $out/llms-full.txt
+# Python's AGENTS.md is a template for an app; the site's copy names a generic one.
+mkdir -p $out/python
+sed -e 's/^{{display}} is a native/The app is a native/; s/{{display}}/My App/g; s/^# Working on My App/# Working on a Ferrokit app in Python/; s/{{module}}/my_app/g' $py/templates/AGENTS.md > $out/python/AGENTS.md
+cp $py/API.md $out/python/API.md
+{ cat $out/python/AGENTS.md; print; print -r -- "---"; print; cat $out/python/API.md } > $out/llms-python-full.txt
 # Per-page descriptions, Markdown copies, structured data and the sitemap.
 python3 -I scripts/site_post.py $out $site "$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
 
