@@ -455,12 +455,28 @@ def briefcase_project(project: Project, wheel: str | None, store: Store | None =
 
 # Parts of Python's library an app doesn't run: its own tests, the IDLE
 # and Tk GUI, pip's installer. `keep-stdlib` in [tool.ferrokit] keeps any.
+# Also left out: the framework's own interpreters (bin/python3.*) and the
+# Python.app they launch. A bundled app runs Python in its own executable
+# (sys.executable is the app, for multiprocessing and fk.show too).
+# Briefcase signs them with the app's entitlements, application identifier
+# included, and App Store Connect then keeps the build out of TestFlight
+# (a nested executable with an application identifier and no provisioning
+# profile, 90885).
 UNUSED_STDLIB = ("test", "idlelib", "turtledemo", "tkinter", "turtle.py", "ensurepip")
 
 
 def trim_stdlib(app: Path, keep: set[str]) -> list[str]:
     removed = []
-    for lib in (app / "Contents" / "Frameworks" / "Python.framework" / "Versions").glob("*/lib/python3.*"):
+    versions = app / "Contents" / "Frameworks" / "Python.framework" / "Versions"
+    for launcher in versions.glob("*/Resources/Python.app"):
+        if not launcher.is_symlink():
+            shutil.rmtree(launcher)
+            removed.append("Python.app")
+    for bin in versions.glob("*/bin"):
+        if not bin.is_symlink() and any(bin.iterdir()):
+            shutil.rmtree(bin)
+            removed.append("bin/python3")
+    for lib in versions.glob("*/lib/python3.*"):
         if lib.is_symlink():
             continue
         for name in UNUSED_STDLIB:

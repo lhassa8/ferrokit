@@ -179,6 +179,8 @@ def test_bundle_makes_a_signed_trimmed_app_that_checks_itself(tmp_path):
     bundle = app / "dist/Todo.app"
     assert subprocess.run(["codesign", "--verify", "--deep", "--strict", str(bundle)]).returncode == 0
     assert not list(bundle.glob("Contents/Frameworks/Python.framework/Versions/*/lib/python3.*/test"))
+    framework = bundle / "Contents/Frameworks/Python.framework/Versions"
+    assert not list(framework.glob("*/Resources/Python.app")) and not list(framework.glob("*/bin/python3*"))
     checked = cli("check", "--bundled", cwd=app)
     assert checked.returncode == 0 and "[check] done, 0 failed" in checked.stderr
 
@@ -200,6 +202,13 @@ def test_an_app_store_dry_run_is_universal_sandboxed_and_checks_itself(tmp_path)
     entitlements = subprocess.run(["codesign", "-d", "--entitlements", "-", str(bundle)], capture_output=True,
                                   text=True).stdout
     assert "com.apple.security.app-sandbox" in entitlements
+    # No nested app: App Store Connect keeps a build out of TestFlight when
+    # one carries the app's application identifier without a profile (90885).
+    assert not list(bundle.glob("Contents/**/*.app")), list(bundle.glob("Contents/**/*.app"))
+    nested = [f.name for f in bundle.rglob("*") if f.is_file() and not f.is_symlink() and os.access(f, os.X_OK)
+              and "MacOS" not in f.parts and "Mach-O" in (kind := subprocess.run(
+                  ["file", "-b", str(f)], capture_output=True, text=True).stdout) and "executable" in kind]
+    assert nested == [], f"only the app's own executable: {nested}"
     version = subprocess.run(["plutil", "-extract", "CFBundleVersion", "raw", "-o", "-",
                               str(bundle / "Contents/Info.plist")], capture_output=True, text=True).stdout.strip()
     assert version == "7" and (app / "dist/Todo.pkg").exists()
