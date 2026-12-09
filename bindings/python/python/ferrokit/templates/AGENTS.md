@@ -9,6 +9,8 @@ Run these in the app's folder, with the venv that has `ferrokit` installed:
 - `ferrokit check`: runs the app's self-checks (`CHECK=all`, see below) and fails unless they report `[check] done, 0 failed`. Run it after every change.
 - `ferrokit bundle`: makes `dist/{{display}}.app` through Briefcase (`pip install briefcase`; you never edit Briefcase settings). Settings are `[tool.ferrokit]` in `pyproject.toml`. `ferrokit check --bundled` runs the self-checks in the bundled app.
 - `ferrokit notarize`: notarises and staples a Developer ID-signed bundle (`sign` and `notary-profile` set). `ferrokit bundle --notarize` does it all: bundles, runs the bundled self-checks, and notarises only if they pass. Either sends the app to Apple: the developer's call.
+- **Updates through Sparkle:** `[tool.ferrokit.updates]` (`feed`, `public-key`, `sparkle`) puts Sparkle into the bundle; the app gets **Check for Updates…** by itself. `from ferrokit import updates` for the app's own status (`updates.on_event`, `updates.check()`). For each release, raise `version` in `[project]`, bundle, then `ferrokit appcast` adds it to the feed in `updates/`, to upload. Run from source there's no Sparkle (`updates.available()` is False).
+- **Printing in the bundled app:** Briefcase sends Python's `print` to the system log (Console.app), not the terminal; the self-checks' `[check]` lines still come through.
 - **Document apps** (`fk.DocumentType`, `App.documents`): the file types the Finder should offer the app for are `[[tool.ferrokit.documents]]` in `pyproject.toml` (`name`, `extensions` without dots; optionally `role = "viewer"`, `uti`, `conforms-to`, `related`). Keep them in step with the extensions the `DocumentType` takes.
 
 Things that trip people up:

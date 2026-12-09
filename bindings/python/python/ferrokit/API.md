@@ -487,6 +487,28 @@ Names starting with `_` are aliases for what an argument accepts:
   - `.cancel() -> None`: Answers None and closes the sheet.
 - `async fk.sheet_async(make: Callable[[Reply], _fk.Window], *, parent: _fk.WindowRef | None=None) -> Any`: Shows the window `make(reply)` builds as a sheet and waits for its answer: what its buttons `reply.send(...)`, or None if it was cancelled or closed another way. Cancelling the task closes the sheet. As with `sheet`, the signals `make` creates belong to the sheet.
 
+## Updates through Sparkle: `ferrokit.updates`
+
+`from ferrokit import updates`. Ferrokit starts Sparkle by itself when the bundle has it (`[tool.ferrokit.updates]`); these do nothing without it.
+
+**class `updates.Found`**: The feed has a newer version than this one.
+
+**class `updates.UpToDate`**: The check found nothing newer.
+
+**class `updates.ReadyOnQuit`**: The update is downloaded and checked, and installs when the app quits (Sparkle's automatic updates, or the user chose Install on Quit).
+
+**class `updates.Failed`**: A check or an update failed: the feed couldn't be read, the download or its signature was bad, the install failed.
+- `updates.available() -> bool`: Whether the app has Sparkle (it was bundled with updates).
+- `updates.check() -> None`: Checks for updates as **Check for Updates…** does: Sparkle shows its progress and what it finds.
+- `updates.check_in_background() -> None`: Checks without showing anything unless there's an update (as Sparkle's scheduled checks do). With automatic checks and downloads both on, an update is downloaded and installed when the app quits.
+- `updates.can_check() -> bool`: Whether a check can start now (there's Sparkle and none is running).
+- `updates.automatic_checks() -> bool`: Whether Sparkle checks on its schedule (daily by default). Sparkle asks the user at the second launch; this is their answer, or what the app set.
+- `updates.set_automatic_checks(on: bool) -> None`: Turns scheduled checks on or off (a setting in the app's Settings).
+- `updates.automatic_downloads() -> bool`: Whether updates found by scheduled checks download on their own and install when the app quits (only while automatic checks are on too).
+- `updates.set_automatic_downloads(on: bool) -> None`: Turns automatic downloads on or off.
+- `updates.last_check() -> datetime | None`: When Sparkle last checked, if it has.
+- `updates.on_event(f: Callable[[UpdateEvent], object]) -> None`: Calls `f` with what the updater does: `Found(version)`, `UpToDate()`, `ReadyOnQuit(version)`, `Failed(message)`. Sparkle shows its own windows for checks the user starts; this is for the app's own status (a line in Settings) and for checks. If the bundle is set up for updates but Sparkle couldn't start, `f` hears that first, as `Failed`.
+
 ## Self-checks: `ferrokit.testing`
 
 - `testing.failures() -> list[tuple[str, str]]`: Every failure reported so far (the last 100), oldest first: where it happened ("a button's action") and what (the traceback).

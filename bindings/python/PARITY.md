@@ -40,7 +40,7 @@ Statuses:
 | media | bound | `pdf_view` (path or bytes; page, page count, highlight, layout), `video_player` (file or URL; playing, time, duration, muted, loops, controls), `WebPage` and `web_view` |
 | browser | bound | `column_browser` (items with children; title, key, icon, selection, on_activate, column width) |
 | crash | planned Py7 | |
-| updates | planned Py7 | |
+| updates | bound | `ferrokit.updates`: Found, UpToDate, ReadyOnQuit, Failed (dataclasses) |
 | failure | bound | through `App(on_error=...)`, with Python's own failures |
 | filter | bound | `Filter` (rules as (key, op, value) tuples and groups, all/any/none; matches, to_sql, rules, combine), `filter_field` (text, number, choices), `filter_editor`; `show` applies one to a frame with pyarrow.compute |
 | form | bound | form (grouped or columns), section (footer), form_row (help), form_content, group_box, disclosure |
@@ -58,7 +58,7 @@ Statuses:
 | charts | bound | bar, pie (donut), line, area, scatter, histogram (bins), sparkline, heatmap, stacked and grouped bars; formats, colours, rules, selection, x selection, zoomable ranges, legend, min size, export |
 | window_ref | bound | `WindowRef`: title (get and set), size, set_size, is_open, is_key, close, bring_to_front, full screen; equality and hashing |
 | Module intents | not planned | App Intents need Swift and a compiled app; revisit with users asking |
-| Module updates | planned Py7 | |
+| Module updates | bound | `ferrokit.updates`: available, check, check_in_background, can_check, automatic checks and downloads (get and set), last_check, on_event; `ferrokit bundle` puts Sparkle in from `[tool.ferrokit.updates]` |
 | Module spotlight | planned Py7 | |
 | Module testing | partial | check, skip, finish, wait_until; controls by VoiceOver name (toolbar ones too): edit (fields and text editors), text_of, press (toolbar items too), is_enabled, exists, labels, frame, focus, focused, tab, selection; shortcut, press_sheet_button, sheet_window, ax_elements, ax_audit, dark_views, light_views; tables: table_rows, table_columns, table_row, table_selection, table_select, table_sort, table_key, table_edit, table_menu; outlines: outline_select, outline_selected; failures, timings, footprint, snapshot, scroll bench; canvases (canvases, canvas_info, canvas_click, canvas_scroll, canvas_magnify, canvas_png), click_view, hover_view, visible_labels, outline_icon_color, set_time; tabs, level indicators, tokens, path control, links, tooltips, radio state; notifications held and clicked; menu-bar extras and their panels; pdf_text |
 | Module input | planned Py4 | real clicks and keys through the event queue (`input::ready`); the checks so far drive AppKit's own entry points instead |

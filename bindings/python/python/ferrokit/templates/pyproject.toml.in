@@ -28,4 +28,11 @@ min-macos = "15.0"
 # both at once with `ferrokit bundle --notarize`:
 # sign = "Developer ID Application: Your Name (TEAMID)"
 # notary-profile = "my-profile"  # made once: xcrun notarytool store-credentials my-profile …
+
+# Updates through Sparkle 2 (Check for Updates… in the app menu; `ferrokit
+# appcast` adds each release to the feed):
+# [tool.ferrokit.updates]
+# feed = "https://example.com/myapp/appcast.xml"
+# public-key = "…"  # what Sparkle's bin/generate_keys prints
+# sparkle = "~/Developer/Sparkle-2.10.1"  # Sparkle's release, unpacked (or FERROKIT_SPARKLE)
 {{documents}}

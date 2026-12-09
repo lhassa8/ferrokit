@@ -34,12 +34,20 @@ ferrokit bundle                 # dist/Shopping List.app, signed ad hoc
 ferrokit check --bundled        # the self-checks, in the bundled app
 ferrokit notarize               # with `sign` and `notary-profile` set
 ferrokit bundle --notarize      # all of it: bundle, check the bundle, notarise
+ferrokit appcast                # add the bundled release to the Sparkle feed in updates/
 ```
 
 `bundle --notarize` sends the app to Apple only if the bundled self-checks
 pass. A document app's file types are `[[tool.ferrokit.documents]]` (name,
 extensions, and optionally role, uti, conforms-to, related, as in
 `cargo ferrokit`); the bundle registers them with the Finder.
+
+Updates go through Sparkle 2: with `[tool.ferrokit.updates]` (`feed`,
+`public-key`, `sparkle`), the bundle carries Sparkle and the app gets
+**Check for Updates…**; `ferrokit.updates` gives the app its status.
+`tests/test_updates.py` installs 1.0.0, serves 1.1.0 from this Mac, and
+checks that a wrongly signed update is refused and the right one installs
+(it needs `FERROKIT_WHEEL` and `FERROKIT_SPARKLE`).
 
 Until ferrokit is on PyPI, `bundle` needs its wheel: `ferrokit-wheel` in
 `[tool.ferrokit]`, `--wheel`, or `FERROKIT_WHEEL`. The bundle leaves out

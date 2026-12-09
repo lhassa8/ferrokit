@@ -1,5 +1,5 @@
 """Writes python/ferrokit/API.md: every public function and class of
-`ferrokit` and `ferrokit.testing` on one page, with signatures and docs,
+`ferrokit`, `ferrokit.updates` and `ferrokit.testing` on one page, with signatures and docs,
 from the type stubs and the Python modules (for people and coding agents;
 it ships in the wheel).
 
@@ -120,6 +120,12 @@ def render() -> str:
     for node in ast.parse((PACKAGE / "_aio.py").read_text()).body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name in names:
             entry(node, lines, prefix="fk.")
+    lines += ["", "## Updates through Sparkle: `ferrokit.updates`", "",
+              "`from ferrokit import updates`. Ferrokit starts Sparkle by itself when the bundle has it "
+              "(`[tool.ferrokit.updates]`); these do nothing without it.", ""]
+    for _, nodes in sections(PACKAGE / "updates.py", lambda n: not n.startswith("_")):
+        for node in nodes:
+            entry(node, lines, prefix="updates.")
     lines += ["", "## Self-checks: `ferrokit.testing`", ""]
     for _, nodes in sections(PACKAGE / "testing.py", lambda n: not n.startswith("_")):
         for node in nodes:

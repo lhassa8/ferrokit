@@ -70,10 +70,18 @@ def test_the_briefcase_project_carries_the_settings(tmp_path):
     folder = _cli.briefcase_project(_cli.Project(app), str(wheel))
     config = tomllib.loads((folder / "pyproject.toml").read_text())["tool"]["briefcase"]
     assert config["bundle"] == "dev.example" and config["license"] == "LicenseRef-Proprietary"
-    assert config["project_name"] == "todo"
+    assert config["project_name"] == "todo" and config["build"] == config["version"] == "0.1.0"
     todo = config["app"]["todo"]
     assert todo["formal_name"] == "Todo" and todo["requires"] == [str(wheel)]
     assert todo["sources"] == ["src/todo"] and (folder / "src/todo/app.py").exists()
+    built = folder / "build/todo/macos/app"
+    built.mkdir(parents=True)
+    _cli.briefcase_project(_cli.Project(app), str(wheel))
+    assert built.exists(), "the same settings keep the built app"
+    config = app / "pyproject.toml"
+    config.write_text(config.read_text().replace('version = "0.1.0"', 'version = "0.2.0"'))
+    _cli.briefcase_project(_cli.Project(app), str(wheel))
+    assert not built.exists(), "changed settings make the app afresh (Info.plist)"
     assert todo["macOS"] == {"universal_build": False, "min_os_version": "15.0",
                              "info": {"CFBundleIdentifier": "dev.example.todo"}}
 

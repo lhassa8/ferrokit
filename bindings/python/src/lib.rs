@@ -20,6 +20,7 @@ mod signal;
 mod table;
 mod tasks;
 mod text;
+mod updates;
 mod util;
 mod values;
 mod views;
@@ -81,5 +82,6 @@ fn _ferrokit(m: &Bound<'_, PyModule>) -> PyResult<()> {
     native::register(m)?;
     app::register(m)?;
     measure::register(m)?;
+    updates::register(m)?;
     Ok(())
 }

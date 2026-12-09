@@ -5,6 +5,7 @@
     ferrokit check [--bundled]
     ferrokit bundle [--sign IDENTITY] [--wheel PATH] [--notarize]
     ferrokit notarize
+    ferrokit appcast [--key-file FILE] [--out DIR]
 
 The app's settings are `[tool.ferrokit]` in its `pyproject.toml`.
 `bundle` makes the app through Briefcase (`pip install briefcase`), from a
@@ -105,6 +106,7 @@ class Project:
         if "." not in self.id:
             fail(f"[tool.ferrokit] id {self.id!r}: reverse DNS, like com.example.app")
         self.documents = [_document_type(d) for d in self.settings.get("documents", [])]
+        self.updates = _updates(self.settings.get("updates"), root)
         self.source = root / "src" / self.module
         if not (self.source / "__main__.py").exists():
             fail(f"no src/{self.module}/__main__.py: the module `{self.module}` runs as the app")
@@ -140,6 +142,58 @@ def _document_type(d: Any) -> dict[str, Any]:
     return {"name": str(d.get("name", "Document")), "extensions": list(extensions), "role": role.capitalize(),
             "uti": d.get("uti"), "conforms-to": list(d.get("conforms-to", ["public.data"])),
             "related": list(d.get("related", []))}
+
+
+class Updates:
+    """`[tool.ferrokit.updates]`: updates through Sparkle 2."""
+
+    def __init__(self, feed: str, public_key: str, sparkle: Path | None):
+        self.feed, self.public_key, self._sparkle = feed, public_key, sparkle
+
+    def sparkle(self) -> Path:
+        """Sparkle's unpacked release: FERROKIT_SPARKLE, else `sparkle`."""
+        given = os.environ.get("FERROKIT_SPARKLE")
+        folder = Path(given) if given else self._sparkle
+        if folder is None:
+            fail("updates need Sparkle 2: download it from https://github.com/sparkle-project/Sparkle/releases, "
+                 "unpack it, and set `sparkle = \"<folder>\"` under [tool.ferrokit.updates] (or FERROKIT_SPARKLE)")
+        if not (folder / "Sparkle.framework").is_dir():
+            fail(f"{folder} has no Sparkle.framework: point `sparkle` at Sparkle's unpacked release")
+        return folder
+
+    @property
+    def url_prefix(self) -> str:
+        """Where the update files go: the feed's folder."""
+        return self.feed.rsplit("/", 1)[0] + "/"
+
+    @property
+    def feed_name(self) -> str:
+        return self.feed.rsplit("/", 1)[-1] or "appcast.xml"
+
+
+UPDATE_KEYS = {"feed", "public-key", "sparkle"}
+
+
+def _updates(u: Any, root: Path) -> Updates | None:
+    if u is None:
+        return None
+    where = "[tool.ferrokit.updates]"
+    if not isinstance(u, dict):
+        fail(f"{where} is a table (feed, public-key, sparkle)")
+    unknown = set(u) - UPDATE_KEYS
+    if unknown:
+        fail(f"{where}: unknown {', '.join(sorted(unknown))} (known: {', '.join(sorted(UPDATE_KEYS))})")
+    feed = str(u.get("feed", "")).strip()
+    if not feed:
+        fail(f"{where} needs `feed`: the appcast's URL, as https://example.com/myapp/appcast.xml")
+    if not feed.startswith(("https://", "http://127.0.0.1", "http://localhost")):
+        fail(f"updates: the feed {feed} must be https:// (macOS refuses plain http)")
+    key = str(u.get("public-key", "")).strip()
+    if not key:
+        fail(f"{where} needs `public-key`: run Sparkle's bin/generate_keys once and copy the key it prints")
+    sparkle = u.get("sparkle")
+    folder = (Path(sparkle).expanduser() if sparkle.startswith("~") else root / sparkle) if sparkle else None
+    return Updates(feed, key, folder)
 
 
 def _source_env(project: Project) -> dict[str, str]:
@@ -270,6 +324,9 @@ def briefcase_project(project: Project, wheel: str | None) -> Path:
         f"project_name = {_toml(project.project.get('name') or project.module.replace('_', '-'))}",
         f"bundle = {_toml(bundle)}",
         f"version = {_toml(project.project.get('version', '0.1.0'))}",
+        # CFBundleVersion: the version, as cargo ferrokit sets it (Briefcase's
+        # default, 1, would keep Sparkle from seeing any update as newer).
+        f"build = {_toml(project.project.get('version', '0.1.0'))}",
         f"license = {_toml(_license(project))}",
         "",
         f"[tool.briefcase.app.{app_key}]",
@@ -289,9 +346,19 @@ def briefcase_project(project: Project, wheel: str | None) -> Path:
         # Briefcase names the bundle `<bundle>.<app>`; the id given wins.
         f'info."CFBundleIdentifier" = {_toml(project.id)}',
     ]
-    lines += [f"info.{_toml(k)} = {_toml(v)}" for k, v in document_info(project.documents).items()]
+    info = document_info(project.documents)
+    if project.updates:
+        # Sparkle's settings: where to look, and the key updates are signed with.
+        info |= {"SUFeedURL": _xml(project.updates.feed), "SUPublicEDKey": _xml(project.updates.public_key)}
+    lines += [f"info.{_toml(k)} = {_toml(v)}" for k, v in info.items()]
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "pyproject.toml").write_text("\n".join(lines) + "\n")
+    config, text = folder / "pyproject.toml", "\n".join(lines) + "\n"
+    if config.exists() and config.read_text() != text:
+        # `briefcase update` leaves Info.plist as `create` wrote it (the
+        # version, the document types, the feed): settings changed, so the
+        # app is made afresh.
+        shutil.rmtree(folder / "build" / app_key, ignore_errors=True)
+    config.write_text(text)
     return folder
 
 
@@ -347,6 +414,26 @@ def thin(app: Path, arch: str) -> int:
     return saved
 
 
+def add_sparkle(app: Path, sparkle: Path, identity: str, entitlements: Path) -> None:
+    """Puts Sparkle.framework into the packaged `app` and signs it as
+    Sparkle's docs do: its own programs first, inside out, the Downloader
+    keeping its entitlements; then the app again, which seals them.
+    (Briefcase would sign them all with the app's entitlements.)"""
+    framework = app / "Contents" / "Frameworks" / "Sparkle.framework"
+    if framework.exists():
+        shutil.rmtree(framework)
+    subprocess.check_call(["ditto", str(sparkle / "Sparkle.framework"), str(framework)])
+    adhoc = identity == "-"
+    base = ["codesign", "--force", "--sign", identity, *([] if adhoc else ["--options", "runtime", "--timestamp"])]
+    versions = framework / "Versions" / "B"
+    for part, keep in ((versions / "XPCServices" / "Installer.xpc", False),
+                       (versions / "XPCServices" / "Downloader.xpc", True),
+                       (versions / "Autoupdate", False), (versions / "Updater.app", False), (framework, False)):
+        subprocess.check_call([*base, *(["--preserve-metadata=entitlements"] if keep else []), str(part)],
+                              stderr=subprocess.DEVNULL)
+    subprocess.check_call([*base, "--entitlements", str(entitlements), str(app)], stderr=subprocess.DEVNULL)
+
+
 def _briefcase() -> list[str]:
     try:
         import briefcase  # noqa: F401
@@ -385,6 +472,10 @@ def bundle(project: Project, sign: str | None, wheel: str | None, notarizing: bo
             print(f"· thinned to {_machine()}: {saved / 1e6:.0f} MB less", flush=True)
     step("package", "macOS", "app", "-p", "zip",
          *(["--identity", identity, "--no-notarize"] if identity else ["--adhoc-sign"]))
+    if project.updates:
+        sparkle = project.updates.sparkle()
+        add_sparkle(built, sparkle, identity or "-", built.parent / "Entitlements.plist")
+        print(f"· added Sparkle from {sparkle}", flush=True)
     # Briefcase's own zip of the app isn't needed: dist/ gets the app itself.
     shutil.rmtree(folder / "dist", ignore_errors=True)
     dist = project.app
@@ -419,6 +510,54 @@ def notarize(project: Project) -> None:
     print(f"Notarised and stapled: {app.relative_to(project.root)}, zipped as {archive.relative_to(project.root)}.")
 
 
+# ---- appcast ----
+
+def _plist(app: Path, key: str) -> str | None:
+    out = subprocess.run(["plutil", "-extract", key, "raw", "-o", "-", str(app / "Contents" / "Info.plist")],
+                         capture_output=True, text=True)
+    return out.stdout.strip() if out.returncode == 0 else None
+
+
+def appcast(project: Project, key_file: str | None, out: str | None) -> Path:
+    """Zips the bundled app into the updates folder and writes (or brings up
+    to date) the feed there with Sparkle's generate_appcast, which signs
+    each update with the private key (from the keychain, or `key_file`)."""
+    u = project.updates
+    if u is None:
+        fail("no updates set up: add [tool.ferrokit.updates] with `feed`, `public-key` and `sparkle`")
+    sparkle = u.sparkle()
+    app = project.app
+    project.binary()
+    key = _plist(app, "SUPublicEDKey")
+    if key is None:
+        fail(f"{app.name} has no update settings: run `ferrokit bundle` again")
+    if key != u.public_key:
+        fail(f"{app.name} was bundled with another public key: run `ferrokit bundle` again")
+    if not (app / "Contents" / "Frameworks" / "Sparkle.framework").is_dir():
+        fail(f"{app.name} has no Sparkle.framework: run `ferrokit bundle` again")
+    version = _plist(app, "CFBundleShortVersionString") or "0"
+    folder = Path(out) if out else project.root / "updates"
+    folder.mkdir(parents=True, exist_ok=True)
+    archive = folder / f"{'-'.join(project.name.split())}-{version}.zip"
+    if archive.exists():
+        fail(f"{archive} is already there: each update needs a higher version (`version` in [project])")
+    signature = subprocess.run(["codesign", "-dv", str(app)], capture_output=True, text=True).stderr
+    if "Signature=adhoc" in signature:
+        print(f"· note: {app.name} is signed ad hoc: other Macs refuse it; release with `ferrokit bundle --notarize`",
+              file=sys.stderr)
+    subprocess.check_call(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app), str(archive)])
+    feed = folder / u.feed_name
+    command = [str(sparkle / "bin" / "generate_appcast"), *(["--ed-key-file", key_file] if key_file else []),
+               "--download-url-prefix", u.url_prefix, "-o", str(feed), str(folder)]
+    if subprocess.call(command) != 0:
+        # A zip without a feed entry would be skipped next time: take it back.
+        archive.unlink()
+        fail("Sparkle's generate_appcast failed")
+    print(f"Wrote {feed}: upload the new files in {folder} ({archive.name}, {feed.name} and any .delta files) "
+          f"to {u.url_prefix}")
+    return feed
+
+
 # ---- the command line ----
 
 def main(argv: list[str] | None = None) -> None:
@@ -438,6 +577,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--notarize", action="store_true",
                    help="then run the bundled self-checks, and notarise and staple the app if they pass")
     commands.add_parser("notarize", help="notarise and staple dist/<Name>.app")
+    p = commands.add_parser("appcast", help="add dist/<Name>.app to the Sparkle feed in updates/")
+    p.add_argument("--key-file", help="the private key's file (by default the keychain's, from generate_keys)")
+    p.add_argument("--out", help="the updates folder (updates/ by default)")
     args = parser.parse_args(argv)
     try:
         if args.command == "new":
@@ -458,6 +600,8 @@ def main(argv: list[str] | None = None) -> None:
                 notarize(project)
         elif args.command == "notarize":
             notarize(project)
+        elif args.command == "appcast":
+            appcast(project, args.key_file, args.out)
     except Fail as e:
         print(f"ferrokit: {e}", file=sys.stderr)
         sys.exit(2)
