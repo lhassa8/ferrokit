@@ -279,7 +279,7 @@ def document_info(documents: list[dict[str, Any]]) -> dict[str, Any]:
     return info
 
 
-def _requires(project: Project, wheel: str | None) -> list[str]:
+def _requires(project: Project, wheel: str | None, universal: bool = False) -> list[str]:
     wheel = wheel or project.settings.get("ferrokit-wheel") or os.environ.get("FERROKIT_WHEEL")
     out = []
     for dep in project.project.get("dependencies", []):
@@ -288,6 +288,9 @@ def _requires(project: Project, wheel: str | None) -> list[str]:
             path = (project.root / wheel).resolve()
             if not path.exists():
                 fail(f"the ferrokit wheel {path} doesn't exist")
+            if universal and "universal2" not in path.name:
+                fail(f"a universal app needs a universal2 ferrokit wheel; {path.name} is for one architecture "
+                     "(maturin build --target universal2-apple-darwin)")
             out.append(str(path))
         elif name == "ferrokit":
             fail("ferrokit isn't on PyPI yet: give its wheel (`ferrokit-wheel` in [tool.ferrokit], "
@@ -382,6 +385,7 @@ def briefcase_project(project: Project, wheel: str | None, store: Store | None =
     """Writes the Briefcase project for the app under build/ferrokit (its
     sources copied in) and returns its folder."""
     s = project.settings
+    universal = bool(store) or bool(s.get("universal", False))
     bundle = project.id.rsplit(".", 1)[0]
     app_key = project.module
     folder = project.root / "build" / "ferrokit"
@@ -405,7 +409,7 @@ def briefcase_project(project: Project, wheel: str | None, store: Store | None =
         f"formal_name = {_toml(project.name)}",
         f"description = {_toml(project.project.get('description') or project.name)}",
         f"sources = {_toml(['src/' + project.module])}",
-        f"requires = {_toml(_requires(project, wheel))}",
+        f"requires = {_toml(_requires(project, wheel, universal))}",
     ]
     if s.get("icon"):
         icon = (project.root / s["icon"]).resolve()
@@ -414,7 +418,7 @@ def briefcase_project(project: Project, wheel: str | None, store: Store | None =
         "",
         f"[tool.briefcase.app.{app_key}.macOS]",
         # The App Store takes universal apps only.
-        f"universal_build = {_toml(bool(store) or bool(s.get('universal', False)))}",
+        f"universal_build = {_toml(universal)}",
         f"min_os_version = {_toml(str(s.get('min-macos', '15.0')))}",
         # Briefcase names the bundle `<bundle>.<app>`; the id given wins.
         f'info."CFBundleIdentifier" = {_toml(project.id)}',

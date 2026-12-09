@@ -19,7 +19,8 @@ min-macos = "15.0"
 # icon = "icon.png"
 # Python's library leaves out its tests, IDLE, Tk and ensurepip; to keep any:
 # keep-stdlib = ["tkinter"]
-# Intel Macs too: every dependency then needs universal2 wheels.
+# Intel Macs too: dependencies are installed for both and merged (about twice
+# their size); a ferrokit wheel given as a file must be universal2.
 # universal = true
 # Until ferrokit is on PyPI, the wheel to bundle (a path relative to this file
 # works, e.g. a wheels/ folder beside it):

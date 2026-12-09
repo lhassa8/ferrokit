@@ -58,3 +58,38 @@ jobs:
         with:
           name: ferrokit-wheels
           path: bindings/python/dist/*.whl
+
+  # Shipping (Py7): `ferrokit bundle` through Briefcase with the wheel built
+  # above, the App Store build (a dry run, sandboxed, universal) with its
+  # self-checks in the bundle, and Sparkle updates end to end (1.0.0 → 1.1.0
+  # served from the runner; a wrongly signed update refused), plain and
+  # sandboxed.
+  ship:
+    needs: wheels
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: ferrokit-wheels
+          path: wheels
+      - name: A venv with the wheel, Briefcase and pytest
+        run: |
+          uv venv -p 3.14 .venv
+          WHEEL=$(ls wheels/ferrokit-*-abi3-*.whl)
+          VIRTUAL_ENV=$PWD/.venv uv pip install "$WHEEL" briefcase pytest
+          echo "FERROKIT_WHEEL=$PWD/$WHEEL" >> "$GITHUB_ENV"
+      - name: Sparkle 2.10.1
+        run: |
+          mkdir -p "$RUNNER_TEMP/sparkle"
+          curl -sSfL https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz | tar -xJ -C "$RUNNER_TEMP/sparkle"
+          echo "FERROKIT_SPARKLE=$RUNNER_TEMP/sparkle" >> "$GITHUB_ENV"
+      - name: Bundling, the App Store dry run and Sparkle updates
+        working-directory: bindings/python
+        run: ../../.venv/bin/python -m pytest -q -rs tests/test_cli.py tests/test_updates.py
+        timeout-minutes: 30

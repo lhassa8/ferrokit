@@ -60,6 +60,16 @@ app.run(on_launch=launch)
 '''
 
 
+def openssl() -> str:
+    """An openssl that makes Ed25519 keys: OPENSSL, Homebrew's OpenSSL 3 (on
+    GitHub's Mac runners), else the PATH's (macOS's own LibreSSL can't)."""
+    for candidate in (os.environ.get("OPENSSL"), "/opt/homebrew/opt/openssl@3/bin/openssl",
+                      "/usr/local/opt/openssl@3/bin/openssl"):
+        if candidate and Path(candidate).exists():
+            return candidate
+    return "openssl"
+
+
 def keys(folder: Path) -> tuple[str, dict[str, Path]]:
     """An Ed25519 key pair and a wrong one: the good public key, and each
     private key in the file format generate_appcast takes."""
@@ -67,14 +77,14 @@ def keys(folder: Path) -> tuple[str, dict[str, Path]]:
     public = ""
     for name in ("good", "bad"):
         pem = folder / f"{name}.pem"
-        if subprocess.run(["openssl", "genpkey", "-algorithm", "ed25519", "-out", str(pem)],
+        if subprocess.run([openssl(), "genpkey", "-algorithm", "ed25519", "-out", str(pem)],
                           capture_output=True).returncode != 0:
             pytest.skip("this openssl can't make Ed25519 keys")
-        der = subprocess.run(["openssl", "pkey", "-in", str(pem), "-outform", "DER"], capture_output=True).stdout
+        der = subprocess.run([openssl(), "pkey", "-in", str(pem), "-outform", "DER"], capture_output=True).stdout
         files[name] = folder / f"{name}.txt"
         files[name].write_text(base64.b64encode(der[-32:]).decode())
         if name == "good":
-            pub = subprocess.run(["openssl", "pkey", "-in", str(pem), "-pubout", "-outform", "DER"],
+            pub = subprocess.run([openssl(), "pkey", "-in", str(pem), "-pubout", "-outform", "DER"],
                                  capture_output=True).stdout
             public = base64.b64encode(pub[-32:]).decode()
     return public, files

@@ -152,8 +152,12 @@ def test_the_app_store_build_needs_the_sandbox_and_a_category_then_sets_them(tmp
     assert "numbers and dots" in cli("bundle", "--app-store", "--dry-run", "--build", "1a", cwd=app).stderr
     project = _cli.Project(app)
     store = _cli.Store(project, "42", dry_run=True)
+    arm = tmp_path / "ferrokit-0.0.1-cp311-abi3-macosx_15_0_arm64.whl"
+    arm.write_bytes(b"")
+    with pytest.raises(_cli.Fail, match="universal2 ferrokit wheel"):
+        _cli.briefcase_project(project, str(arm), store)
     assert store.identity is None and len(store.notes) == 3
-    wheel = tmp_path / "ferrokit.whl"
+    wheel = tmp_path / "ferrokit-0.0.1-cp311-abi3-macosx_15_0_universal2.whl"
     wheel.write_bytes(b"")
     folder = _cli.briefcase_project(project, str(wheel), store)
     config_out = tomllib.loads((folder / "pyproject.toml").read_text())["tool"]["briefcase"]
@@ -177,3 +181,27 @@ def test_bundle_makes_a_signed_trimmed_app_that_checks_itself(tmp_path):
     assert not list(bundle.glob("Contents/Frameworks/Python.framework/Versions/*/lib/python3.*/test"))
     checked = cli("check", "--bundled", cwd=app)
     assert checked.returncode == 0 and "[check] done, 0 failed" in checked.stderr
+
+
+@pytest.mark.skipif("universal2" not in os.environ.get("FERROKIT_WHEEL", ""),
+                    reason="FERROKIT_WHEEL: a universal2 ferrokit wheel (the App Store takes universal apps)")
+def test_an_app_store_dry_run_is_universal_sandboxed_and_checks_itself(tmp_path):
+    pytest.importorskip("briefcase")
+    cli("new", "Todo", "--id", "dev.ferrokit.store-dry-run", cwd=tmp_path)
+    app = tmp_path / "todo"
+    config = app / "pyproject.toml"
+    config.write_text(config.read_text().replace(
+        'min-macos = "15.0"', 'min-macos = "15.0"\nsandbox = true\ncategory = "public.app-category.productivity"'))
+    made = cli("bundle", "--app-store", "--dry-run", "--build", "7", cwd=app)
+    assert made.returncode == 0, made.stdout + made.stderr
+    bundle = app / "dist/Todo.app"
+    archs = subprocess.run(["lipo", "-archs", str(bundle / "Contents/MacOS/Todo")], capture_output=True, text=True)
+    assert sorted(archs.stdout.split()) == ["arm64", "x86_64"]
+    entitlements = subprocess.run(["codesign", "-d", "--entitlements", "-", str(bundle)], capture_output=True,
+                                  text=True).stdout
+    assert "com.apple.security.app-sandbox" in entitlements
+    version = subprocess.run(["plutil", "-extract", "CFBundleVersion", "raw", "-o", "-",
+                              str(bundle / "Contents/Info.plist")], capture_output=True, text=True).stdout.strip()
+    assert version == "7" and (app / "dist/Todo.pkg").exists()
+    checked = cli("check", "--bundled", cwd=app)
+    assert checked.returncode == 0 and "[check] done, 0 failed" in checked.stderr, checked.stderr

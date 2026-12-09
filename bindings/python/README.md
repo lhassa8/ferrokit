@@ -59,7 +59,9 @@ checks that a wrongly signed update is refused and the right one installs
 Until ferrokit is on PyPI, `bundle` needs its wheel: `ferrokit-wheel` in
 `[tool.ferrokit]`, `--wheel`, or `FERROKIT_WHEEL`. The bundle leaves out
 Python's tests, IDLE, Tk and ensurepip, and is thinned to the Mac's
-architecture unless `universal = true`. The template app comes to 58 MB
+architecture unless `universal = true`, which installs each dependency for
+both architectures and merges them (a ferrokit wheel file must be
+universal2). The template app comes to 58 MB
 (18 MB zipped).
 
 ## Working on it
