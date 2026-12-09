@@ -4,6 +4,7 @@
     ferrokit run [--bundled]
     ferrokit check [--bundled]
     ferrokit bundle [--sign IDENTITY] [--wheel PATH] [--notarize]
+    ferrokit bundle --app-store [--build NUMBER] [--dry-run] [--wheel PATH]
     ferrokit notarize
     ferrokit appcast [--key-file FILE] [--out DIR]
 
@@ -306,7 +307,78 @@ def _license(project: Project) -> str:
     return "LicenseRef-Proprietary"
 
 
-def briefcase_project(project: Project, wheel: str | None) -> Path:
+def sandbox_entitlements(network: bool) -> dict[str, Any]:
+    """The App Sandbox, as cargo ferrokit sets it: files the user chooses,
+    bookmarks to reopen them, and outgoing connections with `network`."""
+    keys = {"com.apple.security.app-sandbox": True, "com.apple.security.files.user-selected.read-write": True,
+            "com.apple.security.files.bookmarks.app-scope": True}
+    if network:
+        keys["com.apple.security.network.client"] = True
+    return keys
+
+
+class Store:
+    """`bundle --app-store`: the Mac App Store's identities and profile
+    (all optional in a dry run, which signs ad hoc)."""
+
+    def __init__(self, project: Project, build: str | None, dry_run: bool):
+        s = project.settings
+        self.dry_run = dry_run
+        self.notes: list[str] = []
+        if not s.get("sandbox"):
+            fail("the Mac App Store needs the App Sandbox: set `sandbox = true` in [tool.ferrokit]")
+        if not s.get("category"):
+            fail("the Mac App Store needs a category: set `category = \"public.app-category.…\"` in [tool.ferrokit]")
+        if build is not None and not re.fullmatch(r"\d+(\.\d+)*", build):
+            fail(f"--build {build}: numbers and dots, as 42 or 1.2.42")
+        self.build = build
+
+        def needed(what: str, key: str) -> str | None:
+            value = s.get(key)
+            if value:
+                return str(value)
+            message = f"the Mac App Store needs {what}: set `{key}` in [tool.ferrokit]"
+            if not dry_run:
+                fail(message)
+            self.notes.append(message)
+            return None
+        self.sign = needed("an Apple Distribution identity", "app-store-sign")
+        self.installer = needed("an installer identity", "installer-sign")
+        path = needed("a provisioning profile", "provisioning-profile")
+        self.profile = (project.root / path).expanduser() if path else None
+        self.ids: dict[str, str] = {}
+        if self.profile:
+            app, team = read_profile(self.profile, project.id)
+            self.ids = {"com.apple.application-identifier": app, "com.apple.developer.team-identifier": team}
+
+    @property
+    def identity(self) -> str | None:
+        """What signs the app: the Apple Distribution identity, or ad hoc in
+        a dry run (None)."""
+        return None if self.dry_run else self.sign
+
+
+def read_profile(path: Path, bundle_id: str) -> tuple[str, str]:
+    """A Mac App Store provisioning profile's application identifier and
+    team, checked against the app's id."""
+    import plistlib
+    decoded = subprocess.run(["security", "cms", "-D", "-i", str(path)], capture_output=True)
+    if decoded.returncode != 0:
+        fail(f"{path} isn't a provisioning profile")
+    profile = plistlib.loads(decoded.stdout)
+    entitlements = profile.get("Entitlements", {})
+    app = entitlements.get("com.apple.application-identifier") or entitlements.get("application-identifier", "")
+    team = entitlements.get("com.apple.developer.team-identifier", "")
+    platforms = profile.get("Platform", [])
+    if platforms and "OSX" not in platforms:
+        fail(f"{path} is a profile for {', '.join(platforms)}, not macOS: make a Mac App Store profile "
+             "at developer.apple.com")
+    if app != f"{team}.{bundle_id}":
+        fail(f"{path} is for {app}, but this app is {team}.{bundle_id}: make a profile for this bundle id (or fix `id`)")
+    return app, team
+
+
+def briefcase_project(project: Project, wheel: str | None, store: Store | None = None) -> Path:
     """Writes the Briefcase project for the app under build/ferrokit (its
     sources copied in) and returns its folder."""
     s = project.settings
@@ -326,7 +398,7 @@ def briefcase_project(project: Project, wheel: str | None) -> Path:
         f"version = {_toml(project.project.get('version', '0.1.0'))}",
         # CFBundleVersion: the version, as cargo ferrokit sets it (Briefcase's
         # default, 1, would keep Sparkle from seeing any update as newer).
-        f"build = {_toml(project.project.get('version', '0.1.0'))}",
+        f"build = {_toml((store and store.build) or project.project.get('version', '0.1.0'))}",
         f"license = {_toml(_license(project))}",
         "",
         f"[tool.briefcase.app.{app_key}]",
@@ -341,16 +413,31 @@ def briefcase_project(project: Project, wheel: str | None) -> Path:
     lines += [
         "",
         f"[tool.briefcase.app.{app_key}.macOS]",
-        f"universal_build = {_toml(bool(s.get('universal', False)))}",
+        # The App Store takes universal apps only.
+        f"universal_build = {_toml(bool(store) or bool(s.get('universal', False)))}",
         f"min_os_version = {_toml(str(s.get('min-macos', '15.0')))}",
         # Briefcase names the bundle `<bundle>.<app>`; the id given wins.
         f'info."CFBundleIdentifier" = {_toml(project.id)}',
     ]
     info = document_info(project.documents)
-    if project.updates:
+    if s.get("category"):
+        info["LSApplicationCategoryType"] = _xml(str(s["category"]))
+    entitlements: dict[str, Any] = sandbox_entitlements(bool(s.get("network"))) if s.get("sandbox") else {}
+    if project.updates and not store:
         # Sparkle's settings: where to look, and the key updates are signed with.
         info |= {"SUFeedURL": _xml(project.updates.feed), "SUPublicEDKey": _xml(project.updates.public_key)}
+        if s.get("sandbox"):
+            # Sandboxed, Sparkle installs (and downloads, without network
+            # access) through its XPC services, which the app reaches by name.
+            info["SUEnableInstallerLauncherService"] = True
+            if not s.get("network"):
+                info["SUEnableDownloaderService"] = True
+            entitlements["com.apple.security.temporary-exception.mach-lookup.global-name"] = [
+                f"{project.id}-spks", f"{project.id}-spki"]
+    if store:
+        entitlements |= store.ids
     lines += [f"info.{_toml(k)} = {_toml(v)}" for k, v in info.items()]
+    lines += [f"entitlement.{_toml(k)} = {_toml(v)}" for k, v in entitlements.items()]
     folder.mkdir(parents=True, exist_ok=True)
     config, text = folder / "pyproject.toml", "\n".join(lines) + "\n"
     if config.exists() and config.read_text() != text:
@@ -442,15 +529,16 @@ def _briefcase() -> list[str]:
     return [sys.executable, "-m", "briefcase"]
 
 
-def bundle(project: Project, sign: str | None, wheel: str | None, notarizing: bool = False) -> Path:
-    identity = sign or project.settings.get("sign")
+def bundle(project: Project, sign: str | None, wheel: str | None, notarizing: bool = False,
+           store: Store | None = None) -> Path:
+    identity = store.identity if store else sign or project.settings.get("sign")
     if notarizing:
         # Fail before the build, not after it.
         if not identity or not identity.startswith("Developer ID Application"):
             fail("--notarize needs a Developer ID: `sign = \"Developer ID Application: …\"` in [tool.ferrokit], or --sign")
         if not project.settings.get("notary-profile"):
             fail("--notarize needs `notary-profile` in [tool.ferrokit] (made once: xcrun notarytool store-credentials …)")
-    folder = briefcase_project(project, wheel)
+    folder = briefcase_project(project, wheel, store)
     tool = _briefcase()
 
     def step(*args: str) -> None:
@@ -466,13 +554,17 @@ def bundle(project: Project, sign: str | None, wheel: str | None, notarizing: bo
     step("build", "macOS", "app")
     trimmed = trim_stdlib(built, set(project.settings.get("keep-stdlib", [])))
     print(f"· left out of Python's library: {', '.join(trimmed) or 'nothing'}", flush=True)
-    if not project.settings.get("universal", False):
+    if not store and not project.settings.get("universal", False):
         saved = thin(built, _machine())
         if saved:
             print(f"· thinned to {_machine()}: {saved / 1e6:.0f} MB less", flush=True)
+    if store and store.profile:
+        shutil.copy(store.profile, built / "Contents" / "embedded.provisionprofile")
     step("package", "macOS", "app", "-p", "zip",
          *(["--identity", identity, "--no-notarize"] if identity else ["--adhoc-sign"]))
-    if project.updates:
+    if project.updates and store:
+        print("· the Mac App Store updates the app: Sparkle and the feed are left out", flush=True)
+    elif project.updates:
         sparkle = project.updates.sparkle()
         add_sparkle(built, sparkle, identity or "-", built.parent / "Entitlements.plist")
         print(f"· added Sparkle from {sparkle}", flush=True)
@@ -485,7 +577,29 @@ def bundle(project: Project, sign: str | None, wheel: str | None, notarizing: bo
     # ditto keeps the signature's extended attributes and symbolic links.
     subprocess.check_call(["ditto", str(built), str(dist)])
     print(f"Made {dist.relative_to(project.root)} ({'signed by ' + identity if identity else 'ad hoc signed'}).")
+    if store:
+        package(project, dist, store)
     return dist
+
+
+def package(project: Project, app: Path, store: Store) -> Path:
+    """The installer package App Store Connect takes, signed with the
+    installer identity (unsigned in a dry run)."""
+    pkg = app.with_suffix(".pkg")
+    pkg.unlink(missing_ok=True)
+    sign = [] if store.dry_run or not store.installer else ["--sign", store.installer]
+    if subprocess.call(["productbuild", "--component", str(app), "/Applications", *sign, str(pkg)],
+                       stdout=subprocess.DEVNULL) != 0:
+        fail("productbuild failed")
+    if store.dry_run:
+        print("· dry run: the app is signed ad hoc and the package unsigned; with your identities they'd be "
+              f"signed by {store.sign or '<app-store-sign>'} and {store.installer or '<installer-sign>'}")
+        for note in store.notes:
+            print(f"· note: {note}")
+    else:
+        print("· upload it with Transporter (from the Mac App Store), or `xcrun altool --upload-package …`")
+    print(f"Made {pkg.relative_to(project.root)}.")
+    return pkg
 
 
 # ---- notarize ----
@@ -576,6 +690,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--wheel", help="the ferrokit wheel to bundle")
     p.add_argument("--notarize", action="store_true",
                    help="then run the bundled self-checks, and notarise and staple the app if they pass")
+    p.add_argument("--app-store", action="store_true",
+                   help="for the Mac App Store: universal, sandboxed, with its profile, in a signed .pkg")
+    p.add_argument("--build", help="with --app-store: the build number (each upload needs a higher one)")
+    p.add_argument("--dry-run", action="store_true",
+                   help="with --app-store: sign ad hoc and leave the package unsigned")
     commands.add_parser("notarize", help="notarise and staple dist/<Name>.app")
     p = commands.add_parser("appcast", help="add dist/<Name>.app to the Sparkle feed in updates/")
     p.add_argument("--key-file", help="the private key's file (by default the keychain's, from generate_keys)")
@@ -591,7 +710,12 @@ def main(argv: list[str] | None = None) -> None:
         if args.command == "check":
             sys.exit(check(project, args.bundled))
         if args.command == "bundle":
-            bundle(project, args.sign, args.wheel, args.notarize)
+            if (args.build or args.dry_run) and not args.app_store:
+                fail("--build and --dry-run go with --app-store")
+            if args.app_store and (args.notarize or args.sign):
+                fail("--app-store signs with `app-store-sign`; it doesn't take --sign or --notarize")
+            store = Store(project, args.build, args.dry_run) if args.app_store else None
+            bundle(project, args.sign, args.wheel, args.notarize, store)
             if args.notarize:
                 # Apple keeps what it notarises: send only an app that works.
                 print("· running the bundled app's self-checks", flush=True)

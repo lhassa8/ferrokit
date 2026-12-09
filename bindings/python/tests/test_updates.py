@@ -86,9 +86,12 @@ def test_without_sparkle_updates_do_nothing():
 
 @pytest.mark.skipif(not os.environ.get("FERROKIT_WHEEL"), reason="FERROKIT_WHEEL: a ferrokit wheel to bundle")
 @pytest.mark.skipif(sparkle() is None, reason="no Sparkle (FERROKIT_SPARKLE, or target/sparkle-<version>)")
-def test_an_update_installs_and_a_wrongly_signed_one_is_refused(tmp_path):
+@pytest.mark.parametrize("sandboxed", [False, True], ids=["plain", "sandboxed"])
+def test_an_update_installs_and_a_wrongly_signed_one_is_refused(tmp_path, sandboxed):
+    """Sandboxed, Sparkle installs (and downloads, without network access)
+    through its XPC services."""
     pytest.importorskip("briefcase")
-    app_id = "dev.ferrokit.python-update-test"
+    app_id = "dev.ferrokit.python-update-test" + ("-sandboxed" if sandboxed else "")
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -106,6 +109,8 @@ def test_an_update_installs_and_a_wrongly_signed_one_is_refused(tmp_path):
     (app / "src/update_test/app.py").write_text(APP)
     (app / "src/update_test/__main__.py").write_text("from . import app  # noqa: F401\n")
     config = app / "pyproject.toml"
+    if sandboxed:
+        config.write_text(config.read_text().replace('min-macos = "15.0"', 'min-macos = "15.0"\nsandbox = true'))
     config.write_text(config.read_text().replace('version = "0.1.0"', 'version = "1.0.0"') +
                       f'\n[tool.ferrokit.updates]\nfeed = "http://127.0.0.1:{port}/appcast.xml"\n'
                       f'public-key = "{public}"\nsparkle = "{sparkle()}"\n')
@@ -135,6 +140,10 @@ def test_an_update_installs_and_a_wrongly_signed_one_is_refused(tmp_path):
     assert after_bad == "1.0.0" and "[update] Failed(" in bad_log, bad_log
     assert after_good == "1.1.0" and "[update] ReadyOnQuit(version='1.1.0')" in good_log, good_log
     assert subprocess.run(["codesign", "--verify", "--strict", "--deep", str(installed)]).returncode == 0
+    sandbox = subprocess.run(["codesign", "-d", "--entitlements", "-", str(installed)], capture_output=True,
+                             text=True).stdout
+    assert ("com.apple.security.app-sandbox" in sandbox) == sandboxed
+    # (The sandboxed run's container stays: macOS protects it; later runs reuse it.)
 
 
 def updates_in(app: Path) -> tuple[str, bool]:

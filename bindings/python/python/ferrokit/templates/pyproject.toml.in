@@ -29,6 +29,16 @@ min-macos = "15.0"
 # sign = "Developer ID Application: Your Name (TEAMID)"
 # notary-profile = "my-profile"  # made once: xcrun notarytool store-credentials my-profile …
 
+# The App Sandbox (needed for the Mac App Store): files the user chooses, and
+# bookmarks to reopen them. With it, `network = true` allows outgoing connections.
+# sandbox = true
+# network = true
+# category = "public.app-category.productivity"  # the App Store's (and the Finder's)
+# For `ferrokit bundle --app-store` (a universal app in a .pkg for App Store Connect):
+# app-store-sign = "Apple Distribution: Your Name (TEAMID)"
+# installer-sign = "3rd Party Mac Developer Installer: Your Name (TEAMID)"
+# provisioning-profile = "MyApp.provisionprofile"  # from developer.apple.com
+
 # Updates through Sparkle 2 (Check for Updates… in the app menu; `ferrokit
 # appcast` adds each release to the feed):
 # [tool.ferrokit.updates]

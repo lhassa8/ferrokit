@@ -35,7 +35,14 @@ ferrokit check --bundled        # the self-checks, in the bundled app
 ferrokit notarize               # with `sign` and `notary-profile` set
 ferrokit bundle --notarize      # all of it: bundle, check the bundle, notarise
 ferrokit appcast                # add the bundled release to the Sparkle feed in updates/
+ferrokit bundle --app-store     # universal, sandboxed, in a .pkg for App Store Connect
 ```
+
+`bundle --app-store` needs `sandbox = true`, a `category`, and the App
+Store's identities and profile (`app-store-sign`, `installer-sign`,
+`provisioning-profile`); `--dry-run` signs ad hoc and leaves the package
+unsigned, and `ferrokit check --bundled` then runs the self-checks in the
+sandbox. It needs a universal2 ferrokit wheel.
 
 `bundle --notarize` sends the app to Apple only if the bundled self-checks
 pass. A document app's file types are `[[tool.ferrokit.documents]]` (name,

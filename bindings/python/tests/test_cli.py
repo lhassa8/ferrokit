@@ -139,6 +139,32 @@ def test_bundle_notarize_needs_a_developer_id_before_it_builds(tmp_path):
     assert not (app / "build").exists()
 
 
+def test_the_app_store_build_needs_the_sandbox_and_a_category_then_sets_them(tmp_path):
+    cli("new", "Todo", "--id", "dev.example.todo", cwd=tmp_path)
+    app = tmp_path / "todo"
+    assert "needs the App Sandbox" in cli("bundle", "--app-store", cwd=app).stderr
+    assert "go with --app-store" in cli("bundle", "--dry-run", cwd=app).stderr
+    config = app / "pyproject.toml"
+    config.write_text(config.read_text().replace('min-macos = "15.0"', 'min-macos = "15.0"\nsandbox = true'))
+    assert "needs a category" in cli("bundle", "--app-store", cwd=app).stderr
+    config.write_text(config.read_text().replace("\nsandbox = true", '\nsandbox = true\ncategory = "public.app-category.productivity"'))
+    assert "an Apple Distribution identity" in cli("bundle", "--app-store", cwd=app).stderr
+    assert "numbers and dots" in cli("bundle", "--app-store", "--dry-run", "--build", "1a", cwd=app).stderr
+    project = _cli.Project(app)
+    store = _cli.Store(project, "42", dry_run=True)
+    assert store.identity is None and len(store.notes) == 3
+    wheel = tmp_path / "ferrokit.whl"
+    wheel.write_bytes(b"")
+    folder = _cli.briefcase_project(project, str(wheel), store)
+    config_out = tomllib.loads((folder / "pyproject.toml").read_text())["tool"]["briefcase"]
+    todo = config_out["app"]["todo"]["macOS"]
+    assert config_out["build"] == "42" and todo["universal_build"] is True
+    assert todo["info"]["LSApplicationCategoryType"] == "public.app-category.productivity"
+    assert todo["entitlement"] == {"com.apple.security.app-sandbox": True,
+                                   "com.apple.security.files.user-selected.read-write": True,
+                                   "com.apple.security.files.bookmarks.app-scope": True}
+
+
 @pytest.mark.skipif(not os.environ.get("FERROKIT_WHEEL"), reason="FERROKIT_WHEEL: a ferrokit wheel to bundle")
 def test_bundle_makes_a_signed_trimmed_app_that_checks_itself(tmp_path):
     pytest.importorskip("briefcase")
