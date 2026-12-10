@@ -138,9 +138,18 @@ def test_an_update_installs_and_a_wrongly_signed_one_is_refused(tmp_path, sandbo
     server = subprocess.Popen([sys.executable, "-I", "-m", "http.server", str(port), "--bind", "127.0.0.1",
                                "--directory", str(feed)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        time.sleep(1)
+        # Listening, not just started: a slow runner takes more than a second.
+        deadline = time.monotonic() + 15
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=1).close()
+                break
+            except OSError:
+                assert server.poll() is None and time.monotonic() < deadline, "the feed's server didn't start"
+                time.sleep(0.2)
         bad_log, after_bad = run_installed(installed, tmp_path / "bad", feed, wait=8)
         good_log, after_good = run_installed(installed, tmp_path / "good", feed, wait=30)
+        good_log += f"\n(the feed's server: {'running' if server.poll() is None else f'exited {server.poll()}'})"
     finally:
         server.terminate()
         subprocess.run(["defaults", "delete", app_id], capture_output=True)
