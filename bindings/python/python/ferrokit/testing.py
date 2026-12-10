@@ -1,6 +1,6 @@
 """Helpers for checking a Ferrokit app from Python: what failed, how long
 things took, window images. Used by the pytest harness (`tests/`)."""
-from ._ferrokit import _failures, _footprint_mb, _scroll_bench, _snapshot, _timings
+from ._ferrokit import WindowRef, _failures, _footprint_mb, _scroll_bench, _snapshot, _timings
 
 
 def failures() -> list[tuple[str, str]]:
@@ -28,10 +28,11 @@ def snapshot(directory: str) -> None:
     _snapshot(directory)
 
 
-def scroll_bench(rows: int, jumps: int) -> tuple[float, float]:
-    """Scrolls the first window's first table (an `fk.table`) through `rows` rows in `jumps` jumps,
-    drawing each: (total ms, worst ms)."""
-    return _scroll_bench(rows, jumps)
+def scroll_bench(rows: int, jumps: int, *, index: int = 0, window: WindowRef | None = None) -> tuple[float, float]:
+    """Scrolls a table (an `fk.table`, picked by `index` and `window` as in the
+    other table helpers) through `rows` rows in `jumps` jumps, drawing each:
+    (total ms, worst ms). ValueError if the table shows fewer than `rows` rows."""
+    return _scroll_bench(rows, jumps, index=index, window=window)
 
 
 # ---- self-checks: drive the app as a user would, report as `cargo ferrokit check` reads ----

@@ -25,6 +25,26 @@ done(worst=worst, timings=testing.timings())
     assert any(name == "rows set" for name, _ in r["timings"])
 
 
+def test_scroll_bench_picks_its_table_and_refuses_a_short_one():
+    r = run_app('''
+import polars as pl
+small = pl.DataFrame({"a": [1, 2, 3]})
+big = pl.DataFrame({"n": list(range(5_000))})
+view = fk.hstack(fk.table(small), fk.table(big))
+''', '''
+try:
+    testing.scroll_bench(1_000, 10)
+    short = ""
+except ValueError as e:
+    short = str(e)
+total, worst = testing.scroll_bench(1_000, 10, index=1, window=fk.windows()[0])
+done(short=short, total=total)
+''')
+    assert r["failures"] == []
+    assert "shows 3 rows, fewer than the 1000" in r["short"]
+    assert r["total"] > 0
+
+
 def test_a_reactive_table_follows_its_filter():
     r = run_app('''
 import polars as pl

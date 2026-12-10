@@ -664,6 +664,7 @@ class WindowRef:
     """One of the app's open windows."""
 
     title: str
+    """The title; set it to change the title bar."""
     @property
     def size(self) -> tuple[float, float]:
         """The content size in points."""
@@ -849,7 +850,7 @@ def _timings() -> list[tuple[str, float]]: ...
 def _record_failure(place: str, message: str) -> None: ...
 def _snapshot(dir: str) -> None: ...
 def _footprint_mb() -> float: ...
-def _scroll_bench(rows: int, jumps: int) -> tuple[float, float]: ...
+def _scroll_bench(rows: int, jumps: int, *, index: int = 0, window: WindowRef | None = None) -> tuple[float, float]: ...
 def _failures() -> list[tuple[str, str]]: ...
 def _updates_available() -> bool: ...
 def _updates_check() -> None: ...
@@ -934,7 +935,25 @@ class Document:
 
 @final
 class DocumentType:
-    """One kind of document, for `App.documents`."""
+    """One kind of document, for `App.documents`: its file extensions (the
+    first for new files), `empty()` (a new document's content) and
+    `view(document)` (its window's views; `document.content` is a signal).
+
+    - `read(path)` returns a file's content (Open…, Open Recent, Revert);
+      raise to refuse it (not UTF-8, say).
+    - `write(content, path)` saves it, given a new file in a temporary folder
+      that replaces the document's once it returns. `write_returning(content,
+      path)` instead writes in place and returns the content the document
+      holds after saving (a database whose staged changes saving commits).
+    - Without either, documents are read-only (a viewer): the File menu still
+      offers New, Save and Save As…, and saving raises OSError.
+    - `related`: suffixes of files beside each document that it reads and
+      writes too (a SQLite database's "-wal"); see `related_files`.
+    - `toolbar(document)` returns each window's toolbar items; `size` is new
+      windows' size; `window(w)` styles each window (`Window`'s methods). It
+      isn't given the document, so per-document panes go in the view (an
+      `fk.split`), not `Window.sidebar`.
+    """
 
     def __new__(cls, extensions: Sequence[str], empty: Callable[[], Any], view: Callable[[Document], View], *,
                 read: Callable[[str], Any] | None = None, write: Callable[[Any, str], object] | None = None,

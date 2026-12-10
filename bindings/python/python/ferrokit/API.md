@@ -257,6 +257,7 @@ Names starting with `_` are aliases for what an argument accepts:
   - `.on_drop_files(extensions: Sequence[str], action: Callable[[list[str]], object]) -> Window`: Files dropped on the window go to `action`.
 
 **class `fk.WindowRef`**: One of the app's open windows.
+  - `.title: str` (attribute): The title; set it to change the title bar.
   - `.size() -> tuple[float, float]` (property): The content size in points.
   - `.is_open() -> bool` (property): Whether it's still open.
   - `.is_key() -> bool` (property): Whether it's the key window.
@@ -338,7 +339,7 @@ Names starting with `_` are aliases for what an argument accepts:
   - `.window() -> WindowRef | None` (property): The document's window, while it's open.
   - `.is_edited() -> bool`: Whether the content differs from the file.
 
-**class `fk.DocumentType`**: One kind of document, for `App.documents`.
+**class `fk.DocumentType`**: One kind of document, for `App.documents`: its file extensions (the first for new files), `empty()` (a new document's content) and `view(document)` (its window's views; `document.content` is a signal). - `read(path)` returns a file's content (Open…, Open Recent, Revert); raise to refuse it (not UTF-8, say). - `write(content, path)` saves it, given a new file in a temporary folder that replaces the document's once it returns. `write_returning(content, path)` instead writes in place and returns the content the document holds after saving (a database whose staged changes saving commits). - Without either, documents are read-only (a viewer): the File menu still offers New, Save and Save As…, and saving raises OSError. - `related`: suffixes of files beside each document that it reads and writes too (a SQLite database's "-wal"); see `related_files`. - `toolbar(document)` returns each window's toolbar items; `size` is new windows' size; `window(w)` styles each window (`Window`'s methods). It isn't given the document, so per-document panes go in the view (an `fk.split`), not `Window.sidebar`.
   - `DocumentType(extensions: Sequence[str], empty: Callable[[], Any], view: Callable[[Document], View], *, read: Callable[[str], Any] | None=None, write: Callable[[Any, str], object] | None=None, write_returning: Callable[[Any, str], Any] | None=None, related: Sequence[str] | None=None, toolbar: Callable[[Document], Sequence[ToolbarItem]] | None=None, size: tuple[float, float] | None=None, window: Callable[[Window], Window] | None=None)`
 
 **class `fk.RelatedFiles`**: Access to the files beside a document, until `close()`.
@@ -492,12 +493,15 @@ Names starting with `_` are aliases for what an argument accepts:
 `from ferrokit import updates`. Ferrokit starts Sparkle by itself when the bundle has it (`[tool.ferrokit.updates]`); these do nothing without it.
 
 **class `updates.Found`**: The feed has a newer version than this one.
+  - `.version: str` (attribute)
 
 **class `updates.UpToDate`**: The check found nothing newer.
 
 **class `updates.ReadyOnQuit`**: The update is downloaded and checked, and installs when the app quits (Sparkle's automatic updates, or the user chose Install on Quit).
+  - `.version: str` (attribute)
 
 **class `updates.Failed`**: A check or an update failed: the feed couldn't be read, the download or its signature was bad, the install failed.
+  - `.message: str` (attribute)
 - `updates.available() -> bool`: Whether the app has Sparkle (it was bundled with updates).
 - `updates.check() -> None`: Checks for updates as **Check for Updates…** does: Sparkle shows its progress and what it finds.
 - `updates.check_in_background() -> None`: Checks without showing anything unless there's an update (as Sparkle's scheduled checks do). With automatic checks and downloads both on, an update is downloaded and installed when the app quits.
@@ -515,7 +519,7 @@ Names starting with `_` are aliases for what an argument accepts:
 - `testing.timings() -> list[tuple[str, float]]`: Timings Ferrokit recorded (milliseconds): data handover, launch...
 - `testing.footprint_mb() -> float`: The process's memory footprint, in MB (as Activity Monitor shows).
 - `testing.snapshot(directory: str) -> None`: Saves each window's image as `<directory>/<title>.png` (AppKit's own drawing; no screen-recording permission needed), creating the folder.
-- `testing.scroll_bench(rows: int, jumps: int) -> tuple[float, float]`: Scrolls the first window's first table (an `fk.table`) through `rows` rows in `jumps` jumps, drawing each: (total ms, worst ms).
+- `testing.scroll_bench(rows: int, jumps: int, *, index: int=0, window: WindowRef | None=None) -> tuple[float, float]`: Scrolls a table (an `fk.table`, picked by `index` and `window` as in the other table helpers) through `rows` rows in `jumps` jumps, drawing each: (total ms, worst ms). ValueError if the table shows fewer than `rows` rows.
 - `testing.check(name: str, ok: bool, note: str='') -> None`: Reports one check: `[check] <name> PASS|FAIL <note>`.
 - `testing.skip(name: str, why: str) -> None`: Reports a check that couldn't run here (not a failure).
 - `testing.finish() -> None`: Prints `[check] done, <n> failed` and exits (non-zero on failures).

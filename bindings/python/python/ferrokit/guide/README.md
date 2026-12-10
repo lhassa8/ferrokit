@@ -6,9 +6,9 @@ Python, connect them to signals, and each native view updates in place when
 the state it reads changes. There's no virtual DOM and no diffing. The
 engine is Rust, compiled into the `ferrokit` wheel; your app is plain Python.
 
-Every Python example in these chapters runs as a test (`tests/test_guide.py`
-opens each one's window, lets it settle and checks nothing failed), and
-mypy checks their types, so the guide can't drift from the API.
+Every Python example in these chapters runs as a test in Ferrokit's own
+repository (each one's window opens, settles and is checked for failures),
+and mypy checks their types, so the guide can't drift from the API.
 
 Coding agents: read `AGENTS.md` (which `ferrokit new` writes into an app)
 first, then `API.md` in the installed package for every public item.

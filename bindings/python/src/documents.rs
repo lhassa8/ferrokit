@@ -118,14 +118,18 @@ impl PyDocument {
 ///
 /// - `read(path)` returns a file's content (Open…, Open Recent, Revert);
 ///   raise to refuse it (not UTF-8, say).
-/// - `write(content, path)` saves it; without it documents are read-only.
-///   `write_returning(content, path)` instead returns the content the
-///   document holds after saving (a database whose staged changes saving
-///   commits).
+/// - `write(content, path)` saves it, given a new file in a temporary folder
+///   that replaces the document's once it returns. `write_returning(content,
+///   path)` instead writes in place and returns the content the document
+///   holds after saving (a database whose staged changes saving commits).
+/// - Without either, documents are read-only (a viewer): the File menu still
+///   offers New, Save and Save As…, and saving raises OSError.
 /// - `related`: suffixes of files beside each document that it reads and
-///   writes too (a SQLite database's "-wal").
+///   writes too (a SQLite database's "-wal"); see `related_files`.
 /// - `toolbar(document)` returns each window's toolbar items; `size` is new
-///   windows' size; `window(w)` styles each window (`Window`'s methods).
+///   windows' size; `window(w)` styles each window (`Window`'s methods). It
+///   isn't given the document, so per-document panes go in the view (an
+///   `fk.split`), not `Window.sidebar`.
 #[pyclass(unsendable, name = "DocumentType", module = "ferrokit")]
 pub(crate) struct PyDocumentType(pub(crate) Option<fk::DocumentType<DocVal>>);
 

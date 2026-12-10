@@ -1,5 +1,7 @@
 //! Measurement hooks for the self-checks (underscore names, not public API).
 
+use pyo3::exceptions::PyValueError;
+
 use crate::prelude::*;
 
 /// Timings the binding recorded (milliseconds), oldest first.
@@ -20,27 +22,20 @@ pub(crate) fn _footprint_mb() -> f64 {
     fk::testing::footprint_mb()
 }
 
-/// Scrolls the first window's first `fk.table` table through `rows` rows in `jumps` jumps,
-/// drawing each: (total ms, worst ms), as native_csv's check does.
+/// Scrolls an `fk.table` (`index` and `window` as the other table helpers) through `rows` rows in
+/// `jumps` jumps, drawing each: (total ms, worst ms), as native_csv's check does.
 #[pyfunction]
-pub(crate) fn _scroll_bench(rows: isize, jumps: isize) -> PyResult<(f64, f64)> {
-    use objc2_app_kit::{NSTableView, NSView};
-    pub(crate) fn find(v: &NSView) -> Option<objc2::rc::Retained<NSTableView>> {
-        for s in v.subviews().iter() {
-            if let Ok(t) = s.clone().downcast::<NSTableView>()
-                && crate::table::model_for(&*t as *const NSTableView as usize).is_some()
-            {
-                return Some(t);
-            }
-            if let Some(t) = find(&s) {
-                return Some(t);
-            }
-        }
-        None
+#[pyo3(signature = (rows, jumps, *, index=0, window=None))]
+pub(crate) fn _scroll_bench(rows: isize, jumps: isize, index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<(f64, f64)> {
+    let w = crate::checks::window(window)?;
+    let tv = crate::checks::table_at(&w, index)?;
+    if tv.numberOfRows() < rows {
+        return Err(PyValueError::new_err(format!(
+            "table #{index} in {:?} shows {} rows, fewer than the {rows} to scroll",
+            w.title(),
+            tv.numberOfRows()
+        )));
     }
-    let w = fk::windows().into_iter().next().ok_or_else(|| PyRuntimeError::new_err("no window"))?;
-    let content = w.ns().contentView().ok_or_else(|| PyRuntimeError::new_err("no content"))?;
-    let tv = find(&content).ok_or_else(|| PyRuntimeError::new_err("no fk.table in the first window"))?;
     let (t, mut worst) = (Instant::now(), 0.0f64);
     let step = (rows / jumps).max(1);
     let mut row = 0;

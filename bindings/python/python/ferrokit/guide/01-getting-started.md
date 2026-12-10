@@ -9,6 +9,10 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install path/to/ferrokit-0.0.1-cp311-abi3-macosx_15_0_universal2.whl
 ```
 
+(The file name ends in `arm64`, `x86_64` or `universal2`; an `arm64` wheel
+works on Apple silicon, and a universal bundle (`universal = true`)
+needs the `universal2` one.)
+
 The quickest start is the `ferrokit` command, which makes a working app
 with self-checks, then runs, checks and bundles it:
 

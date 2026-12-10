@@ -56,7 +56,14 @@ def entry(node: ast.stmt, lines: list[str], *, prefix: str = "") -> None:
         bases = ", ".join(ast.unparse(b) for b in node.bases if ast.unparse(b) != "Generic[_T]")
         lines.append(f"\n**class `{prefix}{node.name}`**" + (f" ({bases})" if bases else "") +
                      (f": {doc(node)}" if doc(node) else ""))
-        for item in node.body:
+        for i, item in enumerate(node.body):
+            if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name) \
+                    and not item.target.id.startswith("_"):
+                after = node.body[i + 1] if i + 1 < len(node.body) else None
+                note = after.value.value if isinstance(after, ast.Expr) and isinstance(after.value, ast.Constant) \
+                    and isinstance(after.value.value, str) else ""
+                lines.append(f"  - `.{item.target.id}: {ast.unparse(item.annotation)}` (attribute)" +
+                             (f": {' '.join(note.split())}" if note else ""))
             if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if item.name.startswith("_") and item.name not in ("__new__", "__call__", "__init__"):
                     continue

@@ -380,7 +380,7 @@ fn tables(w: &fk::WindowRef) -> Vec<Retained<objc2_app_kit::NSTableView>> {
         .collect()
 }
 
-fn table_at(w: &fk::WindowRef, index: usize) -> PyResult<Retained<objc2_app_kit::NSTableView>> {
+pub(crate) fn table_at(w: &fk::WindowRef, index: usize) -> PyResult<Retained<objc2_app_kit::NSTableView>> {
     tables(w).into_iter().nth(index).ok_or_else(|| PyLookupError::new_err(format!("no table #{index} in {:?}", w.title())))
 }
 
