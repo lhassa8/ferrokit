@@ -17,6 +17,8 @@ module = "{{module}}"
 min-macos = "15.0"
 # A square PNG (1024 px is best).
 # icon = "icon.png"
+# Languages it speaks besides English (App.translations reads the tables):
+# languages = ["de", "fr"]
 # Links that open the app (myapp://…), handled by App.on_open_url:
 # url-schemes = ["myapp"]
 # Python's library leaves out its tests, IDLE, Tk and ensurepip; to keep any:

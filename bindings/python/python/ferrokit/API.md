@@ -283,6 +283,8 @@ Names starting with `_` are aliases for what an argument accepts:
   - `.documents(kind: DocumentType) -> App`: Makes this a document app for `kind`.
   - `.welcome(make: Callable[[], Window]) -> App`: A welcome window shown at launch instead of an untitled document.
   - `.on_command(command: str, action: _Action) -> App`: Handles a command when nothing nearer the focus does.
+  - `.translations(tables: Mapping[str, str] | _Path) -> App`: The app's translations: {language: a `.strings` table's text} (`"Save" = "Sichern";`), or a folder of `<language>.strings` files. They name the languages the app speaks; `t` uses the first of the user's preferred languages it has. Added at once, so `t` translates before `run()` too. Declare them in `[tool.ferrokit] languages` for the bundle.
+  - `.on_appearance_change(action: _Action) -> App`: Calls `action()` when Dark Mode or the accent colour changes (the user's setting, or `set_appearance`). Native views follow by themselves; this is for what the app draws or picks itself. Read `is_dark()` and `system_colors()` there.
   - `.on_open_url(action: Callable[[str], object]) -> App`: Links in the app's own URL schemes (`[tool.ferrokit] url-schemes`): `action(url)` gets each one opened while the app runs or that launched it (`myapp://open?id=3`), after its windows are up. macOS sends links only to the bundled app. The link comes percent-encoded, scheme first; anyone can send one, so read it as untrusted input.
   - `.crash_reports(handler: Callable[[CrashReport], object]) -> App`: Crash reports: from now on an exception nothing caught (outside Ferrokit's callbacks, which `on_error` hears about) on any thread, a panic in Ferrokit, or a hard crash in native code writes a report in `~/Library/Logs/<app>/Crashes` (`FERROKIT_CRASH_DIR` if set). At the next launch, once the windows are up, `handler(report)` gets each report not yet marked sent.
   - `.run(on_launch: _Action | None=None) -> None`: Shows the windows and runs until the app quits; `on_launch()` runs once they're on screen.
@@ -304,6 +306,21 @@ Names starting with `_` are aliases for what an argument accepts:
 - `fk.is_dark() -> bool`: Whether the app looks dark now.
 - `fk.open_url(url: str) -> bool`: Opens `url` in the app that handles it.
 - `fk.move_to_trash(path: _Path) -> str`: Moves `path` to the Trash; where it is now.
+
+## Translations and the user's locale
+
+- `fk.t(key: str, **args: object) -> str`: `key` (the English text) translated into the app's language, or `key` itself. `{name}` placeholders are filled from the keyword arguments (`t("Open “{file}”", file=name)`), in whatever order the translation puts them.
+- `fk.t_plural(n: int, one: str, other: str) -> str`: A count in the app's language: `t_plural(n, "{n} row", "{n} rows")`. A table keys every form by the English plural: `"{n} rows#one"`, `"{n} rows#few"`, `"{n} rows#many"`, and `"{n} rows"` (or `"{n} rows#other"`) for the rest. `{n}` is the number as the user's region writes it.
+- `fk.language() -> str`: The language the app's strings are in: "de", "pt-BR"…, or "en".
+- `fk.set_language(language: str | None=None) -> None`: Uses `language` instead of the user's choice, or the user's again with None: for checks and in-app language pickers. Strings already shown stay as they are.
+- `fk.plural_category(language: str, n: int) -> Literal['one', 'few', 'many', 'other']`: The plural category of `n` in `language` (CLDR's rules for integers).
+- `fk.parse_strings(text: str) -> dict[str, str]`: Parses a `.strings` table (`"key" = "value";`) into a dict.
+- `fk.format_number(value: float, decimals: int=0, locale: str | None=None) -> str`: `value` with `decimals` decimals, grouped and pointed as the user's region writes numbers (1,234.5; 1.234,5 in Germany), or as `locale` ("de_DE") does.
+- `fk.format_date(seconds: float, template: str) -> str`: `seconds` since 1970 as the user's locale writes the date format `template`: "EEEEdMMMM" is "Friday, 31 October" in English and "Freitag, 31. Oktober" in German; also "MMMd", "yMMM", "EEE", "jm".
+- `fk.local_day(seconds: float) -> int`: The calendar day `seconds` since 1970 falls on in the user's time zone, in days from 1 January 1970: a key for "done today" and streaks that stays right through daylight saving.
+- `fk.local_day_start(day: int) -> float`: Local midnight at the start of `day` (a `local_day`), in seconds since 1970.
+- `fk.today() -> int`: Today, as a `local_day`.
+- `fk.weekday(day: int) -> int`: The weekday of a `local_day`: 0 for Monday to 6 for Sunday.
 
 ## Work off the main thread
 

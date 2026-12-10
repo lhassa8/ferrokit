@@ -13,6 +13,7 @@ mod data;
 mod dialogs;
 mod documents;
 mod form;
+mod l10n;
 mod measure;
 mod menus;
 mod native;
@@ -85,5 +86,6 @@ fn _ferrokit(m: &Bound<'_, PyModule>) -> PyResult<()> {
     measure::register(m)?;
     updates::register(m)?;
     crash::register(m)?;
+    l10n::register(m)?;
     Ok(())
 }

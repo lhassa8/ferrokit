@@ -249,3 +249,55 @@ when it crashed, the thread, and the exception and traceback (or the native
 stack). `mark_sent()` moves it to the `Sent` folder beside it, so it isn't
 handed over again. Self-checks point `FERROKIT_CRASH_DIR` at a folder of
 their own and read it with `testing.crash_reports(folder)`.
+
+## Translations
+
+The app's strings are English keys, passed through `fk.t`: `fk.t("Notes")`
+shows "Notizen" to a German user when the app has a German table, and
+"Notes" otherwise. `App.translations` takes the tables, in Apple's `.strings`
+form, as text or as a folder of `<language>.strings` files (`de.strings`,
+`pt-BR.strings`) in the app's package. The language is the first of the
+user's preferred languages the app has (System Settings ▸ General ▸
+Language & Region, where each app can have its own).
+
+```python
+import ferrokit as fk
+
+GERMAN = """
+"Notes" = "Notizen";
+"Open “{file}”" = "„{file}“ öffnen";
+"{n} notes#one" = "{n} Notiz";
+"{n} notes" = "{n} Notizen";
+"""
+
+app = fk.App("Notes").translations({"de": GERMAN})
+count = fk.Signal(3)
+app.window(fk.Window(fk.t("Notes"), view=fk.vstack(
+    fk.text(fk.t("Open “{file}”", file="ideas.txt")),
+    fk.text(lambda: fk.t_plural(count.get(), "{n} note", "{n} notes")),
+).padding(20)))
+app.run()
+```
+
+- `fk.t(key, **args)` fills `{name}` placeholders, which a translation can
+  put in any order.
+- `fk.t_plural(n, one, other)` picks the form for `n` by the language's
+  plural rules. A table keys each form by the English plural:
+  `"{n} notes#one"`, `"#few"` and `"#many"` where the language has them,
+  and `"{n} notes"` for the rest. `{n}` is written as the user's region
+  writes numbers.
+- `fk.format_number(1234.5, 1)` and `fk.format_date(seconds, "EEEEdMMMM")`
+  write numbers and dates the user's way.
+- The menus, alerts and "Untitled" that Ferrokit makes come in German,
+  French and Japanese already, and follow the app's language.
+- `fk.set_language("de")` picks a language over the user's choice, for
+  checks and in-app language pickers. Strings already on screen stay as
+  they are; text that reads a signal updates when the signal does.
+
+For the bundle, name the languages in `pyproject.toml`, so macOS lists the
+app under its languages and AppKit's own panels speak the user's:
+
+```toml
+[tool.ferrokit]
+languages = ["de", "fr"]
+```

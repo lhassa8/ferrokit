@@ -12,7 +12,7 @@ Statuses:
 
 | Module | Status | Notes |
 | --- | --- | --- |
-| App and windows (lib) | partial | `App` (window, settings, menu, about, dock_menu, on_command, on_error, run), `Window` (size, view, sidebar and inspector with `hidden`, toolbar with style and customising, title bar options, background, panel, no_full_screen, remember_frame, tabbing, on_command, on_drop_files), `windows`, `focused_window`, `open_window`, `open_settings`, Dock badge, `later`, `quit`, `spawn`, `spawn_with_progress` (a `Reporter`), `stream` (cancellable), `open_tab`. menu-bar extras (`menu_bar_extra`, `menu_bar_only`), documents and the welcome window (see documents), `on_open_url` (`url-schemes` in `[tool.ferrokit]`), `crash_reports`. Not yet: `embed`, translations |
+| App and windows (lib) | partial | `App` (window, settings, menu, about, dock_menu, on_command, on_error, run), `Window` (size, view, sidebar and inspector with `hidden`, toolbar with style and customising, title bar options, background, panel, no_full_screen, remember_frame, tabbing, on_command, on_drop_files), `windows`, `focused_window`, `open_window`, `open_settings`, Dock badge, `later`, `quit`, `spawn`, `spawn_with_progress` (a `Reporter`), `stream` (cancellable), `open_tab`. menu-bar extras (`menu_bar_extra`, `menu_bar_only`), documents and the welcome window (see documents), `on_open_url` (`url-schemes` in `[tool.ferrokit]`), `crash_reports`, `translations` (tables or a folder; `languages` in `[tool.ferrokit]`), `on_appearance_change` (the `AppearanceChanged` event). Not yet: `embed` |
 | signal | partial | `Signal` (get, set, update, `peek`), `Memo` (`computed`, `peek`), `batch`, `untrack`. Effects stay internal: views are the readers |
 | view | partial | stacks with spacing and alignment, zstack, grid (column alignment), spacer, dynamic, for_each (keyed), watch; modifiers: padding (and x/y), width, height, frame, min sizes, fill, font, color, background, corner_radius, border, opacity, disabled, hidden, tooltip, accessibility label and value, on_click, on_hover, context_menu, on_command. shadow, material, glass, transition, matched_geometry, hover_highlight, popover (`focused_value` is under commands) |
 | appkit_views | bound | text (font, colour, wrap, truncate), button (default, cancel, destructive, symbol, style, size, disabled), divider, help_button, menu_button, scroll |
@@ -24,7 +24,7 @@ Statuses:
 | commands | bound | commands by name: `menu_command`, `toolbar_command`, `perform`, `can_perform`, `on_command` on views, windows and the app, `focused_value`, `focused_value_in`, `perform_in`, `can_perform_in` |
 | chrome | partial | menu items (title fixed or computed, shortcuts with modifiers, checked, disabled), separators, submenus, dynamic submenus, toolbar buttons, groups, pickers, search, spaces, `optional`/`disabled`; split (position, trailing, stacked, remember, collapsible panes), `format_menu`, `customize_toolbar_item` |
 | dialogs | partial | alert (buttons, destructive, warning), open_panel (extensions, multiple, folders, starting folder, message, prompt), save_panel, sheet (a Window or a function building one; SheetHandle), and their async forms for `spawn_local` tasks: `alert_async`, `open_panel_async`, `save_panel_async`, `sheet_async` with a `Reply` |
-| appearance | partial | `set_appearance`, `is_dark`, `system_colors`. Not yet: appearance-change events |
+| appearance | bound | `set_appearance`, `is_dark`, `system_colors`, `App.on_appearance_change` |
 | frame | not yet | `on_frame` (a call per display frame); `fk.later` and `spawn` cover what apps have needed so far |
 | store | partial | `stored` (bool, int, float, str, typed by the default), `remove_stored`, `read_stored`, `write_stored` |
 | undo | bound | `undoable`, `set_undoable`, `undoable_in` (per document window) |
@@ -54,7 +54,7 @@ Statuses:
 | related | bound | `related_files` (paths, close, context manager) |
 | value | bound | every view argument takes a value or a function of signals, as `IntoValue` does |
 | transfer | partial | `Clipboard` (general, private; text, PNG, files, clear); tables' row drag, file drops and paste. `DragItem` and promised files (a canvas's `draggable`) |
-| l10n | not yet | |
+| l10n | bound | `t` (placeholders as keyword arguments), `t_plural`, `language`, `set_language`, `plural_category`, `parse_strings`, `format_number` (and `format_number_for` as `locale=`), `format_date`, `local_day`, `local_day_start`, `today`, `weekday` |
 | charts | bound | bar, pie (donut), line, area, scatter, histogram (bins), sparkline, heatmap, stacked and grouped bars; formats, colours, rules, selection, x selection, zoomable ranges, legend, min size, export |
 | window_ref | bound | `WindowRef`: title (get and set), size, set_size, is_open, is_key, close, bring_to_front, full screen; equality and hashing |
 | Module intents | not planned | App Intents need Swift and a compiled app; revisit with users asking |

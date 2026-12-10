@@ -23,6 +23,21 @@ view = fk.vstack(
 ).padding(16)
 ```
 
+Native views and the system's colours follow Dark Mode and the accent colour
+by themselves. What the app picks or draws itself (a canvas, a colour chosen
+in code, an image for each mode) can follow them with
+`app.on_appearance_change(action)`, which runs when either changes, whether
+from the user's setting or `fk.set_appearance(...)`:
+
+```python
+import ferrokit as fk
+
+mode = fk.Signal("dark" if fk.is_dark() else "light")
+app = fk.App("Moods").on_appearance_change(lambda: mode.set("dark" if fk.is_dark() else "light"))
+app.window(fk.Window("Moods", view=fk.text(lambda: f"The app is {mode.get()} now").padding(20)))
+app.run()
+```
+
 ## Cards, shadows and symbols
 
 ```python

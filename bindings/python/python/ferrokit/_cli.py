@@ -108,6 +108,7 @@ class Project:
             fail(f"[tool.ferrokit] id {self.id!r}: reverse DNS, like com.example.app")
         self.documents = [_document_type(d) for d in self.settings.get("documents", [])]
         self.url_schemes = _url_schemes(self.settings.get("url-schemes", []))
+        self.languages = _languages(self.settings.get("languages", []))
         self.updates = _updates(self.settings.get("updates"), root)
         self.source = root / "src" / self.module
         if not (self.source / "__main__.py").exists():
@@ -134,6 +135,26 @@ def _url_schemes(schemes: Any) -> list[str]:
             fail(f'[tool.ferrokit] `url-schemes`: "{s}" isn\'t a URL scheme (a letter, then letters, digits, +, - or .; '
                  'without "://")')
     return list(schemes)
+
+
+def _languages(languages: Any) -> list[str]:
+    """`[tool.ferrokit] languages`: the languages the app speaks besides
+    English (its translations), as `cargo ferrokit` takes them."""
+    if not isinstance(languages, list) or not all(isinstance(lang, str) for lang in languages):
+        fail('[tool.ferrokit] `languages` must be a list of language codes in quotes, such as ["de", "fr"]')
+    for lang in languages:
+        if not lang or not all(c.isascii() and (c.isalnum() or c in "-_") for c in lang) or not lang[0].isalpha():
+            fail(f'[tool.ferrokit] `languages`: "{lang}" isn\'t a language code (such as "de" or "pt-BR")')
+    return [lang for lang in languages if lang != "en"]
+
+
+def add_languages(app: Path, languages: list[str]) -> None:
+    """An .lproj folder per language: how macOS learns the app is localised
+    (its language in System Settings, AppKit's own panels and menu items)."""
+    for lang in ["en", *languages] if languages else []:
+        folder = app / "Contents" / "Resources" / f"{lang}.lproj"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "InfoPlist.strings").write_text("")
 
 
 DOCUMENT_KEYS = {"name", "extensions", "role", "uti", "conforms-to", "related"}
@@ -437,6 +458,10 @@ def briefcase_project(project: Project, wheel: str | None, store: Store | None =
         f'info."CFBundleIdentifier" = {_toml(project.id)}',
     ]
     info = document_info(project.documents)
+    if project.languages:
+        # Its languages, so macOS shows it (and AppKit's own panels and menu
+        # items) in the user's language when it has it.
+        info["CFBundleLocalizations"] = ["en", *project.languages]
     if project.url_schemes:
         # Links in these schemes open the app (App.on_open_url), under its id.
         info["CFBundleURLTypes"] = [{"CFBundleURLName": _xml(project.id),
@@ -595,6 +620,7 @@ def bundle(project: Project, sign: str | None, wheel: str | None, notarizing: bo
         saved = thin(built, _machine())
         if saved:
             print(f"· thinned to {_machine()}: {saved / 1e6:.0f} MB less", flush=True)
+    add_languages(built, project.languages)
     if store and store.profile:
         shutil.copy(store.profile, built / "Contents" / "embedded.provisionprofile")
     step("package", "macOS", "app", "-p", "zip",

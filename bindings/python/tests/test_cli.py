@@ -175,10 +175,14 @@ def test_bundle_makes_a_signed_trimmed_app_that_checks_itself(tmp_path):
     pytest.importorskip("briefcase")
     cli("new", "Todo", cwd=tmp_path)
     app = tmp_path / "todo"
+    config = app / "pyproject.toml"
+    config.write_text(config.read_text().replace('module = "todo"', 'module = "todo"\nlanguages = ["de"]'))
     made = cli("bundle", cwd=app)
     assert made.returncode == 0, made.stdout + made.stderr
     bundle = app / "dist/Todo.app"
     assert subprocess.run(["codesign", "--verify", "--deep", "--strict", str(bundle)]).returncode == 0
+    assert (bundle / "Contents/Resources/de.lproj/InfoPlist.strings").exists()
+    assert (bundle / "Contents/Resources/en.lproj").is_dir()
     assert not list(bundle.glob("Contents/Frameworks/Python.framework/Versions/*/lib/python3.*/test"))
     framework = bundle / "Contents/Frameworks/Python.framework/Versions"
     assert not list(framework.glob("*/Resources/Python.app")) and not list(framework.glob("*/bin/python3*"))

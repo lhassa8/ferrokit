@@ -475,6 +475,31 @@ impl PyApp {
         }));
         slf
     }
+    /// The app's translations: a mapping of language (`"de"`, `"pt-BR"`) to
+    /// a `.strings` table's text (`"Save" = "Sichern";`), or a folder of
+    /// `<language>.strings` files. They name the languages the app speaks;
+    /// `t(...)` uses the first of the user's preferred languages it has.
+    /// Added at once, so `t` translates before `run()` too.
+    pub(crate) fn translations<'py>(slf: PyRefMut<'py, Self>, tables: &Bound<'py, PyAny>) -> PyResult<PyRefMut<'py, Self>> {
+        let tables = crate::l10n::tables(tables)?;
+        crate::l10n::add(&slf.name, &tables);
+        Ok(slf)
+    }
+    /// Calls `action()` when Dark Mode or the accent colour changes (the
+    /// user's setting, or `set_appearance`). Native views follow by
+    /// themselves; this is for what the app draws or picks itself (a
+    /// canvas, an image, colours it chose). Read `is_dark()` and
+    /// `system_colors()` there.
+    pub(crate) fn on_appearance_change(mut slf: PyRefMut<'_, Self>, action: Py<PyAny>) -> PyRefMut<'_, Self> {
+        slf.steps.push(Box::new(move |a| {
+            a.on_event(move |e| {
+                if e == fk::AppEvent::AppearanceChanged {
+                    call0("an appearance change's action", &action);
+                }
+            })
+        }));
+        slf
+    }
     /// Links in the app's own URL schemes: `action(url)` gets each one opened
     /// while the app runs or that launched it (`myapp://open?id=3`, from a web
     /// page, another app or `open` in Terminal), after its windows are up.
