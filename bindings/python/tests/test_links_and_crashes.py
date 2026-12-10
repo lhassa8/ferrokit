@@ -68,16 +68,22 @@ def test_crash_reports_from_python_reach_the_next_launch(tmp_path, monkeypatch):
     for line in ["App: Crashy", "Thread: the main thread", "Exception: ValueError: boom before the window",
                  "Thread: thread worker", "Exception: ZeroDivisionError", "Python: 3.", "Traceback:"]:
         assert line in text, (line, text)
-    # A hard crash in native code: faulthandler's log becomes a report at the
-    # next launch (before NSApplication starts, so macOS shows no dialog).
+    # A hard crash in native code, without crashing anything (a real one
+    # brings up macOS's "quit unexpectedly" dialog): a run ends at once, as
+    # a crash would, leaving faulthandler's log; what faulthandler writes
+    # then goes into it, and the next launch makes it a report.
     native = _run('''
-        import ctypes
+        import faulthandler, os
         import ferrokit as fk
         app = fk.App("Crashy").crash_reports(lambda r: None)
-        ctypes.string_at(0)
+        print(faulthandler.is_enabled(), flush=True)
+        os._exit(0)
     ''', tmp_path)
-    assert native.returncode < 0, native
-    assert any(p.stat().st_size for p in tmp_path.glob("*.fault.log"))
+    assert native.stdout.strip() == "True", native
+    logs = list(tmp_path.glob("*.fault.log"))
+    assert len(logs) == 1 and logs[0].stat().st_size == 0, logs
+    logs[0].write_text("Fatal Python error: Segmentation fault\n\nCurrent thread 0x1 (most recent call first):\n"
+                       "  File \"app.py\", line 3 in <module>\n")
 
     monkeypatch.setenv("FERROKIT_CRASH_DIR", str(tmp_path))
     r = run_app(f'''
