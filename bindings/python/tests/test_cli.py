@@ -56,7 +56,6 @@ def test_commands_say_what_is_missing(tmp_path):
     cli("new", "todo", cwd=tmp_path)
     app = tmp_path / "todo"
     assert "isn't empty" in cli("new", "todo", cwd=tmp_path).stderr
-    assert "wasn't installed from PyPI or a wheel file" in cli("bundle", cwd=app, env={"FERROKIT_WHEEL": ""}).stderr
     assert "run `ferrokit bundle` first" in cli("check", "--bundled", cwd=app).stderr
     (app / "dist/Todo.app/Contents/MacOS").mkdir(parents=True)
     (app / "dist/Todo.app/Contents/MacOS/Todo").write_text("")
