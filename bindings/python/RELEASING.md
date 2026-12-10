@@ -10,39 +10,23 @@ there's no matching release, which is the right answer.
    and `Cargo.toml` (`0.1.0-alpha.2`…), and date its section in
    `CHANGELOG.md`. Alphas and betas need `pip install --pre`.
 2. **Checks.** `check.sh` passes, and the Python workflow is green on the
-   release commit on `main` (read the `ship` jobs' summaries too).
-3. **Wheels.** Download the `ferrokit-wheels` artifact of that run
-   (`gh run download <run> -n ferrokit-wheels -D dist`), or build them:
+   release commit (push its branch first; read the `ship` jobs' summaries too).
+3. **Tag and push:** `git tag python-v<version>` on that commit, then
+   `git push origin python-v<version>`. The `Python release` workflow
+   (`.github/workflows/python-release.yml`) checks that the tag matches
+   the version, builds the two wheels, runs `twine check --strict`,
+   installs them in fresh 3.11 and 3.14t venvs and runs an example's and
+   a new app's self-checks, then uploads them to PyPI through trusted
+   publishing (no token; set up once on PyPI: owner `lhassa8`, repository
+   `ferrokit`, workflow `python-release.yml`, environment `pypi`).
+4. **After the upload:** in a fresh venv, `pip install --pre ferrokit`
+   from PyPI, run an example's self-checks, and make and bundle a new app
+   (`ferrokit bundle` installs `ferrokit==<version>` from PyPI). Then push
+   `main`, whose docs say it's on PyPI.
 
-   ```bash
-   for py in 3.11 3.14t; do
-     uv venv -p $py /tmp/w-$py && VIRTUAL_ENV=/tmp/w-$py uv pip install maturin
-     MACOSX_DEPLOYMENT_TARGET=15.0 /tmp/w-$py/bin/maturin build --release \
-       --target universal2-apple-darwin -i /tmp/w-$py/bin/python -o dist
-   done
-   ```
-
-4. **Check the files.** `twine check dist/*` (the metadata and the page,
-   `PYPI.md`, render), and that each wheel has `LICENSE-MIT`,
-   `LICENSE-APACHE`, the guide, the examples and the templates.
-5. **Install them as a user would,** from a folder instead of PyPI, in a
-   fresh venv outside the repository:
-
-   ```bash
-   python3 -m venv /tmp/try && /tmp/try/bin/pip install --pre --no-index --find-links dist ferrokit
-   CHECK=all /tmp/try/bin/python -m ferrokit.examples.settings
-   cd /tmp && /tmp/try/bin/ferrokit new "Try It" && cd try-it && /tmp/try/bin/ferrokit check
-   ```
-
-6. **Upload** (the developer, with their PyPI account):
-   `twine upload dist/*`. The first upload creates the project; after it,
-   a token scoped to the `ferrokit` project, or a trusted publisher for
-   this repository's workflow, replaces an account-wide token.
-7. **After the upload:** in a fresh venv, `pip install --pre ferrokit`
-   from PyPI and run step 5's checks again; bundle the new app
-   (`ferrokit bundle`, which now installs `ferrokit==<version>` from
-   PyPI). Then tag the release commit `python-v<version>` and push the tag,
-   and push `main` (whose docs say it's on PyPI).
+To try the wheels before tagging, build them locally (the workflow's
+`Wheels` step) and install them with `pip install --pre --no-index
+--find-links dist ferrokit`.
 
 A release on PyPI can't be replaced: a broken one is yanked
 (`pypi.org` ▸ the release ▸ Options ▸ Yank) and fixed in the next version.

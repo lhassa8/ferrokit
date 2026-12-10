@@ -1,7 +1,7 @@
 # The Python package (bindings/python): its checks on every Mac CI covers,
 # with the oldest supported Python, the newest, and the free-threaded build;
 # then the wheels (universal2: abi3 for 3.11+, and 3.14t), kept as a run
-# artifact. Nothing is published from here.
+# artifact. Releases to PyPI: python-release.yml.
 name: Python
 
 on:

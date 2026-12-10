@@ -1,0 +1,69 @@
+# Publishes the Python package to PyPI when a `python-v<version>` tag is
+# pushed: builds the two universal2 wheels (abi3 for 3.11+, and 3.14t),
+# checks them as a user would install them, then uploads them through
+# PyPI's trusted publishing (no token: PyPI trusts this workflow in this
+# repository). Steps and checks before tagging: bindings/python/RELEASING.md.
+name: Python release
+
+on:
+  push:
+    tags: ["python-v*"]
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: astral-sh/setup-uv@v6
+      - name: The tag names the package's version
+        working-directory: bindings/python
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
+          test "python-v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, but pyproject.toml says $version"; exit 1; }
+      - name: Wheels
+        working-directory: bindings/python
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "15.0"
+        run: |
+          for py in 3.11 3.14t; do
+            uv venv -p $py /tmp/w-$py
+            VIRTUAL_ENV=/tmp/w-$py uv pip install maturin
+            /tmp/w-$py/bin/maturin build --release --target universal2-apple-darwin -i /tmp/w-$py/bin/python -o dist
+          done
+          ls -la dist
+      - name: The files and the page are valid
+        working-directory: bindings/python
+        run: |
+          uv venv /tmp/twine && VIRTUAL_ENV=/tmp/twine uv pip install twine
+          /tmp/twine/bin/twine check --strict dist/*
+      - name: Installed as a user would, they work
+        run: |
+          for py in 3.11 3.14t; do
+            uv venv -p $py --seed /tmp/try-$py
+            /tmp/try-$py/bin/pip install --pre --no-index --find-links bindings/python/dist ferrokit
+            (cd /tmp && CHECK=all /tmp/try-$py/bin/python -m ferrokit.examples.settings)
+          done
+          cd /tmp && /tmp/try-3.11/bin/ferrokit new "Try It" && cd try-it && /tmp/try-3.11/bin/ferrokit check
+        timeout-minutes: 15
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pypi-wheels
+          path: bindings/python/dist/*.whl
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/ferrokit/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pypi-wheels
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
