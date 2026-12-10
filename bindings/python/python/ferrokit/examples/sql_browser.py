@@ -1,7 +1,7 @@
 """A SQLite browser in Python: a reduced port of Ferrokit's `sql_browser`.
 
-    python examples/sql_browser.py [file.sqlite]  # the app (a sample database by default)
-    CHECK=all python examples/sql_browser.py      # its self-checks, then quits
+    python -m ferrokit.examples.sql_browser [file.sqlite]  # the app (a sample database by default)
+    CHECK=all python -m ferrokit.examples.sql_browser      # its self-checks, then quits
 
 The sidebar lists the database's tables, views and indexes; picking one
 shows its rows. Type SQL in the editor and press Run (the toolbar, or ⌘R):

@@ -5,8 +5,8 @@ buttons, a token field, a rating, a gauge, a path control, a link and
 tooltips. The port of the Rust `components` example (its demo tour isn't
 ported).
 
-    python examples/components.py             # the app
-    CHECK=all python examples/components.py   # self-checks, then quits
+    python -m ferrokit.examples.components             # the app
+    CHECK=all python -m ferrokit.examples.components   # self-checks, then quits
 """
 from __future__ import annotations
 

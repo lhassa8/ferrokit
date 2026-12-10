@@ -163,7 +163,8 @@ def shortcut(key: str, shift: bool = False, *, window: WindowRef | None = None) 
 
 
 def press_sheet_button(title: str, *, window: WindowRef | None = None) -> bool:
-    """Presses a button of the sheet (an alert) on the window."""
+    """Presses a button of the sheet (an alert) on the window. Given the
+    sheet itself (the focused window can be), its parent's sheet."""
     return _t_press_sheet_button(title, window=window)
 
 
@@ -249,7 +250,8 @@ def table_menu(position: int, title: str, *, index: int = 0, window: WindowRef |
 
 
 def sheet_window(*, window: WindowRef | None = None) -> WindowRef | None:
-    """The sheet showing on the window (an alert, a sheet), if any."""
+    """The sheet showing on the window (an alert, a sheet), if any. Given
+    the sheet itself (the focused window can be), that sheet."""
     return _t_sheet_window(window=window)
 
 
@@ -287,7 +289,8 @@ def menu_titles(*path: str) -> list[str]:
 
 
 def sheet_buttons(*, window: WindowRef | None = None) -> list[str]:
-    """The button titles of the sheet on the window, sorted."""
+    """The button titles of the sheet on the window, sorted. Given the sheet
+    itself (the focused window can be), its own."""
     return _t_sheet_buttons(window=window)
 
 

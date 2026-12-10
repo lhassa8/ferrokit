@@ -5,8 +5,8 @@ new habits, daily reminders, a menu-bar panel and a printable report.
 Everything is stored in the app's user defaults. The port of the Rust
 `habits` example (its soak and demo modes aren't ported).
 
-    python examples/habits.py             # the app
-    CHECK=all python examples/habits.py   # self-checks (on a fresh sample), then quits
+    python -m ferrokit.examples.habits             # the app
+    CHECK=all python -m ferrokit.examples.habits   # self-checks (on a fresh sample), then quits
 """
 from __future__ import annotations
 

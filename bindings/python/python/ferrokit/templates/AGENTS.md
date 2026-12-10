@@ -24,6 +24,7 @@ Things that trip people up:
 
 Read before guessing: names are regular, but behaviour has rules. In the installed package (`python -c "import ferrokit, os; print(os.path.dirname(ferrokit.__file__))"`):
 - `guide/`: the guide, chapter by chapter (state, layout, controls, tables, the app shell, charts, styling, services, testing and shipping), every example a working program. Read the chapter on what you're building.
+- `examples/`: whole apps with their self-checks, to copy from: `notes` (documents), `sql_browser` (a million-row SQLite browser), `native_csv` (a CSV browser), `habits` (canvases, charts, a menu-bar panel), `components` (every control and chart), `chat` (streaming a model's reply), `settings`. Run one with `python -m ferrokit.examples.<name>`.
 - `API.md`: every public function and class with its signature and docs, on one page. Search it for what you need before writing code.
 - `_ferrokit.pyi`: the same as type stubs (editors and mypy read them).
 - `testing.py`: the self-check helpers.
@@ -52,7 +53,7 @@ Read before guessing: names are regular, but behaviour has rules. In the install
 - **Act in one step, look in the next.** Views, control writes and sheets settle after the callback that caused them returns: set a signal or press a button, then `fk.later(next_step)` and look there. Reading in the same callback sees the old state.
 - **Waiting for slower work** (a `spawn`, a file, a sheet appearing): `testing.wait_until(5000, condition, then)` calls `then(True)` once `condition()` holds, or `then(False)` at the timeout; report what you saw either way. Not fixed sleeps.
 - **Driving the UI:** `testing.press("Add")` (a button by title or label), `testing.edit("New task", "Milk")` (a field by its accessibility label), `testing.exists("Milk")`, `testing.text_of(name)`, `testing.labels()`, `testing.ax_elements()`, table helpers (`table_rows`, `table_row`, `table_select`, `table_sort`, `table_edit`, `scroll_bench`; `index=` picks a table when there are several, 0 first in layout order, and `window=` a window), `fk.perform(COMMAND)`.
-- **Alerts and sheets:** name the window. While a sheet is up, the focused window can be the sheet, so take `main = fk.windows()[0]` first, then `testing.sheet_window(window=main)`, `testing.sheet_buttons(window=main)` and `testing.press_sheet_button("Delete", window=main)` (false until the button is there: wait for it with `wait_until`).
+- **Alerts and sheets:** `testing.sheet_window()`, `testing.sheet_buttons()` and `testing.press_sheet_button("Delete")` (false until the button is there: wait for it with `wait_until`) look at the focused window's sheet, or, when the focused window is the sheet, that one. Other helpers with no window named look in the focused window, which is the sheet while one is up; name `window=` when that matters.
 - **Data that survives a relaunch:** a check can't quit and reopen the app. Keep loading and saving in functions that take a path, and check that what `save` wrote, `load` reads back (on a temporary file).
 - **Dates in tables** show in the user's short format (`12/8/26`, a two-digit year); compare against what the table shows, or pass `short_dates=False` to the column (`Dec 8, 2026`). AppKit's calendar is Julian before 1582, so historical dates show days off from their ISO value: show such columns as ISO text instead.
 - **Sorting:** empty cells sort last ascending and first descending.
@@ -66,4 +67,4 @@ Work around these instead of searching for them:
 - Ferrokit for Python is in development and not published; the API may still change.
 - `fk.table` needs Arrow-compatible data (Polars, pandas or pyarrow installed).
 - A Python view type can't be subclassed into a new kind of view. Wrap an `NSView` (from PyObjC, or its address) with `fk.native(make, update=...)`; it's a leaf, Ferrokit views can't go inside it. Or draw with `fk.canvas(draw)`.
-- Not bound yet: embedding Ferrokit views in your own NSView, URL schemes (links into the app), appearance-change events, `segmented` with computed options, crash reports, translations.
+- Not bound yet: embedding Ferrokit views in your own NSView, URL schemes (links into the app), appearance-change events, crash reports, translations, Spotlight, a per-frame callback, table header menus and custom number formats (no thousands separators).

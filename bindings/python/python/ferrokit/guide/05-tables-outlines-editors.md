@@ -70,9 +70,8 @@ view = fk.table(prices, columns=[fk.column("item"), fk.column("price", decimals=
 Also: `row_menu` (a context menu), `on_delete` and `on_space` (keys),
 `group_by`, `reorderable`, `on_files_dropped`, `on_paste`, and
 `sort_in_place=False` with `on_sort` to sort in a database instead.
-The `sql_browser.py` example in Ferrokit's repository
-(`bindings/python/examples`, not in the wheel) browses a million-row SQLite
-table that way.
+The `sql_browser` example (`python -m ferrokit.examples.sql_browser`)
+browses a million-row SQLite table that way.
 
 ## Outlines, sidebars and tiles
 

@@ -16,6 +16,12 @@ pub(crate) fn window(w: Option<PyRef<'_, PyWindowRef>>) -> PyResult<fk::WindowRe
     }
 }
 
+/// The window a sheet is attached to, or `w` itself: the sheet helpers ask the
+/// parent, and with no window named the focused one can be the sheet.
+fn sheet_host(w: fk::WindowRef) -> fk::WindowRef {
+    w.ns().sheetParent().map(|p| fk::WindowRef::from_ns(&p)).unwrap_or(w)
+}
+
 pub(crate) fn all_views(v: &NSView, out: &mut Vec<Retained<NSView>>) {
     out.push(objc2::Message::retain(v));
     for s in v.subviews().iter() {
@@ -309,7 +315,7 @@ fn shortcut(key: &str, shift: bool, window: Option<PyRef<'_, PyWindowRef>>) -> P
 #[pyfunction]
 #[pyo3(signature = (title, *, window=None))]
 fn press_sheet_button(title: &str, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<bool> {
-    let w = self::window(window)?;
+    let w = sheet_host(self::window(window)?);
     Ok(fk::testing::press_sheet_button(&w, title))
 }
 
@@ -665,7 +671,7 @@ fn menu_titles(path: Vec<String>) -> PyResult<Vec<String>> {
 #[pyfunction]
 #[pyo3(signature = (*, window=None))]
 fn sheet_buttons(window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Vec<String>> {
-    let w = self::window(window)?;
+    let w = sheet_host(self::window(window)?);
     let Some(sheet) = w.ns().attachedSheet() else { return Ok(Vec::new()) };
     let mut all = Vec::new();
     if let Some(c) = sheet.contentView() {
@@ -728,10 +734,8 @@ fn set_window_frame(x: f64, y: f64, width: f64, height: f64, window: Option<PyRe
 #[pyfunction]
 #[pyo3(signature = (*, window=None))]
 fn sheet_window(window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Option<PyWindowRef>> {
-    let w = self::window(window)?;
-    // The key window may be the sheet itself: ask its parent.
-    let parent = w.ns().sheetParent().unwrap_or_else(|| w.ns().into());
-    Ok(parent.attachedSheet().map(|s| PyWindowRef::of(fk::WindowRef::from_ns(&s))))
+    let w = sheet_host(self::window(window)?);
+    Ok(w.ns().attachedSheet().map(|s| PyWindowRef::of(fk::WindowRef::from_ns(&s))))
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

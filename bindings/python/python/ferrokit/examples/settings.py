@@ -1,7 +1,7 @@
 """A settings form in Python: the port of Ferrokit's `settings` example.
 
-    python examples/settings.py           # the app
-    CHECK=all python examples/settings.py # its self-checks, then quits
+    python -m ferrokit.examples.settings           # the app
+    CHECK=all python -m ferrokit.examples.settings # its self-checks, then quits
 
 Every control is a real AppKit one (fields, a pop-up, a switch, a slider, a
 stepper, a progress bar), laid out in the classic two-column settings form.

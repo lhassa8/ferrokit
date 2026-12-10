@@ -23,6 +23,6 @@ env -u CONDA_PREFIX VIRTUAL_ENV="$VENV" "$VENV/bin/maturin" develop --release -q
 echo "== type stubs against the module"
 "$PY" -m mypy.stubtest ferrokit._ferrokit --allowlist stubtest-allow.txt
 echo "== types of the package and examples"
-"$PY" -m mypy --ignore-missing-imports python/ferrokit examples
+"$PY" -m mypy --ignore-missing-imports python/ferrokit examples  # the package has the app examples
 echo "== tests"
 "$PY" -m pytest -q

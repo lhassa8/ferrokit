@@ -1,7 +1,7 @@
 """A CSV browser in Python: the port of Ferrokit's `native_csv` example.
 
-    python examples/native_csv.py           # the app (opens a 200,000-row sample)
-    CHECK=all python examples/native_csv.py # its self-checks, then quits
+    python -m ferrokit.examples.native_csv           # the app (opens a 200,000-row sample)
+    CHECK=all python -m ferrokit.examples.native_csv # its self-checks, then quits
 
 Open a CSV (⌘O, or the toolbar's Open), filter it from the toolbar's search
 field, narrow it by a sidebar group, sort by any column, press Return (or

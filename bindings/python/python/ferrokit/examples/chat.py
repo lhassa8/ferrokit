@@ -1,11 +1,11 @@
 """A chat app around a local model: conversations in a sidebar, replies
 streamed token by token, and Stop (⌘.) that ends a reply at once.
 
-    python examples/chat.py                    # the app (an MLX model if one is installed)
-    MODEL=stand-in python examples/chat.py     # a stand-in model, 60 tokens a second
-    MODEL=<folder> python examples/chat.py     # an MLX model folder
-    CHECK=all python examples/chat.py          # self-checks, then quits
-    MEASURE=1 python examples/chat.py          # one scripted reply, timings, quits
+    python -m ferrokit.examples.chat                    # the app (an MLX model if one is installed)
+    MODEL=stand-in python -m ferrokit.examples.chat     # a stand-in model, 60 tokens a second
+    MODEL=<folder> python -m ferrokit.examples.chat     # an MLX model folder
+    CHECK=all python -m ferrokit.examples.chat          # self-checks, then quits
+    MEASURE=1 python -m ferrokit.examples.chat          # one scripted reply, timings, quits
 
 With `mlx-lm` installed and an MLX model in the Hugging Face cache (any
 `mlx-community` chat model), the app uses it; nothing is downloaded. The

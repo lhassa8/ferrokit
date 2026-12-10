@@ -88,6 +88,35 @@ fk.later(press)
     assert r["answers"] == [0]
 
 
+def test_sheet_helpers_given_the_sheet_ask_its_parent():
+    # With no window named the focused window can be the sheet itself.
+    r = run_app('''
+answers = []
+view = fk.text("x")
+''', '''
+main = fk.windows()[0]
+fk.alert("Delete it?", "", ["Delete", "Cancel"], answers.append)
+def ready(up):
+    sheet = testing.sheet_window(window=main)
+    if not up or sheet is None:
+        return done(up=False)
+    found = testing.sheet_window(window=sheet)
+    buttons = testing.sheet_buttons(window=sheet)
+    def press():
+        if testing.press_sheet_button("Delete", window=sheet):
+            fk.later(lambda: done(up=True, same=found is not None and found.title == sheet.title,
+                                  buttons=buttons, answers=answers))
+        else:
+            fk.later(press)
+    press()
+testing.wait_until(5000, lambda: "Delete" in testing.sheet_buttons(window=main), ready)
+''')
+    assert r["up"] is True
+    assert r["same"] is True
+    assert r["buttons"] == ["Cancel", "Delete"]
+    assert r["answers"] == [0]
+
+
 def test_windows_open_close_and_rename():
     r = run_app('''
 view = fk.text("x")

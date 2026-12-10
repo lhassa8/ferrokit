@@ -3,8 +3,8 @@ Revert to Saved; the edited dot; a save prompt when closing or quitting with
 changes; the documents open at quit come back at the next launch. Each
 window is one file. The port of the Rust `notes` example.
 
-    python examples/notes.py             # the app
-    CHECK=all python examples/notes.py   # self-checks, then quits
+    python -m ferrokit.examples.notes             # the app
+    CHECK=all python -m ferrokit.examples.notes   # self-checks, then quits
 """
 from __future__ import annotations
 

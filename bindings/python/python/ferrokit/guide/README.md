@@ -35,8 +35,10 @@ first, then `API.md` in the installed package for every public item.
 11. [Coming from Tkinter, PyQt or Toga](11-coming-from-tkinter-pyqt-toga.md):
     how their ideas map to signals and native views.
 
-The example apps in `bindings/python/examples` are the long form of these
-chapters: `notes.py` (a document app), `sql_browser.py` (a million-row
-SQLite browser), `habits.py` (cards, charts, a menu-bar panel), `chat.py`
-(streaming a model's reply), `components.py` (every control and chart),
-`settings.py`, `native_csv.py`, `million.py`, `sources.py`.
+The example apps in the package's `examples/` folder are the long form of
+these chapters, each with its own self-checks: `notes` (a document app),
+`sql_browser` (a million-row SQLite browser), `native_csv` (a CSV browser),
+`habits` (cards, charts, a menu-bar panel), `chat` (streaming a model's
+reply), `components` (every control and chart) and `settings`. Run one with
+`python -m ferrokit.examples.notes`, or copy it into a project to start
+from it.

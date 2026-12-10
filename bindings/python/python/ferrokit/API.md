@@ -536,7 +536,7 @@ Names starting with `_` are aliases for what an argument accepts:
 - `testing.tab(*, window: WindowRef | None=None) -> bool`: Presses Tab in the field being typed in.
 - `testing.selection(*, window: WindowRef | None=None) -> tuple[int, int] | None`: (start, length) of the selection in the field being typed in.
 - `testing.shortcut(key: str, shift: bool=False, *, window: WindowRef | None=None) -> bool`: Performs ⌘key (⇧⌘ with shift) through the menu bar.
-- `testing.press_sheet_button(title: str, *, window: WindowRef | None=None) -> bool`: Presses a button of the sheet (an alert) on the window.
+- `testing.press_sheet_button(title: str, *, window: WindowRef | None=None) -> bool`: Presses a button of the sheet (an alert) on the window. Given the sheet itself (the focused window can be), its parent's sheet.
 - `testing.ax_elements(*, window: WindowRef | None=None) -> list[dict[str, Any]]`: The accessibility tree as VoiceOver sees it: role, subrole, name, label, value, depth.
 - `testing.ax_audit(*, window: WindowRef | None=None) -> list[str]`: What VoiceOver users would miss; empty when all is well.
 - `testing.dark_views(*, window: WindowRef | None=None) -> tuple[int, int]`: (dark, total) views in the window.
@@ -552,11 +552,11 @@ Names starting with `_` are aliases for what an argument accepts:
 - `testing.table_key(name: str, *, index: int=0, window: WindowRef | None=None) -> None`: Presses "return", "delete" or "space" in the table.
 - `testing.table_edit(position: int, column: str, text: str, *, index: int=0, window: WindowRef | None=None) -> bool`: Edits a cell as the user does: double-click, type, Return.
 - `testing.table_menu(position: int, title: str, *, index: int=0, window: WindowRef | None=None) -> bool`: Chooses `title` in the row's right-click menu.
-- `testing.sheet_window(*, window: WindowRef | None=None) -> WindowRef | None`: The sheet showing on the window (an alert, a sheet), if any.
+- `testing.sheet_window(*, window: WindowRef | None=None) -> WindowRef | None`: The sheet showing on the window (an alert, a sheet), if any. Given the sheet itself (the focused window can be), that sheet.
 - `testing.type_text(text: str, *, name: str | None=None, window: WindowRef | None=None) -> None`: Types `text` at the end of a text editor (the one named `name`, or the window's first), as one undoable step.
 - `testing.undo(*, name: str | None=None, window: WindowRef | None=None) -> None`: Undoes a text editor's latest step.
 - `testing.menu_titles(*path: str) -> list[str]`: The titles in a menu of the menu bar, by path: `menu_titles("File")`, `menu_titles("File", "Open Recent")` (as it shows when opened).
-- `testing.sheet_buttons(*, window: WindowRef | None=None) -> list[str]`: The button titles of the sheet on the window, sorted.
+- `testing.sheet_buttons(*, window: WindowRef | None=None) -> list[str]`: The button titles of the sheet on the window, sorted. Given the sheet itself (the focused window can be), its own.
 - `testing.perform_close(*, window: WindowRef | None=None) -> None`: Closes the window as its close button does (a changed document asks).
 - `testing.edited_dot(*, window: WindowRef | None=None) -> bool`: Whether the window's close button shows the edited dot.
 - `testing.represented_path(*, window: WindowRef | None=None) -> str | None`: The file the window's title bar stands for (its proxy icon).
