@@ -97,7 +97,7 @@ def test_without_sparkle_updates_do_nothing():
 @pytest.mark.skipif(not os.environ.get("FERROKIT_WHEEL"), reason="FERROKIT_WHEEL: a ferrokit wheel to bundle")
 @pytest.mark.skipif(sparkle() is None, reason="no Sparkle (FERROKIT_SPARKLE, or target/sparkle-<version>)")
 @pytest.mark.parametrize("sandboxed", [False, True], ids=["plain", "sandboxed"])
-def test_an_update_installs_and_a_wrongly_signed_one_is_refused(tmp_path, sandboxed):
+def test_an_update_installs_and_a_wrongly_signed_one_is_refused(tmp_path, sandboxed, request):
     """Sandboxed, Sparkle installs (and downloads, without network access)
     through its XPC services."""
     pytest.importorskip("briefcase")
@@ -105,6 +105,13 @@ def test_an_update_installs_and_a_wrongly_signed_one_is_refused(tmp_path, sandbo
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
+    # The feed's server starts first: a fresh Python on a CI runner can take
+    # more than 15 seconds to listen, and the bundling below takes minutes.
+    feed = tmp_path / "feed"
+    feed.mkdir()
+    server = subprocess.Popen([sys.executable, "-I", "-m", "http.server", str(port), "--bind", "127.0.0.1",
+                               "--directory", str(feed)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    request.addfinalizer(server.terminate)
     (tmp_path / "keys").mkdir()
     public, private = keys(tmp_path / "keys")
 
@@ -133,13 +140,9 @@ def test_an_update_installs_and_a_wrongly_signed_one_is_refused(tmp_path, sandbo
     cli("appcast", "--key-file", str(private["bad"]), "--out", str(tmp_path / "bad"))
     cli("appcast", "--key-file", str(private["good"]), "--out", str(tmp_path / "good"))
 
-    feed = tmp_path / "feed"
-    feed.mkdir()
-    server = subprocess.Popen([sys.executable, "-I", "-m", "http.server", str(port), "--bind", "127.0.0.1",
-                               "--directory", str(feed)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        # Listening, not just started: a slow runner takes more than a second.
-        deadline = time.monotonic() + 15
+        # Listening, not just started.
+        deadline = time.monotonic() + 60
         while True:
             try:
                 socket.create_connection(("127.0.0.1", port), timeout=1).close()
@@ -151,7 +154,6 @@ def test_an_update_installs_and_a_wrongly_signed_one_is_refused(tmp_path, sandbo
         good_log, after_good = run_installed(installed, tmp_path / "good", feed, wait=30)
         good_log += f"\n(the feed's server: {'running' if server.poll() is None else f'exited {server.poll()}'})"
     finally:
-        server.terminate()
         subprocess.run(["defaults", "delete", app_id], capture_output=True)
         for cache in ("Library/Caches", "Library/HTTPStorages"):
             shutil.rmtree(Path.home() / cache / app_id, ignore_errors=True)
