@@ -56,7 +56,7 @@ def test_commands_say_what_is_missing(tmp_path):
     cli("new", "todo", cwd=tmp_path)
     app = tmp_path / "todo"
     assert "isn't empty" in cli("new", "todo", cwd=tmp_path).stderr
-    assert "isn't on PyPI yet" in cli("bundle", cwd=app, env={"FERROKIT_WHEEL": ""}).stderr
+    assert "wasn't installed from PyPI or a wheel file" in cli("bundle", cwd=app, env={"FERROKIT_WHEEL": ""}).stderr
     assert "run `ferrokit bundle` first" in cli("check", "--bundled", cwd=app).stderr
     (app / "dist/Todo.app/Contents/MacOS").mkdir(parents=True)
     (app / "dist/Todo.app/Contents/MacOS/Todo").write_text("")
@@ -284,3 +284,33 @@ def test_an_app_store_dry_run_is_universal_sandboxed_and_checks_itself(tmp_path)
     assert version == "7" and (app / "dist/Todo.pkg").exists()
     checked = cli("check", "--bundled", cwd=app)
     assert checked.returncode == 0 and "[check] done, 0 failed" in checked.stderr, checked.stderr
+
+
+def test_bundling_without_a_wheel_uses_the_installed_ferrokit(tmp_path, monkeypatch):
+    """From PyPI: that release. From a wheel file: that file. From a source
+    tree: a wheel must be given."""
+    import importlib.metadata as md
+    import json
+
+    wheel = tmp_path / "ferrokit-0.1.0a1-cp311-abi3-macosx_15_0_arm64.whl"
+    wheel.write_bytes(b"")
+
+    class Dist:
+        def __init__(self, origin):
+            self.version, self.origin = "0.1.0a1", origin
+
+        def read_text(self, name):
+            return json.dumps(self.origin) if name == "direct_url.json" and self.origin is not None else None
+
+    project = type("P", (), {"settings": {}, "root": tmp_path, "project": {"dependencies": ["ferrokit>=0.1.0a1", "rich"]}})
+    monkeypatch.delenv("FERROKIT_WHEEL", raising=False)
+    for origin, expected in [(None, "ferrokit==0.1.0a1"),
+                             ({"url": wheel.as_uri(), "archive_info": {}}, str(wheel))]:
+        monkeypatch.setattr(md, "distribution", lambda name, d=Dist(origin): d)
+        assert _cli._requires(project, None) == [expected, "rich"]
+    monkeypatch.setattr(md, "distribution", lambda name: Dist({"url": tmp_path.as_uri(), "dir_info": {"editable": True}}))
+    with pytest.raises(_cli.Fail, match="wasn't installed from PyPI"):
+        _cli._requires(project, None)
+    monkeypatch.setattr(md, "distribution", lambda name: Dist({"url": wheel.as_uri(), "archive_info": {}}))
+    with pytest.raises(_cli.Fail, match="universal2"):
+        _cli._requires(project, None, universal=True)

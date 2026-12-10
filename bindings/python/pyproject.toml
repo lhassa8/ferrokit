@@ -4,10 +4,36 @@ build-backend = "maturin"
 
 [project]
 name = "ferrokit"
-version = "0.0.1"
-description = "Native Mac apps from Python, made of real AppKit controls (spike)"
+version = "0.1.0a1"
+description = "Native Mac apps from Python, made of real AppKit controls"
+readme = "PYPI.md"
 requires-python = ">=3.11"
-classifiers = ["Operating System :: MacOS :: MacOS X", "Programming Language :: Rust"]
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+keywords = ["macos", "appkit", "gui", "native", "cocoa", "desktop"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: MacOS X :: Cocoa",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS :: MacOS X",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: Free Threading :: 2 - Beta",
+    "Programming Language :: Rust",
+    "Topic :: Software Development :: User Interfaces",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://lhassa8.github.io/ferrokit/python.html"
+Documentation = "https://github.com/lhassa8/ferrokit/tree/main/bindings/python/python/ferrokit/guide"
+Repository = "https://github.com/lhassa8/ferrokit"
+Issues = "https://github.com/lhassa8/ferrokit/issues"
+Changelog = "https://github.com/lhassa8/ferrokit/blob/main/bindings/python/CHANGELOG.md"
 
 [project.scripts]
 ferrokit = "ferrokit._cli:main"

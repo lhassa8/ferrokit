@@ -1,17 +1,17 @@
 # Getting started
 
 Ferrokit for Python needs macOS 15 or later and Python 3.11 or later (the
-free-threaded 3.14t build works too). It isn't on PyPI yet: install it from
-its wheel file into a virtual environment.
+free-threaded 3.14t build works too). It's an alpha on PyPI, so pip needs
+`--pre` (or the version) to install it, into a virtual environment:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install path/to/ferrokit-0.0.1-cp311-abi3-macosx_15_0_universal2.whl
+pip install --pre ferrokit
 ```
 
-(The file name ends in `arm64`, `x86_64` or `universal2`; an `arm64` wheel
-works on Apple silicon, and a universal bundle (`universal = true`)
-needs the `universal2` one.)
+A wheel file you built yourself installs the same way (`pip install
+path/to/ferrokit-….whl`); `ferrokit bundle` then puts that file into the
+app.
 
 The quickest start is the `ferrokit` command, which makes a working app
 with self-checks, then runs, checks and bundles it:

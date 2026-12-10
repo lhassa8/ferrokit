@@ -3,7 +3,7 @@ name = "{{name}}"
 version = "0.1.0"
 description = "{{display}}: a native Mac app made with Ferrokit."
 requires-python = ">=3.11"
-dependencies = ["ferrokit"]
+dependencies = ["ferrokit>={{version}}"]
 
 # How `ferrokit bundle` makes the app (through Briefcase, which you don't
 # need to configure).
@@ -26,9 +26,10 @@ min-macos = "15.0"
 # Intel Macs too: dependencies are installed for both and merged (about twice
 # their size); a ferrokit wheel given as a file must be universal2.
 # universal = true
-# Until ferrokit is on PyPI, the wheel to bundle (a path relative to this file
-# works, e.g. a wheels/ folder beside it):
-# ferrokit-wheel = "path/to/ferrokit-0.0.1-cp311-abi3-….whl"
+# The bundle gets the ferrokit release this command came with, from PyPI; to
+# bundle a wheel file instead (a build of your own; a path relative to this
+# file works, e.g. a wheels/ folder beside it):
+# ferrokit-wheel = "path/to/ferrokit-0.1.0a1-cp311-abi3-….whl"
 # For distribution (ad hoc signing without it); then `ferrokit notarize`, or
 # both at once with `ferrokit bundle --notarize`:
 # sign = "Developer ID Application: Your Name (TEAMID)"

@@ -1,8 +1,16 @@
-"""Ferrokit for Python (spike): native Mac apps made of real AppKit controls.
+"""Ferrokit for Python: native Mac apps made of real AppKit controls.
 
 Python describes the interface and handles events; Ferrokit's Rust engine
-builds and updates the AppKit views. Not published.
+builds and updates the AppKit views. An alpha: the API may still change
+(STABILITY.md).
 """
+from importlib.metadata import PackageNotFoundError as _NotFound
+from importlib.metadata import version as _version
+
+try:
+    __version__ = _version("ferrokit")
+except _NotFound:  # run from a source tree that isn't installed
+    __version__ = "0+unknown"
 
 from ._ferrokit import (  # noqa: F401
     Animation,

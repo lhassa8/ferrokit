@@ -1,9 +1,9 @@
 [package]
 name = "ferrokit-py"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 edition = "2024"
 publish = false
-description = "Spike: Ferrokit from Python (not published)"
+description = "Ferrokit from Python: the native module of the ferrokit package on PyPI"
 license = "MIT OR Apache-2.0"
 
 # Its own workspace: outside the published crates.

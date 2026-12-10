@@ -62,7 +62,8 @@ def new(name: str, app_id: str | None, path: str | None, document: bool = False)
     target = Path(path or package)
     if target.exists() and any(target.iterdir()):
         fail(f"{target} already exists and isn't empty")
-    values = {"name": package, "module": module, "display": display,
+    from . import __version__
+    values = {"name": package, "module": module, "display": display, "version": __version__,
               "id": app_id or f"com.example.{package}", "documents": DOCUMENTS if document else ""}
 
     def fill(text: str) -> str:
@@ -313,11 +314,39 @@ def document_info(documents: list[dict[str, Any]]) -> dict[str, Any]:
     return info
 
 
+def _installed_ferrokit() -> str:
+    """What the bundle installs for `ferrokit` when no wheel is given: the
+    wheel file this ferrokit was installed from, or its release on PyPI."""
+    import json
+    from importlib.metadata import PackageNotFoundError, distribution
+    try:
+        dist = distribution("ferrokit")
+    except PackageNotFoundError:
+        dist = None
+    origin = json.loads(dist.read_text("direct_url.json") or "{}") if dist else {}
+    url = str(origin.get("url", ""))
+    if url.startswith("file://") and url.endswith(".whl") and Path(url[7:]).exists():
+        return url[7:]
+    if dist is None or origin:
+        # Not installed, or from a source tree (maturin develop, pip install -e).
+        fail("this ferrokit wasn't installed from PyPI or a wheel file: give the wheel to bundle "
+             "(`ferrokit-wheel` in [tool.ferrokit], --wheel, or FERROKIT_WHEEL)")
+    return f"ferrokit=={dist.version}"
+
+
 def _requires(project: Project, wheel: str | None, universal: bool = False) -> list[str]:
     wheel = wheel or project.settings.get("ferrokit-wheel") or os.environ.get("FERROKIT_WHEEL")
     out = []
     for dep in project.project.get("dependencies", []):
         name = re.split(r"[\s<>=!~;\[]", dep, maxsplit=1)[0].lower()
+        if name == "ferrokit" and not wheel:
+            # The ferrokit this command belongs to: the bundle runs what
+            # `ferrokit run` ran.
+            installed = _installed_ferrokit()
+            if not installed.endswith(".whl"):
+                out.append(installed)
+                continue
+            wheel = installed
         if name == "ferrokit" and wheel:
             path = (project.root / wheel).resolve()
             if not path.exists():
@@ -326,9 +355,6 @@ def _requires(project: Project, wheel: str | None, universal: bool = False) -> l
                 fail(f"a universal app needs a universal2 ferrokit wheel; {path.name} is for one architecture "
                      "(maturin build --target universal2-apple-darwin)")
             out.append(str(path))
-        elif name == "ferrokit":
-            fail("ferrokit isn't on PyPI yet: give its wheel (`ferrokit-wheel` in [tool.ferrokit], "
-                 "--wheel, or FERROKIT_WHEEL)")
         else:
             out.append(dep)
     return out

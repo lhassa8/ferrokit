@@ -83,7 +83,7 @@ echo "site: writing llms.txt, llms-full.txt"
   print
   print -r -- "## Python"
   print
-  print -r -- "Ferrokit for Python (import ferrokit as fk; in development on the python-spike branch, not on PyPI yet): the same native views from Python, Arrow-backed tables for Polars, pandas and pyarrow, asyncio in the run loop, and a ferrokit command (new, run, check, bundle through Briefcase, notarize, appcast, bundle --app-store)."
+  print -r -- "Ferrokit for Python (import ferrokit as fk; an alpha on PyPI: pip install --pre ferrokit): the same native views from Python, Arrow-backed tables for Polars, pandas and pyarrow, asyncio in the run loop, and a ferrokit command (new, run, check, bundle through Briefcase, notarize, appcast, bundle --app-store)."
   print
   print -r -- "- [Ferrokit for Python]($site/python.md)"
   print -r -- "- [AGENTS.md for Python apps]($site/python/AGENTS.md): read first for a Python app."

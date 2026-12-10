@@ -1,4 +1,4 @@
-# Ferrokit for Python (in development, not published)
+# Ferrokit for Python (alpha)
 
 Native Mac apps from Python, made of real AppKit controls. Ferrokit's Rust
 engine is compiled into the wheel: people using the package install it
@@ -62,8 +62,10 @@ Updates go through Sparkle 2: with `[tool.ferrokit.updates]` (`feed`,
 checks that a wrongly signed update is refused and the right one installs
 (it needs `FERROKIT_WHEEL` and `FERROKIT_SPARKLE`).
 
-Until ferrokit is on PyPI, `bundle` needs its wheel: `ferrokit-wheel` in
-`[tool.ferrokit]`, `--wheel`, or `FERROKIT_WHEEL`. The bundle leaves out
+`bundle` puts the ferrokit the command runs from into the app: its release
+from PyPI, or the wheel file it was installed from; from a source checkout,
+name the wheel (`ferrokit-wheel` in `[tool.ferrokit]`, `--wheel`, or
+`FERROKIT_WHEEL`). The bundle leaves out
 Python's tests, IDLE, Tk and ensurepip, and is thinned to the Mac's
 architecture unless `universal = true`, which installs each dependency for
 both architectures and merges them (a ferrokit wheel file must be
@@ -100,4 +102,6 @@ runs one app per process.
 | `tests/` | The pytest suite. |
 
 Wheels: `maturin build --release --target universal2-apple-darwin` with a
-3.11+ interpreter (abi3), and again with 3.14t (free-threaded).
+3.11+ interpreter (abi3), and again with 3.14t (free-threaded). Releasing
+to PyPI: [RELEASING.md](RELEASING.md). Users read [PYPI.md](PYPI.md) (the
+PyPI page), [STABILITY.md](STABILITY.md) and [CHANGELOG.md](CHANGELOG.md).

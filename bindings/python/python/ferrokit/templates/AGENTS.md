@@ -15,7 +15,7 @@ Run these in the app's folder, with the venv that has `ferrokit` installed:
 - **Document apps** (`fk.DocumentType`, `App.documents`): the file types the Finder should offer the app for are `[[tool.ferrokit.documents]]` in `pyproject.toml` (`name`, `extensions` without dots; optionally `role = "viewer"`, `uti`, `conforms-to`, `related`). Keep them in step with the extensions the `DocumentType` takes.
 
 Things that trip people up:
-- **ferrokit isn't on PyPI yet.** It's installed from a wheel file. `ferrokit bundle` needs that wheel too: `ferrokit-wheel = "wheels/ferrokit-….whl"` in `[tool.ferrokit]` (relative to `pyproject.toml`, so copy the wheel into the project), `--wheel`, or `FERROKIT_WHEEL`. Don't `pip install ferrokit` from PyPI: whatever is there isn't this.
+- **ferrokit is an alpha on PyPI:** `pip install --pre ferrokit` (plain `pip install ferrokit` finds no release). `ferrokit bundle` puts the ferrokit in the venv into the app: its release from PyPI, or the wheel file it was installed from. A source checkout (`maturin develop`) needs the wheel named: `ferrokit-wheel` in `[tool.ferrokit]`, `--wheel`, or `FERROKIT_WHEEL`.
 - **Dependencies** go in `[project].dependencies` in `pyproject.toml`; install them in the venv too, for `run` and `check`. `ferrokit bundle` installs them into the app with pip (from pip's cache, else PyPI), so a bundle needs them reachable. Offline, or with a venv made by uv (whose packages pip's cache doesn't have): put the wheels in a folder and bundle with `PIP_NO_INDEX=1 PIP_FIND_LINKS=<folder>`, which Briefcase's pip follows. For tables, `pyarrow` alone is enough and makes the smallest bundle; Polars and pandas work too.
 - **Bundling downloads** Briefcase's Python support package and app stub (about 30 MB) for the Python version running the command, the first time and again whenever a newer Briefcase wants a newer revision; there's no setting to use an older cached one.
 - **Bundles are for the Mac's own architecture** unless `universal = true`. Universal installs each dependency for Apple silicon and Intel and merges them, so PyPI needs wheels for both (most packages have them) and the dependencies take about twice the space (pyarrow: 290 MB instead of 145). A ferrokit wheel given as a file must then be universal2.
@@ -68,7 +68,7 @@ Read before guessing: names are regular, but behaviour has rules. In the install
 ## Known limits
 
 Work around these instead of searching for them:
-- Ferrokit for Python is in development and not published; the API may still change.
+- Ferrokit for Python is an alpha; the API may still change between alphas (its STABILITY.md).
 - `fk.table` needs Arrow-compatible data (Polars, pandas or pyarrow installed).
 - A Python view type can't be subclassed into a new kind of view. Wrap an `NSView` (from PyObjC, or its address) with `fk.native(make, update=...)`; it's a leaf, Ferrokit views can't go inside it. Or draw with `fk.canvas(draw)`.
 - Not bound yet: embedding Ferrokit views in your own NSView, Spotlight, a per-frame callback, table header menus and custom number formats (no thousands separators).

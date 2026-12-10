@@ -6,9 +6,11 @@ Ferrokit for Python is the same framework with a Python API: every view a
 real AppKit control, built once and updated in place by signals. The engine
 is Rust, compiled into the `ferrokit` wheel; the app is plain Python.
 
-**Status:** in development on the
-[`python-spike`](https://github.com/lhassa8/ferrokit/tree/python-spike/bindings/python)
-branch, not on PyPI yet. Its wheel builds from that branch (`maturin build`).
+**Status:** an alpha on PyPI (`pip install --pre ferrokit`); the API may
+still change between alphas
+([stability](https://github.com/lhassa8/ferrokit/blob/main/bindings/python/STABILITY.md)).
+The code is in
+[`bindings/python`](https://github.com/lhassa8/ferrokit/tree/main/bindings/python).
 
 ```python
 import ferrokit as fk
