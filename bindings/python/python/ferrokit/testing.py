@@ -1,6 +1,6 @@
 """Helpers for checking a Ferrokit app from Python: what failed, how long
 things took, window images. Used by the pytest harness (`tests/`)."""
-from ._ferrokit import WindowRef, _failures, _footprint_mb, _scroll_bench, _snapshot, _timings
+from ._ferrokit import CrashReport, WindowRef, _failures, _footprint_mb, _pending_crash_reports, _scroll_bench, _snapshot, _timings
 
 
 def failures() -> list[tuple[str, str]]:
@@ -26,6 +26,13 @@ def snapshot(directory: str) -> None:
 
     os.makedirs(directory, exist_ok=True)
     _snapshot(directory)
+
+
+def crash_reports(folder: str) -> list[CrashReport]:
+    """The crash reports in `folder` not yet marked sent, oldest first: what
+    `App.crash_reports` hands the app at launch. Checks point
+    `FERROKIT_CRASH_DIR` at a folder of their own."""
+    return _pending_crash_reports(folder)
 
 
 def scroll_bench(rows: int, jumps: int, *, index: int = 0, window: WindowRef | None = None) -> tuple[float, float]:
@@ -268,6 +275,7 @@ from ._ferrokit import (  # noqa: E402
     _t_type_text,
     _t_undo,
     _t_window_frame,
+    _t_open_urls,
 )
 
 
@@ -312,6 +320,14 @@ def represented_path(*, window: WindowRef | None = None) -> str | None:
 def window_frame(*, window: WindowRef | None = None) -> tuple[float, float, float, float]:
     """The window's frame on screen: x, y (up from the bottom), width, height."""
     return _t_window_frame(window=window)
+
+
+def open_urls(urls: list[str]) -> bool:
+    """Hands `urls` to the app as macOS does when links in its schemes are
+    opened, so `App.on_open_url` can be checked from source (macOS sends
+    real links only to the bundled app). False if one isn't a URL or the app
+    has no `on_open_url`."""
+    return _t_open_urls(urls)
 
 
 def set_window_frame(x: float, y: float, width: float, height: float, *, window: WindowRef | None = None) -> None:

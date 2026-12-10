@@ -46,6 +46,7 @@ from ._ferrokit import (  # noqa: F401
     FULL_DISK_ACCESS_SETTINGS,
     alert,
     App,
+    CrashReport,
     area_chart,
     bar_chart,
     batch,

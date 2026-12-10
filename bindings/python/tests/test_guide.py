@@ -109,12 +109,15 @@ def test_every_example_runs(name, flags, code, tmp_path):
     if "checks" in flags:
         script.write_text(code)
         proc = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=90,
-                              cwd=tmp_path, env={**os.environ, "CHECK": "all"})
+                              cwd=tmp_path, env={**os.environ, "CHECK": "all",
+                                                 "FERROKIT_CRASH_DIR": str(tmp_path / "Crashes")})
         assert "[check] done, 0 failed" in proc.stderr and proc.returncode == 0, f"{name}:\n{proc.stderr}"
         return
     program = PRELUDE + "\n" + code + ("" if re.search(r"\.run\(", code) else FRAGMENT_END)
     script.write_text(program)
-    proc = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=90, cwd=tmp_path)
+    # Crash reports go to the test's folder, not the user's Library.
+    proc = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=90, cwd=tmp_path,
+                          env={**os.environ, "FERROKIT_CRASH_DIR": str(tmp_path / "Crashes")})
     reports = [json.loads(line[6:]) for line in proc.stdout.splitlines() if line.startswith("GUIDE ")]
     assert proc.returncode == 0 and reports, f"{name}: exit {proc.returncode}\n{proc.stdout}\n{proc.stderr}"
     assert reports[-1]["failures"] == [], f"{name}: {reports[-1]['failures']}\n{proc.stderr}"

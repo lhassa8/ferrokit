@@ -475,6 +475,47 @@ impl PyApp {
         }));
         slf
     }
+    /// Links in the app's own URL schemes: `action(url)` gets each one opened
+    /// while the app runs or that launched it (`myapp://open?id=3`, from a web
+    /// page, another app or `open` in Terminal), after its windows are up.
+    /// Declare the schemes in `[tool.ferrokit] url-schemes`; macOS sends links
+    /// only to the bundled app, which learns them the first time it runs.
+    /// The link comes as macOS gives it, scheme first and percent-encoded;
+    /// anyone can send one, so read it as untrusted input.
+    pub(crate) fn on_open_url(mut slf: PyRefMut<'_, Self>, action: Py<PyAny>) -> PyRefMut<'_, Self> {
+        slf.steps.push(Box::new(move |a| {
+            a.on_open_url(move |url| {
+                let url = url.to_string();
+                call1("a link's handler", &action, move |py| pyo3::types::PyString::new(py, &url).into_any());
+            })
+        }));
+        slf
+    }
+    /// Crash reports. From now on, what ends the app unexpectedly writes a
+    /// report in `~/Library/Logs/<app>/Crashes`: an exception nothing caught
+    /// (outside Ferrokit's callbacks, which `on_error` hears about and the app
+    /// survives) on the main thread or a background thread, a panic in
+    /// Ferrokit, or a hard crash in native code (through `faulthandler`). At
+    /// the next launch, after the windows are on screen, `handler(report)`
+    /// gets each `CrashReport` not yet marked sent: ask the user to send it,
+    /// send it to a service, or keep it.
+    pub(crate) fn crash_reports(mut slf: PyRefMut<'_, Self>, handler: Py<PyAny>) -> PyResult<PyRefMut<'_, Self>> {
+        let py = slf.py();
+        let name = slf.name.clone();
+        let header = crate::crash::header(py, &name)?;
+        py.import("ferrokit._crash")?.call_method1("install", (&name, header))?;
+        slf.steps.push(Box::new(move |a| {
+            a.crash_reports(move |r| {
+                Python::attach(|py| {
+                    let result = Py::new(py, crate::crash::PyCrashReport(r)).and_then(|r| handler.call1(py, (r,)));
+                    if let Err(e) = result {
+                        report(py, "a crash report's handler", &e);
+                    }
+                })
+            })
+        }));
+        Ok(slf)
+    }
     /// Handles the command named `command` when nothing nearer the focus
     /// does.
     pub(crate) fn on_command(mut slf: PyRefMut<'_, Self>, command: String, action: Py<PyAny>) -> PyRefMut<'_, Self> {

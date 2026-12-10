@@ -711,6 +711,30 @@ fn represented_path(window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Option<S
     Ok(self::window(window)?.ns().representedURL().and_then(|u| u.path()).map(|p| p.to_string()))
 }
 
+/// Hands `urls` to the app as macOS does when links in its schemes are
+/// opened (the app delegate's `application:openURLs:`), so `App.on_open_url`
+/// can be checked from source. False if a link isn't a URL or the app has no
+/// handler.
+#[pyfunction]
+fn open_urls(urls: Vec<String>) -> bool {
+    let Some(mtm) = objc2::MainThreadMarker::new() else { return false };
+    let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+    let parsed: Vec<Retained<objc2_foundation::NSURL>> =
+        urls.iter().filter_map(|u| objc2_foundation::NSURL::URLWithString(&NSString::from_str(u))).collect();
+    if parsed.len() != urls.len() {
+        return false;
+    }
+    let Some(d) = app.delegate() else { return false };
+    let sel = objc2::sel!(application:openURLs:);
+    if !objc2_foundation::NSObjectProtocol::respondsToSelector(&*d, sel) {
+        return false;
+    }
+    let list = NSArray::from_retained_slice(&parsed);
+    // SAFETY: Ferrokit's app delegate answers application:openURLs:, checked above.
+    let () = unsafe { objc2::msg_send![&*d, application: &*app, openURLs: &*list] };
+    true
+}
+
 /// The window's frame on screen: (x, y, width, height), y up from the
 /// bottom of the main screen.
 #[pyfunction]
@@ -740,6 +764,7 @@ fn sheet_window(window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Option<PyWin
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     for f in [
+        wrap_pyfunction!(open_urls, m)?,
         wrap_pyfunction!(check, m)?,
         wrap_pyfunction!(type_text, m)?,
         wrap_pyfunction!(undo, m)?,

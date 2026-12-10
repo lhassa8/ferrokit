@@ -107,6 +107,7 @@ class Project:
         if "." not in self.id:
             fail(f"[tool.ferrokit] id {self.id!r}: reverse DNS, like com.example.app")
         self.documents = [_document_type(d) for d in self.settings.get("documents", [])]
+        self.url_schemes = _url_schemes(self.settings.get("url-schemes", []))
         self.updates = _updates(self.settings.get("updates"), root)
         self.source = root / "src" / self.module
         if not (self.source / "__main__.py").exists():
@@ -121,6 +122,18 @@ class Project:
         if not binary.exists():
             fail(f"no {self.app.relative_to(self.root)}: run `ferrokit bundle` first")
         return binary
+
+
+def _url_schemes(schemes: Any) -> list[str]:
+    """`[tool.ferrokit] url-schemes`, checked as `cargo ferrokit` does."""
+    if not isinstance(schemes, list) or not all(isinstance(s, str) for s in schemes):
+        fail('[tool.ferrokit] `url-schemes` must be a list of names in quotes, such as ["myapp"]')
+    for s in schemes:
+        # RFC 3986: a letter, then letters, digits, `+`, `-` and `.`.
+        if not (s[:1].isascii() and s[:1].isalpha() and all(c.isascii() and (c.isalnum() or c in "+-.") for c in s)):
+            fail(f'[tool.ferrokit] `url-schemes`: "{s}" isn\'t a URL scheme (a letter, then letters, digits, +, - or .; '
+                 'without "://")')
+    return list(schemes)
 
 
 DOCUMENT_KEYS = {"name", "extensions", "role", "uti", "conforms-to", "related"}
@@ -424,6 +437,10 @@ def briefcase_project(project: Project, wheel: str | None, store: Store | None =
         f'info."CFBundleIdentifier" = {_toml(project.id)}',
     ]
     info = document_info(project.documents)
+    if project.url_schemes:
+        # Links in these schemes open the app (App.on_open_url), under its id.
+        info["CFBundleURLTypes"] = [{"CFBundleURLName": _xml(project.id),
+                                     "CFBundleURLSchemes": [_xml(s) for s in project.url_schemes]}]
     if s.get("category"):
         info["LSApplicationCategoryType"] = _xml(str(s["category"]))
     entitlements: dict[str, Any] = sandbox_entitlements(bool(s.get("network"))) if s.get("sandbox") else {}

@@ -283,6 +283,8 @@ Names starting with `_` are aliases for what an argument accepts:
   - `.documents(kind: DocumentType) -> App`: Makes this a document app for `kind`.
   - `.welcome(make: Callable[[], Window]) -> App`: A welcome window shown at launch instead of an untitled document.
   - `.on_command(command: str, action: _Action) -> App`: Handles a command when nothing nearer the focus does.
+  - `.on_open_url(action: Callable[[str], object]) -> App`: Links in the app's own URL schemes (`[tool.ferrokit] url-schemes`): `action(url)` gets each one opened while the app runs or that launched it (`myapp://open?id=3`), after its windows are up. macOS sends links only to the bundled app. The link comes percent-encoded, scheme first; anyone can send one, so read it as untrusted input.
+  - `.crash_reports(handler: Callable[[CrashReport], object]) -> App`: Crash reports: from now on an exception nothing caught (outside Ferrokit's callbacks, which `on_error` hears about) on any thread, a panic in Ferrokit, or a hard crash in native code writes a report in `~/Library/Logs/<app>/Crashes` (`FERROKIT_CRASH_DIR` if set). At the next launch, once the windows are up, `handler(report)` gets each report not yet marked sent.
   - `.run(on_launch: _Action | None=None) -> None`: Shows the windows and runs until the app quits; `on_launch()` runs once they're on screen.
 - `fk.windows() -> list[WindowRef]`: The app's windows, in the order they opened.
 - `fk.focused_window() -> WindowRef | None`: The window commands go to.
@@ -329,6 +331,14 @@ Names starting with `_` are aliases for what an argument accepts:
   - `.refetch() -> None`: Loads again with the same inputs.
 - `fk.later(f: _Action) -> None`: Runs `f` on a later pass of the main run loop.
 - `fk.quit() -> None`: Ends the app.
+
+## Measurements and self-checks
+
+**class `fk.CrashReport`**: A report of a crash in an earlier run (see `App.crash_reports`).
+  - `.path() -> str` (property): The report's file.
+  - `.text() -> str` (property): What it says: the app and its version, macOS, when, the thread, the exception or panic and where, and the traceback.
+  - `.when() -> float | None` (property): When the app crashed, in seconds since 1970.
+  - `.mark_sent() -> None`: Moves the report to the `Sent` folder beside it, so it isn't handed to the app again: call it once it's sent (or the user declined).
 
 ## Documents
 
@@ -519,6 +529,7 @@ Names starting with `_` are aliases for what an argument accepts:
 - `testing.timings() -> list[tuple[str, float]]`: Timings Ferrokit recorded (milliseconds): data handover, launch...
 - `testing.footprint_mb() -> float`: The process's memory footprint, in MB (as Activity Monitor shows).
 - `testing.snapshot(directory: str) -> None`: Saves each window's image as `<directory>/<title>.png` (AppKit's own drawing; no screen-recording permission needed), creating the folder.
+- `testing.crash_reports(folder: str) -> list[CrashReport]`: The crash reports in `folder` not yet marked sent, oldest first: what `App.crash_reports` hands the app at launch. Checks point `FERROKIT_CRASH_DIR` at a folder of their own.
 - `testing.scroll_bench(rows: int, jumps: int, *, index: int=0, window: WindowRef | None=None) -> tuple[float, float]`: Scrolls a table (an `fk.table`, picked by `index` and `window` as in the other table helpers) through `rows` rows in `jumps` jumps, drawing each: (total ms, worst ms). ValueError if the table shows fewer than `rows` rows.
 - `testing.check(name: str, ok: bool, note: str='') -> None`: Reports one check: `[check] <name> PASS|FAIL <note>`.
 - `testing.skip(name: str, why: str) -> None`: Reports a check that couldn't run here (not a failure).
@@ -561,6 +572,7 @@ Names starting with `_` are aliases for what an argument accepts:
 - `testing.edited_dot(*, window: WindowRef | None=None) -> bool`: Whether the window's close button shows the edited dot.
 - `testing.represented_path(*, window: WindowRef | None=None) -> str | None`: The file the window's title bar stands for (its proxy icon).
 - `testing.window_frame(*, window: WindowRef | None=None) -> tuple[float, float, float, float]`: The window's frame on screen: x, y (up from the bottom), width, height.
+- `testing.open_urls(urls: list[str]) -> bool`: Hands `urls` to the app as macOS does when links in its schemes are opened, so `App.on_open_url` can be checked from source (macOS sends real links only to the bundled app). False if one isn't a URL or the app has no `on_open_url`.
 - `testing.set_window_frame(x: float, y: float, width: float, height: float, *, window: WindowRef | None=None) -> None`: Moves and sizes the window.
 - `testing.remember_open_documents() -> None`: Remembers the documents open now, as quitting does (they reopen at the next launch when the user keeps windows).
 - `testing.style_at(at: int, *, name: str | None=None, window: WindowRef | None=None) -> TextStyle`: The style of a text editor's character at index `at`, as shown.

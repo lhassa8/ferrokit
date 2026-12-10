@@ -8,6 +8,7 @@ mod app;
 mod charts;
 mod checks;
 mod controls;
+mod crash;
 mod data;
 mod dialogs;
 mod documents;
@@ -83,5 +84,6 @@ fn _ferrokit(m: &Bound<'_, PyModule>) -> PyResult<()> {
     app::register(m)?;
     measure::register(m)?;
     updates::register(m)?;
+    crash::register(m)?;
     Ok(())
 }

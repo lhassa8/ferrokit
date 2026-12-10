@@ -1,6 +1,7 @@
 """`ferrokit` the command (Py7): new, check, the Briefcase project bundle
 writes, and a full bundle when a wheel is at hand (FERROKIT_WHEEL)."""
 import os
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -183,6 +184,71 @@ def test_bundle_makes_a_signed_trimmed_app_that_checks_itself(tmp_path):
     assert not list(framework.glob("*/Resources/Python.app")) and not list(framework.glob("*/bin/python3*"))
     checked = cli("check", "--bundled", cwd=app)
     assert checked.returncode == 0 and "[check] done, 0 failed" in checked.stderr
+
+
+def test_url_schemes_reach_info_plist(tmp_path):
+    cli("new", "Links", "--id", "dev.example.links", cwd=tmp_path)
+    app = tmp_path / "links"
+    config = app / "pyproject.toml"
+    config.write_text(config.read_text().replace('module = "links"', 'module = "links"\nurl-schemes = ["links", "links-beta"]'))
+    wheel = tmp_path / "ferrokit.whl"
+    wheel.write_bytes(b"")
+    folder = _cli.briefcase_project(_cli.Project(app), str(wheel))
+    info = tomllib.loads((folder / "pyproject.toml").read_text())["tool"]["briefcase"]["app"]["links"]["macOS"]["info"]
+    assert info["CFBundleURLTypes"] == [{"CFBundleURLName": "dev.example.links",
+                                         "CFBundleURLSchemes": ["links", "links-beta"]}]
+    config.write_text(config.read_text().replace('"links-beta"', '"links://"'))
+    assert "isn't a URL scheme" in cli("check", cwd=app).stderr
+
+
+LINK_APP = '''import os
+
+import ferrokit as fk
+from ferrokit import testing
+
+LINK = "ferrokit-py-e2e-check://open/item%203?from=check"
+
+
+def got(url: str) -> None:
+    testing.check("open-url", url == LINK, f"the app got {url!r} from macOS")
+    testing.finish()
+
+
+def launch() -> None:
+    if os.environ.get("CHECK") == "all" and not fk.open_url(LINK):
+        testing.check("open-url", False, "macOS has no app for the scheme")
+        testing.finish()
+
+
+def main() -> None:
+    app = fk.App("Links").window(fk.Window("Links", view=fk.text("Waiting for a link"))).on_open_url(got)
+    app.run(on_launch=launch)
+'''
+
+
+@pytest.mark.skipif(not os.environ.get("FERROKIT_WHEEL"), reason="FERROKIT_WHEEL: a ferrokit wheel to bundle")
+def test_a_bundled_app_gets_links_in_its_scheme_from_macos():
+    # As check-ferrokit's url-scheme check: the bundled app opens a link in
+    # its own scheme, and macOS hands it back to App.on_open_url. A copy
+    # macOS starts instead also quits after the link. Not in a temporary
+    # folder: macOS sends links to no app there.
+    pytest.importorskip("briefcase")
+    folder = Path(__file__).resolve().parents[3] / "target" / "py-links-e2e"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    cli("new", "Links", cwd=folder)
+    app = folder / "links"
+    config = app / "pyproject.toml"
+    config.write_text(config.read_text().replace('module = "links"', 'module = "links"\nurl-schemes = ["ferrokit-py-e2e-check"]'))
+    (app / "src/links/app.py").write_text(LINK_APP)
+    made = cli("bundle", cwd=app)
+    assert made.returncode == 0, made.stdout + made.stderr
+    plist = app / "dist/Links.app/Contents/Info.plist"
+    scheme = subprocess.run(["plutil", "-extract", "CFBundleURLTypes.0.CFBundleURLSchemes.0", "raw", str(plist)],
+                            capture_output=True, text=True).stdout.strip()
+    assert scheme == "ferrokit-py-e2e-check"
+    checked = cli("check", "--bundled", cwd=app)
+    assert checked.returncode == 0 and "open-url PASS" in checked.stderr, checked.stdout + checked.stderr
 
 
 @pytest.mark.skipif("universal2" not in os.environ.get("FERROKIT_WHEEL", ""),

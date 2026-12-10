@@ -180,3 +180,72 @@ app.run()
 `[[tool.ferrokit.documents]]` registers the file types with the Finder when
 it's bundled. `app.welcome(make)` shows a welcome window at launch instead
 of an untitled document.
+
+## Links into the app
+
+An app can own a URL scheme, so a link such as `notes://open/42` on a web
+page, in another app or from `open` in Terminal brings it up and hands it
+the link. Declare the scheme in `pyproject.toml`:
+
+```toml
+[tool.ferrokit]
+url-schemes = ["notes"]
+```
+
+and handle the links with `on_open_url`. It gets each link opened while
+the app runs, or that launched it, once its windows are up:
+
+```python
+import ferrokit as fk
+
+shown = fk.Signal("")
+
+def opened(url: str) -> None:
+    if url.startswith("notes://open/"):
+        shown.set(url.removeprefix("notes://open/"))
+
+app = fk.App("Notes").on_open_url(opened)
+app.window(fk.Window("Notes", view=fk.text(lambda: f"Note {shown.get() or '(none)'}").padding(20)))
+app.run()
+```
+
+macOS sends links only to the bundled app (`ferrokit bundle`), which it
+learns about the first time that app runs, and not to an app inside a
+temporary folder. The link comes as macOS gives it, scheme first and
+percent-encoded (`urllib.parse` takes it apart); anyone can send one, so
+treat it as untrusted input. A self-check can hand the app links as macOS
+does with `testing.open_urls([...])`.
+
+## Crash reports
+
+`app.crash_reports(handler)` turns on crash reports. From then on, what
+ends the app unexpectedly writes a report in `~/Library/Logs/<app>/Crashes`:
+
+- an exception nothing caught, on the main thread outside Ferrokit's
+  callbacks or on a background thread (an exception inside a callback goes
+  to `on_error`, and the app carries on);
+- a panic in Ferrokit's engine;
+- a hard crash in native code, such as a bad memory access in a C
+  extension, through Python's `faulthandler`.
+
+At the next launch, once the windows are up, `handler` gets each report not
+yet marked sent: show it, ask to send it, send it to a service, or keep it.
+
+```python
+import ferrokit as fk
+
+def crashed(report: fk.CrashReport) -> None:
+    fk.alert("Notes quit unexpectedly last time",
+             "Send the report to the developer?", ["Send", "Don't Send"],
+             lambda choice: report.mark_sent())
+
+app = fk.App("Notes").crash_reports(crashed)
+app.window(fk.Window("Notes", view=fk.text("Notes").padding(20)))
+app.run()
+```
+
+A report's `text` names the app and its version, macOS, Ferrokit and Python,
+when it crashed, the thread, and the exception and traceback (or the native
+stack). `mark_sent()` moves it to the `Sent` folder beside it, so it isn't
+handed over again. Self-checks point `FERROKIT_CRASH_DIR` at a folder of
+their own and read it with `testing.crash_reports(folder)`.

@@ -727,6 +727,19 @@ class App:
         """A welcome window shown at launch instead of an untitled document."""
     def on_command(self, command: str, action: _Action) -> App:
         """Handles a command when nothing nearer the focus does."""
+    def on_open_url(self, action: Callable[[str], object]) -> App:
+        """Links in the app's own URL schemes (`[tool.ferrokit] url-schemes`):
+        `action(url)` gets each one opened while the app runs or that launched
+        it (`myapp://open?id=3`), after its windows are up. macOS sends links
+        only to the bundled app. The link comes percent-encoded, scheme first;
+        anyone can send one, so read it as untrusted input."""
+    def crash_reports(self, handler: Callable[[CrashReport], object]) -> App:
+        """Crash reports: from now on an exception nothing caught (outside
+        Ferrokit's callbacks, which `on_error` hears about) on any thread, a
+        panic in Ferrokit, or a hard crash in native code writes a report in
+        `~/Library/Logs/<app>/Crashes` (`FERROKIT_CRASH_DIR` if set). At the
+        next launch, once the windows are up, `handler(report)` gets each
+        report not yet marked sent."""
     def run(self, on_launch: _Action | None = None) -> None:
         """Shows the windows and runs until the app quits; `on_launch()` runs
         once they're on screen."""
@@ -850,6 +863,9 @@ def _timings() -> list[tuple[str, float]]: ...
 def _record_failure(place: str, message: str) -> None: ...
 def _snapshot(dir: str) -> None: ...
 def _footprint_mb() -> float: ...
+def _t_open_urls(urls: Sequence[str]) -> bool: ...
+def _pending_crash_reports(folder: str) -> list[CrashReport]: ...
+def _remove_at_exit(path: str) -> None: ...
 def _scroll_bench(rows: int, jumps: int, *, index: int = 0, window: WindowRef | None = None) -> tuple[float, float]: ...
 def _failures() -> list[tuple[str, str]]: ...
 def _updates_available() -> bool: ...
@@ -908,6 +924,25 @@ def _t_style_at(at: int, *, name: str | None = None, window: WindowRef | None = 
 def _t_complete(*, name: str | None = None, window: WindowRef | None = None) -> list[str]: ...
 def _t_select_text(start: int, end: int, *, name: str | None = None, window: WindowRef | None = None) -> None: ...
 def _remember_open_documents() -> None: ...
+
+
+@final
+class CrashReport:
+    """A report of a crash in an earlier run (see `App.crash_reports`)."""
+
+    @property
+    def path(self) -> str:
+        """The report's file."""
+    @property
+    def text(self) -> str:
+        """What it says: the app and its version, macOS, when, the thread, the
+        exception or panic and where, and the traceback."""
+    @property
+    def when(self) -> float | None:
+        """When the app crashed, in seconds since 1970."""
+    def mark_sent(self) -> None:
+        """Moves the report to the `Sent` folder beside it, so it isn't handed
+        to the app again: call it once it's sent (or the user declined)."""
 
 
 # ---- documents (Py5) ----
