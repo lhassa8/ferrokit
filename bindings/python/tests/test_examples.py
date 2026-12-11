@@ -68,6 +68,15 @@ def test_components():
     assert out.count(" PASS ") == 28, out
 
 
+def _skip_if_never_in_front(log: str) -> None:
+    """The soak pauses while another app is in front (someone using the Mac,
+    a system prompt): a run that never got the front tested nothing."""
+    import pytest
+
+    if "[soak] done 0 actions" in log:
+        pytest.skip("the soak never had the front (another app was in front)")
+
+
 def test_habits_soak():
     """15 seconds of random use: every action runs without an exception, and
     the driver reports its samples and totals (the long soaks run by hand)."""
@@ -75,6 +84,7 @@ def test_habits_soak():
                           timeout=180, env={**os.environ, "SOAK": "0.25", "SOAK_SEED": "7", "SOAK_MS": "60"},
                           cwd=os.path.dirname(os.path.dirname(__file__)))
     log = proc.stderr
+    _skip_if_never_in_front(log)
     assert proc.returncode == 0, f"exit {proc.returncode}\n{log[-3000:]}"
     assert "[soak] start seed 7" in log and "[soak] done" in log, log[-3000:]
     assert "[soak] exception" not in log, log[-3000:]
@@ -95,6 +105,7 @@ app.run(on_launch=lambda: t.soak({"boom": (1, boom)}, minutes=0.05, interval_ms=
 '''
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     log = proc.stderr
+    _skip_if_never_in_front(log)
     assert proc.returncode == 0, log[-3000:]
     assert log.count("[soak] exception in boom") == 1 and "ValueError: on purpose" in log, log[-3000:]
     assert "[soak] done" in log, log[-3000:]

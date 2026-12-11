@@ -203,6 +203,17 @@ def test_shows_filter_mask_agrees_with_matches():
         assert fk._filter_mask(tbl, f).to_pylist() == [f.matches(r) for r in tbl.to_pylist()], f
 
 
+def test_shows_search_reads_polars_text():
+    """Polars hands text over as string_view; the search must read it."""
+    import pyarrow as pa
+
+    import ferrokit as fk
+    tbl = fk._searchable(pa.table({"city": pa.array(["Oslo", "Lisbon", None, "lisbon"], type=pa.string_view()),
+                                   "n": [1, 2, 3, 4]}))
+    assert tbl.schema.field("city").type == pa.large_string() and tbl.schema.field("n").type == pa.int64()
+    assert fk._search_mask(tbl, ["city"], "LISB").to_pylist() == [False, True, False, True]
+
+
 # ---- text editors, clipboard, untracked reads ----
 
 def test_a_text_editor_takes_typing_and_shows_a_value_again():

@@ -281,6 +281,29 @@ def _filter_mask(tbl, f):
     return pc.invert(combined) if f.combine == "none" else combined
 
 
+def _searchable(tbl):
+    """`tbl` with its string_view columns (how Polars hands text over) as
+    large_string, which pyarrow's substring search reads; it can't read
+    string_view yet."""
+    import pyarrow as pa
+
+    if not any(pa.types.is_string_view(f.type) for f in tbl.schema):
+        return tbl
+    return tbl.cast(pa.schema([pa.field(f.name, pa.large_string(), f.nullable) if pa.types.is_string_view(f.type) else f
+                               for f in tbl.schema]))
+
+
+def _search_mask(tbl, columns, q):
+    """The rows of `tbl` with `q` in any of `columns`, ignoring case."""
+    import pyarrow.compute as pc
+
+    mask = None
+    for name in columns:
+        m = pc.fill_null(pc.match_substring(tbl[name], q, ignore_case=True), False)
+        mask = m if mask is None else pc.or_(mask, m)
+    return mask
+
+
 def show(data, title="Data", *, process=None):
     """Shows a data frame (anything with __arrow_c_stream__: Polars, pandas,
     pyarrow) in a native window: every row, sortable by any column, a
@@ -302,6 +325,7 @@ def show(data, title="Data", *, process=None):
         process = "ipykernel" in sys.modules and not windows()
     if process:
         return _show_in_process(tbl, title)
+    tbl = _searchable(tbl)
     text_columns = [f.name for f in tbl.schema
                     if pa.types.is_string(f.type) or pa.types.is_large_string(f.type) or pa.types.is_string_view(f.type)]
     numeric = [f.name for f in tbl.schema if pa.types.is_integer(f.type) or pa.types.is_floating(f.type)]
@@ -319,11 +343,7 @@ def show(data, title="Data", *, process=None):
             shown = shown.filter(_filter_mask(shown, f))
         q = query.get().strip()
         if q and text_columns:
-            mask = None
-            for name in text_columns:
-                m = pc.fill_null(pc.match_substring(shown[name], q, ignore_case=True), False)
-                mask = m if mask is None else pc.or_(mask, m)
-            shown = shown.filter(mask)
+            shown = shown.filter(_search_mask(shown, text_columns, q))
         return shown
 
     def details():
