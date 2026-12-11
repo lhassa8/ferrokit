@@ -48,6 +48,7 @@ def scroll_bench(rows: int, jumps: int, *, index: int = 0, window: WindowRef | N
 # button's title, a field's placeholder, or `.accessibility_label(..)`.
 # `window` is the focused window unless given.
 
+import random  # noqa: E402
 from typing import Any, Callable  # noqa: E402
 
 from ._ferrokit import (  # noqa: E402
@@ -73,6 +74,7 @@ from ._ferrokit import (  # noqa: E402
     _t_tab,
     _t_text_of,
     _t_wait_until,
+    _t_soak,
     _t_table_rows,
     _t_table_columns,
     _t_table_row,
@@ -107,6 +109,23 @@ def wait_until(timeout_ms: int, condition: Callable[[], Any], then: Callable[[bo
     """Calls `then(True)` once `condition()` is true, or `then(False)` after
     `timeout_ms`, without blocking the app."""
     _t_wait_until(timeout_ms, condition, then)
+
+
+def soak(actions: dict[str, tuple[int, Callable[[random.Random], Any]]], *, minutes: float | None = None,
+         interval_ms: int | None = None, seed: int | None = None) -> None:
+    """Runs a soak test, then exits: random user actions for a long time,
+    watching for hangs and growth. `actions` maps a name to its weight (how
+    often it's picked, relative to the others) and what it does, given a
+    `random.Random` seeded from the run, so a run's seed repeats it. One
+    action runs every `interval_ms` (default 120) for `minutes` (default
+    10); the environment's `SOAK`, `SOAK_MS`, `SOAK_SEED` and
+    `SOAK_ONLY=<action>` set them when the arguments don't. It logs to
+    stderr: `[soak] start seed ...`, a `sample` (footprint, live views and
+    signals) every 30 s, `hang` when the main thread stalls past 2 s,
+    `exception in <action>` for an action that raised, then `growth` and
+    `done`. Call it once the windows are up (from `on_launch`); the exit
+    status is 1 if a hang was seen."""
+    _t_soak([(name, weight, run) for name, (weight, run) in actions.items()], minutes, interval_ms, seed)
 
 
 def edit(name: str, text: str, *, window: WindowRef | None = None) -> None:

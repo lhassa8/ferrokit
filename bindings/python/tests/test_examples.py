@@ -1,6 +1,8 @@
 """The examples' own self-checks, as tests."""
 import os
 import re
+import subprocess
+import sys
 
 from harness import run_example
 
@@ -64,3 +66,35 @@ def test_components():
     out = run_example("python/ferrokit/examples/components.py", {"CHECK": "all"})
     assert "done, 0 failed" in out
     assert out.count(" PASS ") == 28, out
+
+
+def test_habits_soak():
+    """15 seconds of random use: every action runs without an exception, and
+    the driver reports its samples and totals (the long soaks run by hand)."""
+    proc = subprocess.run([sys.executable, "python/ferrokit/examples/habits.py"], capture_output=True, text=True,
+                          timeout=180, env={**os.environ, "SOAK": "0.25", "SOAK_SEED": "7", "SOAK_MS": "60"},
+                          cwd=os.path.dirname(os.path.dirname(__file__)))
+    log = proc.stderr
+    assert proc.returncode == 0, f"exit {proc.returncode}\n{log[-3000:]}"
+    assert "[soak] start seed 7" in log and "[soak] done" in log, log[-3000:]
+    assert "[soak] exception" not in log, log[-3000:]
+
+
+def test_a_soak_action_that_raises_is_reported_and_the_run_goes_on():
+    code = '''
+import ferrokit as fk
+import ferrokit.testing as t
+calls = []
+def boom(r):
+    calls.append(r.random())
+    if len(calls) == 1:
+        raise ValueError("on purpose")
+app = fk.App("Soak")
+app.window(fk.Window("Soak", size=(300, 200), view=fk.text("hi")))
+app.run(on_launch=lambda: t.soak({"boom": (1, boom)}, minutes=0.05, interval_ms=50, seed=3))
+'''
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    log = proc.stderr
+    assert proc.returncode == 0, log[-3000:]
+    assert log.count("[soak] exception in boom") == 1 and "ValueError: on purpose" in log, log[-3000:]
+    assert "[soak] done" in log, log[-3000:]

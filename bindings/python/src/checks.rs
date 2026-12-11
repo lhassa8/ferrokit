@@ -141,6 +141,49 @@ fn wait_until(timeout_ms: u64, condition: Py<PyAny>, then: Py<PyAny>) {
     )
 }
 
+/// Runs a soak test: random actions for a long time, watching for hangs
+/// and growth (Ferrokit's `testing::soak`). Each action gets a
+/// `random.Random` seeded from the run's generator, so a seed repeats a
+/// run. An exception in an action is reported (`[soak] exception ...`)
+/// and the run goes on. Exits the process when done.
+#[pyfunction]
+#[pyo3(signature = (actions, minutes=None, interval_ms=None, seed=None))]
+fn soak(py: Python<'_>, actions: Vec<(String, u32, Py<PyAny>)>, minutes: Option<f64>, interval_ms: Option<u64>, seed: Option<u64>) -> PyResult<()> {
+    use fk::testing::soak::{Settings, action, run};
+    let mut settings = Settings::from_env();
+    if let Some(m) = minutes {
+        settings.duration = std::time::Duration::from_secs_f64(m * 60.0);
+    }
+    if let Some(ms) = interval_ms {
+        settings.interval = std::time::Duration::from_millis(ms);
+    }
+    if let Some(s) = seed {
+        settings.seed = s.max(1);
+    }
+    let random: Py<PyAny> = py.import("random")?.getattr("Random")?.unbind();
+    let actions = actions
+        .into_iter()
+        .map(|(name, weight, f)| {
+            // The driver keeps names for the whole run; there are a few.
+            let name: &'static str = Box::leak(name.into_boxed_str());
+            let random = random.clone_ref(py);
+            action(name, weight, move |r| {
+                let seed = r.below(usize::MAX) as u64;
+                Python::attach(|py| {
+                    let result = random.call1(py, (seed,)).and_then(|g| f.call1(py, (g,)));
+                    if let Err(e) = result {
+                        // One line here; the traceback follows in the report.
+                        eprintln!("[soak] exception in {name}: {e}");
+                        crate::util::report(py, &format!("the soak action {name:?}"), &e);
+                    }
+                });
+            })
+        })
+        .collect();
+    run(settings, actions);
+    Ok(())
+}
+
 /// Sets the text of the field or text editor named `name`, as typing does.
 #[pyfunction]
 #[pyo3(signature = (name, text, *, window=None))]
@@ -781,6 +824,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(skip, m)?,
         wrap_pyfunction!(finish, m)?,
         wrap_pyfunction!(wait_until, m)?,
+        wrap_pyfunction!(soak, m)?,
         wrap_pyfunction!(edit, m)?,
         wrap_pyfunction!(text_of, m)?,
         wrap_pyfunction!(press, m)?,

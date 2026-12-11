@@ -27,7 +27,7 @@ Read before guessing: names are regular, but behaviour has rules. In the install
 - `examples/`: whole apps with their self-checks, to copy from: `notes` (documents), `sql_browser` (a million-row SQLite browser), `native_csv` (a CSV browser), `habits` (canvases, charts, a menu-bar panel), `components` (every control and chart), `chat` (streaming a model's reply), `settings`. Run one with `python -m ferrokit.examples.<name>`.
 - `API.md`: every public function and class with its signature and docs, on one page. Search it for what you need before writing code.
 - `_ferrokit.pyi`: the same as type stubs (editors and mypy read them).
-- `testing.py`: the self-check helpers.
+- `testing.py`: the self-check helpers, and `testing.soak` for long runs of random actions (`SOAK=30` in the `habits` example shows how).
 
 ## How a Ferrokit app is written
 

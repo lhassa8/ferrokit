@@ -3,10 +3,11 @@ the system material, today's habits as cards with a progress ring, each
 habit's streaks and a calendar of its history, insights charts, a sheet for
 new habits, daily reminders, a menu-bar panel and a printable report.
 Everything is stored in the app's user defaults. The port of the Rust
-`habits` example (its soak and demo modes aren't ported).
+`habits` example (its demo mode isn't ported).
 
     python -m ferrokit.examples.habits             # the app
     CHECK=all python -m ferrokit.examples.habits   # self-checks (on a fresh sample), then quits
+    SOAK=30 python -m ferrokit.examples.habits     # 30 minutes of random use (a soak test), then quits
 """
 from __future__ import annotations
 
@@ -723,11 +724,12 @@ def watch_day(today: fk.Signal[int]) -> None:
 
 
 CHECK = os.environ.get("CHECK", "") == "all"
-# The checks start from the sample, under their own key.
-data = fk.stored("habits.check" if CHECK else "habits", "")
+SOAK = "SOAK" in os.environ
+# The checks and soaks start from the sample, under their own keys.
+data = fk.stored("habits.check" if CHECK else "habits.soak" if SOAK else "habits", "")
 _text = data.peek()
-tracker = Tracker(*(load(_text) if _text and not CHECK else sample(today_number())))
-if CHECK:
+tracker = Tracker(*(load(_text) if _text and not CHECK and not SOAK else sample(today_number())))
+if CHECK or SOAK:
     t.hold_notifications()
 
 
@@ -1016,10 +1018,103 @@ def dark_phase(w: fk.WindowRef) -> None:
     after(700, lambda: pages(["habit:1", "insights", "today"]))
 
 
+# ---- the soak test: what a user does, at random, for a long time ----
+
+def soak() -> None:
+    import random
+
+    w = next(w for w in fk.windows() if w.title == "Habits")
+    tr = tracker
+
+    def names() -> list[str]:
+        return [h.name for h in tr.habits.peek()]
+
+    def toggle_card(r: random.Random) -> None:
+        if tr.page.peek() == "today" and names():
+            t.click_view(r.choice(names()), prefix=True, window=w)
+
+    def sidebar(r: random.Random) -> None:
+        t.outline_select(r.choice(["Today", "Insights", *names()]), window=w)
+
+    def page_shortcut(r: random.Random) -> None:
+        t.shortcut(r.choice(["1", "2"]), window=w)
+
+    def calendar_click(r: random.Random) -> None:
+        page = tr.page.peek()
+        if page.startswith("habit:"):
+            h = tr.habit(int(page.split(":")[1]))
+            if h is not None:
+                t.canvas_click(f"{h.name}: done", 30 + r.randrange(380), 18 + r.randrange(133), window=w)
+
+    def reminder(r: random.Random) -> None:
+        if tr.page.peek().startswith("habit:"):
+            t.press("Remind me every day at", window=w)
+
+    def new_habit_(r: random.Random) -> None:
+        if t.sheet_window(window=w) is not None or len(tr.habits.peek()) >= 9:
+            return
+        fk.perform_in(w, NEW_HABIT)
+        add = r.random() < 0.7
+        name = r.choice(["Stretch", "Piano", "Journal", "Run", "Floss"])
+
+        def answer() -> None:
+            s = t.sheet_window(window=w)
+            if s is None:
+                return
+            if add:
+                t.edit("Name", name, window=s)
+            fk.later(lambda: t.press("Add" if add else "Cancel", window=s))
+        after(300, answer)
+
+    def delete_habit(r: random.Random) -> None:
+        habits = tr.habits.peek()
+        if len(habits) <= 5 or t.sheet_window(window=w) is not None:
+            return
+        tr.page.set(f"habit:{habits[-1].id}")
+
+        def ask() -> None:
+            if t.press("Delete…", window=w):
+                after(300, lambda: t.press_sheet_button(r.choice(["Delete", "Delete", "Cancel"]), window=w))
+        after(400, ask)
+
+    def resize(r: random.Random) -> None:
+        x, y, _, _ = t.window_frame(window=w)
+        t.set_window_frame(x, y, 760 + r.randrange(600), 560 + r.randrange(400), window=w)
+
+    def appearance(r: random.Random) -> None:
+        if r.random() < 0.3:
+            fk.set_appearance(r.choice(["light", "dark", "system"]))
+
+    def menu_bar_panel(r: random.Random) -> None:
+        if t.menu_bar_click():
+            after(200 + r.randrange(400), t.menu_bar_close)
+
+    def report_pdf(r: random.Random) -> None:
+        if r.random() < 0.2:
+            assert fk.pdf_data(report(tr)).startswith(b"%PDF"), "the report didn't print"
+
+    tr.page.set("today")
+    t.soak({
+        "toggle-card": (6, toggle_card),
+        "sidebar-click": (4, sidebar),
+        "page-shortcut": (2, page_shortcut),
+        "calendar-click": (3, calendar_click),
+        "reminder": (1, reminder),
+        "new-habit": (1, new_habit_),
+        "delete-habit": (1, delete_habit),
+        "resize": (1, resize),
+        "appearance": (1, appearance),
+        "menu-bar-panel": (1, menu_bar_panel),
+        "report-pdf": (1, report_pdf),
+    })
+
+
 def launched() -> None:
     watch_day(tracker.today)
     if CHECK:
         after(600, checks)
+    elif SOAK:
+        after(600, soak)
 
 
 app.run(on_launch=launched)

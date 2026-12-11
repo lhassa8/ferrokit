@@ -60,6 +60,44 @@ The helpers find controls the way VoiceOver does, by name: `press`,
 what VoiceOver users would miss. While a sheet is up, name the main window
 (`window=fk.windows()[0]`): the focused one can be the sheet.
 
+## Soak tests
+
+Self-checks prove each feature once. A soak test does what a user does,
+at random, for a long time, and watches for what only shows up then:
+memory that keeps growing, a main thread that stalls, an exception from a
+rare order of actions. `testing.soak` takes your actions, each with a
+weight (how often it's picked) and a function given a `random.Random`:
+
+```python no-run
+import random
+
+import ferrokit as fk
+from ferrokit import testing
+
+
+def soak() -> None:
+    def toggle(r: random.Random) -> None:
+        testing.click_view(r.choice(["Walk", "Read"]), prefix=True)
+
+    def switch_page(r: random.Random) -> None:
+        testing.shortcut(r.choice(["1", "2"]))
+
+    testing.soak({"toggle": (5, toggle), "switch-page": (2, switch_page)})
+
+
+app.run(on_launch=soak)
+```
+
+Run it with `SOAK=30` (minutes; `SOAK_MS` between actions, default 120,
+and `SOAK_SEED` to repeat a run). Every 30 seconds it prints a `[soak]
+sample` line (footprint in MB, live views and signals), `[soak] hang`
+when the main thread doesn't answer for 2 seconds, and `[soak] exception
+in <action>` when an action raises; the run goes on. At the end, `[soak]
+growth` gives the growth per 1,000 actions over the second half, and the
+process exits (status 1 if it saw a hang). The app takes the front at the
+start and pauses while you use another app. `examples/habits.py` has a
+whole one: `SOAK=30 python -m ferrokit.examples.habits`.
+
 ## The ferrokit command
 
 ```bash
