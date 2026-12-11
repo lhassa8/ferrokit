@@ -1063,7 +1063,9 @@ def soak() -> None:
                 return
             if add:
                 t.edit("Name", name, window=s)
-            fk.later(lambda: t.press("Add" if add else "Cancel", window=s))
+            button = "Add" if add else "Cancel"
+            # Pressed a turn later; another action may have closed the sheet by then.
+            fk.later(lambda: t.exists(button, window=s) and t.press(button, window=s))
         after(300, answer)
 
     def delete_habit(r: random.Random) -> None:
@@ -1073,7 +1075,8 @@ def soak() -> None:
         tr.page.set(f"habit:{habits[-1].id}")
 
         def ask() -> None:
-            if t.press("Delete…", window=w):
+            # Another action may have left the habit's page in the meantime.
+            if t.exists("Delete…", window=w) and t.press("Delete…", window=w):
                 after(300, lambda: t.press_sheet_button(r.choice(["Delete", "Delete", "Cancel"]), window=w))
         after(400, ask)
 
