@@ -4,6 +4,11 @@ Native Mac apps from Python, made of real AppKit controls. Ferrokit's Rust
 engine is compiled into the wheel: people using the package install it
 with pip and never need Rust.
 
+`fk.show(df)` on a million-row Polars frame: scrolling, a sort, a search
+and the inspector, all real AppKit controls (23 seconds, no sound):
+
+https://github.com/user-attachments/assets/86b1ed98-1b2c-4bef-8007-a2236a90c5eb
+
 ```python
 import ferrokit as fk
 

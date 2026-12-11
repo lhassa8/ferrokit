@@ -15,6 +15,12 @@ macOS 15 or later, Python 3.11 or later (the free-threaded 3.14t too).
 pip install --pre ferrokit
 ```
 
+[![fk.show(df) on a million-row Polars frame: a search for Lisbon leaves 99,910 rows, and the selected row is in the inspector](https://raw.githubusercontent.com/lhassa8/ferrokit/main/assets/python-show.png)](https://github.com/lhassa8/ferrokit/tree/main/bindings/python#readme)
+
+`fk.show(df)` on a million Polars rows, searched and sorted; [the
+23-second clip](https://github.com/lhassa8/ferrokit/tree/main/bindings/python#readme)
+shows it moving.
+
 ```python
 import ferrokit as fk
 
