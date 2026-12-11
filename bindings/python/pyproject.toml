@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "ferrokit"
-version = "0.1.0a1"
+version = "0.1.0a2"
 description = "Native Mac apps from Python, made of real AppKit controls"
 readme = "PYPI.md"
 requires-python = ">=3.11"
