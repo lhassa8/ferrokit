@@ -1,6 +1,6 @@
 # Changelog: Ferrokit for Python
 
-## 0.1.0a1 (unreleased)
+## 0.1.0a1 (2026-12-10)
 
 The first release on PyPI, an alpha (see [STABILITY.md](STABILITY.md)).
 
