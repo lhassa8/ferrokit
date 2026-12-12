@@ -2,8 +2,8 @@
 # (it copies the guide in from `crates/ferrokit/guide` and writes
 # llms.txt, llms-full.txt and sitemap.xml).
 [book]
-title = "Ferrokit: native macOS GUI framework for Rust"
-description = "Ferrokit builds native Mac apps in Rust from real AppKit controls (NSTableView, NSOutlineView, NSTextView), updated in place by fine-grained signals. VoiceOver, spell check and Mac text editing come with them."
+title = "Ferrokit: native Mac apps in Rust or Python"
+description = "Ferrokit builds native Mac apps in Rust or Python from real AppKit controls (NSTableView, NSOutlineView, NSTextView), updated in place by fine-grained signals. VoiceOver, spell check and Mac text editing come with them."
 authors = ["Lars Tray"]
 language = "en"
 src = "src"

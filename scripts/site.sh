@@ -49,6 +49,10 @@ done
 
 echo "site: building"
 mdbook build site
+# The home page is the landing page; mdBook's copy of the first chapter
+# stays as introduction.html.
+cp site/landing/index.html target/site/index.html
+rm -rf target/site/landing && mkdir -p target/site/landing && cp -R site/landing/img target/site/landing/
 
 out=target/site
 echo "site: writing llms.txt, llms-full.txt"

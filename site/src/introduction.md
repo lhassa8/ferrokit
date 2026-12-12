@@ -1,4 +1,4 @@
-# Ferrokit: native Mac apps in Rust
+# Ferrokit overview: native Mac apps in Rust or Python
 
 **Ferrokit is a native macOS GUI framework for Rust.** It puts a real Mac app on top of your Rust code: every view is a real AppKit control (an actual `NSTableView`, `NSOutlineView`, `NSTextView`, `NSSplitView`), built once and updated in place by fine-grained signals.
 
@@ -7,6 +7,8 @@
 - **Apps that check themselves.** An app can run its own checks through its real controls, unattended, and every project ships an `AGENTS.md`, so you or your AI assistant can build a change and know it works.
 
 **Built with it:** [Rowboat](https://apps.apple.com/us/app/rowboat-sqlite-editor/id6832358629), a SQLite editor in the Mac App Store, about 17,000 lines of Rust ([how it's made](rowboat.md)).
+
+**From Python too:** [Ferrokit for Python](python.md) has the same native views, with Ferrokit's engine compiled into the wheel, so a Python app never needs Rust (`pip install --pre ferrokit`; an alpha).
 
 It's Mac only, on purpose, and needs macOS 15 or later. If you need Windows or Linux too, read [the comparison](compare.md) first: other toolkits fit that better.
 

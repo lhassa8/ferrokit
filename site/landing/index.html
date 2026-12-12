@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferrokit: native Mac apps in Rust or Python, built from real AppKit controls</title>
+<meta name="description" content="Ferrokit builds native Mac apps in Rust or Python. Every view is a real AppKit control (NSTableView, NSOutlineView, NSTextView, NSSplitView), built once and updated in place by signals. It bundles, notarises and packages for the Mac App Store.">
+<link rel="canonical" href="https://lhassa8.github.io/ferrokit/">
+<meta property="og:title" content="Ferrokit: native Mac apps in Rust or Python">
+<meta property="og:description" content="Every view is a real AppKit control, built once and updated in place by signals.">
+<meta property="og:image" content="https://raw.githubusercontent.com/lhassa8/ferrokit/main/assets/social-preview.png">
+<meta property="og:url" content="https://lhassa8.github.io/ferrokit/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="https://raw.githubusercontent.com/lhassa8/ferrokit/main/assets/icon-128.png">
+<link rel="alternate" type="text/plain" title="llms.txt" href="llms.txt">
+<style>
+:root {
+  --page: #e8e9ec;      /* aluminium: the Mac's window grey, a step cooler */
+  --panel: #f6f6f8;
+  --ink: #1d1f23;
+  --muted: #5d636d;
+  --rule: #cfd2d8;
+  --blue: #2a6be0;      /* macOS selection blue, as in the screenshots */
+  --blue-ink: #ffffff;
+  --code-bg: #1f2125;
+  --code-ink: #e6e7ea;
+  --code-dim: #8b919b;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --measure: 38rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #1b1c1f;
+    --panel: #24262a;
+    --ink: #ececef;
+    --muted: #a2a7b0;
+    --rule: #3a3d43;
+    --blue: #4c8bf5;
+    --code-bg: #141518;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 17px/1.55 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--blue); text-decoration: none; }
+a:hover { text-decoration: underline; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+code, pre { font-family: var(--mono); }
+.wrap { max-width: 72rem; margin: 0 auto; padding: 0 1.5rem; }
+
+/* ---- top bar ---- */
+.bar { display: flex; align-items: center; gap: 1.5rem; padding: 1.1rem 0; }
+.brand { display: flex; align-items: center; gap: .55rem; color: var(--ink); font-weight: 600; font-size: 1.05rem; }
+.brand img { width: 28px; height: 28px; }
+.bar nav { margin-left: auto; display: flex; gap: 1.4rem; font-size: .95rem; }
+.bar nav a { color: var(--muted); }
+.bar nav a:hover { color: var(--ink); text-decoration: none; }
+
+/* ---- hero ---- */
+.hero { padding: 2.6rem 0 0; }
+.begin { padding-top: 3.5rem; }
+.begin-title { font: 700 1.5rem/1.2 var(--display); letter-spacing: -0.02em; margin: 0 0 1rem; }
+.hero h1 {
+  font: 700 clamp(2.3rem, 5vw, 3.9rem)/1.03 var(--display);
+  letter-spacing: -0.035em;
+  margin: 0 0 1.4rem;
+  max-width: 19ch;
+}
+.hero .lede { font-size: 1.22rem; line-height: 1.5; color: var(--muted); max-width: var(--measure); margin: 0; }
+.hero .lede code { color: var(--ink); font-size: .9em; }
+.starts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; max-width: 52rem; }
+.start { background: var(--code-bg); color: var(--code-ink); border-radius: 10px; padding: .9rem 1.1rem 1rem; }
+.start h3 { font: 600 .9rem/1.2 var(--sans); margin: 0 0 .5rem; color: var(--code-dim); }
+.start h3 span { color: var(--code-ink); }
+.start pre { margin: 0; font-size: .84rem; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+.start pre i { font-style: normal; color: var(--code-dim); user-select: none; }
+.links { display: flex; flex-wrap: wrap; gap: .8rem 1.6rem; margin: 1.4rem 0 0; font-size: .98rem; }
+
+/* ---- the anatomy: the screenshot with its classes pinned on ---- */
+.anatomy { margin: 2.2rem auto 0; max-width: 66rem; padding: 0 1.5rem; }
+.stage { position: relative; }
+.anatomy img { display: block; width: 100%; height: auto; }
+.pins { list-style: none; margin: 0; padding: 0; }
+.pin { position: absolute; left: var(--x); top: var(--y); }
+.pin::before {
+  content: ""; position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--blue); box-shadow: 0 0 0 3px rgba(255,255,255,.9), 0 2px 8px rgba(0,0,0,.35);
+}
+.pin code {
+  position: absolute; top: -.8rem; white-space: nowrap;
+  background: var(--blue); color: var(--blue-ink); font-size: .8rem; font-weight: 600;
+  padding: .28rem .55rem; border-radius: 6px; box-shadow: 0 3px 12px rgba(0,0,0,.3);
+}
+.pin.r code { left: 14px; }
+.pin.l code { right: 14px; }
+.anatomy figcaption { margin: .4rem auto 0; max-width: var(--measure); text-align: center; font-size: .92rem; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .pin { animation: pin .45s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(.5s + var(--i) * .14s); }
+  @keyframes pin { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+}
+.pinlist { display: none; }
+
+/* ---- sections ---- */
+section.part { padding: 5.5rem 0 0; }
+.part h2 { font: 700 clamp(1.7rem, 3.2vw, 2.4rem)/1.1 var(--display); letter-spacing: -0.025em; margin: 0 0 .9rem; max-width: 22ch; }
+.part > .wrap > p, .part .intro { max-width: var(--measure); color: var(--muted); margin: 0 0 2rem; }
+.part p code, .part li code, .part td code { font-size: .88em; }
+
+/* two languages */
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem; }
+.lang { background: var(--code-bg); color: var(--code-ink); border-radius: 12px; overflow: hidden; }
+.lang header { display: flex; justify-content: space-between; align-items: baseline; padding: .8rem 1.1rem; border-bottom: 1px solid #33363c; font-size: .9rem; }
+.lang header b { font-weight: 600; }
+.lang header span { color: var(--code-dim); }
+.lang pre { margin: 0; padding: 1rem .95rem 1.2rem; font-size: .74rem; line-height: 1.6; overflow-x: auto; }
+.k { color: #f28b9b; } .s { color: #a7d58a; } .f { color: #8cc4ff; } .c { color: var(--code-dim); }
+.note { margin: 1.2rem 0 0; max-width: var(--measure); color: var(--muted); font-size: .95rem; }
+
+/* gallery */
+.gallery { display: grid; grid-template-columns: 1.35fr 1fr; gap: 2.2rem 2rem; align-items: start; }
+.gallery figure { margin: 0; }
+.gallery img { display: block; width: 100%; height: auto; }
+.gallery figcaption { font-size: .93rem; color: var(--muted); margin-top: .2rem; padding: 0 4%; }
+.gallery figcaption b { color: var(--ink); font-weight: 600; }
+.gallery .tall { grid-row: span 2; }
+.gallery .shot-py img { border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.25); margin: 4% 4% 0; width: 92%; }
+
+/* free with the real controls */
+.free { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 3rem; margin: 0; }
+.free div { border-top: 1px solid var(--rule); padding: 1.1rem 0 1.3rem; }
+.free dt { font-weight: 600; margin-bottom: .3rem; }
+.free dd { margin: 0; color: var(--muted); }
+
+/* ship table */
+.ship { width: 100%; border-collapse: collapse; font-size: .95rem; }
+.ship th { text-align: left; font-weight: 600; padding: .6rem 1rem .6rem 0; border-bottom: 1px solid var(--ink); }
+.ship td { padding: .65rem 1rem .65rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.ship td:first-child { color: var(--muted); width: 26%; }
+.ship code { white-space: nowrap; }
+
+/* status */
+.status { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem; }
+.status article { background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; padding: 1.3rem 1.4rem; }
+.status h3 { margin: 0 0 .5rem; font-size: 1.05rem; }
+.status h3 small { font-weight: 500; color: var(--muted); font-size: .9rem; margin-left: .35rem; }
+.status p { margin: 0 0 .6rem; color: var(--muted); font-size: .96rem; }
+.status p:last-child { margin: 0; }
+.honest { max-width: var(--measure); margin: 2rem 0 0; }
+.ask { display: inline-block; margin-top: .4rem; background: var(--blue); color: var(--blue-ink); padding: .6rem 1rem; border-radius: 8px; font-weight: 600; }
+.ask:hover { text-decoration: none; filter: brightness(1.08); }
+
+footer { margin: 6rem 0 0; padding: 2rem 0 3rem; border-top: 1px solid var(--rule); font-size: .92rem; color: var(--muted); }
+footer .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; }
+footer h4 { color: var(--ink); margin: 0 0 .5rem; font-size: .95rem; }
+footer ul { list-style: none; margin: 0; padding: 0; line-height: 1.9; }
+footer .fine { margin-top: 2rem; }
+
+@media (max-width: 760px) {
+  body { font-size: 16px; }
+  .bar nav { gap: 1rem; }
+  .bar nav .wide { display: none; }
+  .hero { padding-top: 2rem; }
+  .starts, .pair, .gallery, .free, .status, footer .cols { grid-template-columns: minmax(0, 1fr); }
+  .gallery .tall { grid-row: auto; }
+  .pins { display: none; }
+  .pinlist { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: center; list-style: none; padding: 0; margin: .6rem 0 0; }
+  .pinlist code { background: var(--blue); color: var(--blue-ink); font-size: .78rem; padding: .2rem .45rem; border-radius: 5px; }
+  .ship td:first-child { width: auto; }
+  .ship code { white-space: normal; }
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="bar">
+    <a class="brand" href="./"><img src="https://raw.githubusercontent.com/lhassa8/ferrokit/main/assets/icon-128.png" alt="">Ferrokit</a>
+    <nav aria-label="Site">
+      <a href="guide/01-getting-started.html">Rust guide</a>
+      <a href="python.html">Python</a>
+      <a class="wide" href="compare.html">Compared</a>
+      <a href="https://github.com/lhassa8/ferrokit">GitHub</a>
+    </nav>
+  </header>
+
+  <section class="hero" aria-labelledby="title">
+    <h1 id="title">Mac apps in Rust or Python that are actually Mac apps.</h1>
+    <p class="lede">Every view in Ferrokit is Apple's own control: a table is an <code>NSTableView</code>, text is an <code>NSTextView</code>. You build each view once, and signals update it in place. No web view, and nothing drawn to look the part.</p>
+
+  </section>
+</div>
+
+<figure class="anatomy" aria-labelledby="anatomy-cap">
+  <div class="stage">
+  <img src="landing/img/sql-browser-dark.png" width="1800" height="1186"
+       alt="The SQL browser example in Dark Mode: a schema sidebar, a SQL query, a table of monthly sales with one row selected, a bar chart of the sales and an inspector showing the selected row.">
+  <ol class="pins" aria-hidden="true">
+    <li class="pin r" style="--x:15.5%;--y:16.6%;--i:0"><code>NSOutlineView</code></li>
+    <li class="pin r" style="--x:62%;--y:12.4%;--i:1"><code>NSTextView</code></li>
+    <li class="pin r" style="--x:36%;--y:44.5%;--i:2"><code>NSTableView</code></li>
+    <li class="pin l" style="--x:22.4%;--y:62%;--i:3"><code>NSSplitView</code></li>
+    <li class="pin l" style="--x:86.4%;--y:8%;--i:4"><code>NSToolbar</code></li>
+    <li class="pin l" style="--x:70.6%;--y:88.6%;--i:5"><code>NSButton</code></li>
+  </ol>
+  </div>
+  <ul class="pinlist" aria-hidden="true">
+    <li><code>NSOutlineView</code></li><li><code>NSTextView</code></li><li><code>NSTableView</code></li>
+    <li><code>NSSplitView</code></li><li><code>NSToolbar</code></li><li><code>NSButton</code></li>
+  </ul>
+  <figcaption id="anatomy-cap">The SQL browser example over a million generated orders. The pinned names are the AppKit classes on screen, so scrolling, selection, text editing and Dark Mode are Apple's own.</figcaption>
+</figure>
+
+<div class="wrap begin">
+  <h2 class="begin-title">Start an app</h2>
+  <div class="starts">
+    <div class="start">
+      <h3><span>Rust</span> · ferrokit 0.17</h3>
+      <pre><i>$ </i>cargo install cargo-ferrokit
+<i>$ </i>cargo ferrokit new my-app
+<i>$ </i>cd my-app &amp;&amp; cargo ferrokit run</pre>
+    </div>
+    <div class="start">
+      <h3><span>Python</span> · 0.1 alpha, no Rust needed</h3>
+      <pre><i>$ </i>pip install --pre ferrokit
+<i>$ </i>ferrokit new "My App"
+<i>$ </i>cd my-app &amp;&amp; ferrokit run</pre>
+    </div>
+  </div>
+  <p class="links">
+    <a href="guide/01-getting-started.html">Read the Rust guide</a>
+    <a href="python.html">Read the Python guide</a>
+    <a href="https://github.com/lhassa8/ferrokit">Source on GitHub</a>
+  </p>
+</div>
+
+<section class="part" aria-labelledby="two">
+  <div class="wrap">
+    <h2 id="two">The same views from either language</h2>
+    <p>One framework, two ways in. The Python package has Ferrokit's Rust engine compiled into the wheel, so a Python app installs with pip and never needs a Rust toolchain.</p>
+    <div class="pair">
+      <div class="lang">
+        <header><b>main.rs</b><span>cargo ferrokit run</span></header>
+<pre><span class="k">use</span> ferrokit::*;
+
+<span class="k">fn</span> <span class="f">main</span>() {
+    <span class="k">let</span> count = Signal::<span class="f">new</span>(0);
+    App::<span class="f">new</span>(<span class="s">"Counter"</span>)
+        .<span class="f">window</span>(Window::<span class="f">new</span>(<span class="s">"Counter"</span>).<span class="f">size</span>(320.0, 140.0).<span class="f">view</span>(
+            <span class="f">vstack</span>((
+                <span class="f">text</span>(<span class="k">move</span> || <span class="f">format!</span>(<span class="s">"Clicked {} times"</span>, count.<span class="f">get</span>())),
+                <span class="f">button</span>(<span class="s">"Click me"</span>, <span class="k">move</span> || count.<span class="f">update</span>(|n| *n += 1)),
+            ))
+            .<span class="f">padding</span>(20.0),
+        ))
+        .<span class="f">run</span>();
+}</pre>
+      </div>
+      <div class="lang">
+        <header><b>app.py</b><span>ferrokit run</span></header>
+<pre><span class="k">import</span> ferrokit <span class="k">as</span> fk
+
+count = fk.<span class="f">Signal</span>(0)
+
+app = fk.<span class="f">App</span>(<span class="s">"Counter"</span>)
+app.<span class="f">window</span>(fk.<span class="f">Window</span>(<span class="s">"Counter"</span>, size=(320, 140), view=fk.<span class="f">vstack</span>(
+    fk.<span class="f">text</span>(<span class="k">lambda</span>: <span class="s">f"Clicked {count.get()} times"</span>),
+    fk.<span class="f">button</span>(<span class="s">"Click me"</span>, <span class="k">lambda</span>: count.<span class="f">update</span>(<span class="k">lambda</span> n: n + 1)),
+).<span class="f">padding</span>(20)))
+app.<span class="f">run</span>()</pre>
+      </div>
+    </div>
+    <p class="note">Clicking changes one string in one text field. Nothing is rebuilt: there's no virtual DOM and no diffing.</p>
+  </div>
+</section>
+
+<section class="part" aria-labelledby="made">
+  <div class="wrap">
+    <h2 id="made">What it looks like</h2>
+    <p>Screenshots of the example apps that ship in the repository, each with its own self-checks.</p>
+    <div class="gallery">
+      <figure class="tall">
+        <img src="landing/img/habits.png" width="1400" height="988" loading="lazy" alt="The habits example: today's habits in coloured rows with weekly streak dots, a 100% progress ring, and a sidebar of habits.">
+        <figcaption><b>Habits.</b> A sidebar, a progress ring, streaks, reminders and a menu-bar panel.</figcaption>
+      </figure>
+      <figure>
+        <img src="landing/img/charts-dark.png" width="1400" height="939" loading="lazy" alt="Charts in Dark Mode: a donut chart and stacked bars against a budget line.">
+        <figcaption><b>Charts, in Dark Mode.</b> Bars, lines, areas and donuts that follow the system's colours.</figcaption>
+      </figure>
+      <figure>
+        <img src="landing/img/glass.png" width="1400" height="997" loading="lazy" alt="The materials example: a sidebar of places and a card with a frosted glass caption over a sunset.">
+        <figcaption><b>Materials.</b> Sidebar vibrancy, and Liquid Glass on macOS 26.</figcaption>
+      </figure>
+      <figure class="shot-py">
+        <img src="landing/img/python-show.png" width="1120" height="720" loading="lazy" alt="A Python sales table of a million rows filtered to Lisbon, sorted by amount, with an inspector showing the selected order.">
+        <figcaption><b>Python: <code>fk.show(df)</code>.</b> A million-row Polars frame in a native table, with search, sorting and an inspector.</figcaption>
+      </figure>
+      <figure>
+        <img src="landing/img/pdf.png" width="1400" height="1123" loading="lazy" alt="The media example showing a PDF document with page thumbnails.">
+        <figcaption><b>PDF, web and video.</b> PDFKit, WebKit and AVKit views, as any other view.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="part" aria-labelledby="free">
+  <div class="wrap">
+    <h2 id="free">What comes with the real controls</h2>
+    <p>Because each view is the AppKit control, these behave the way Mac users expect without code of your own.</p>
+    <dl class="free">
+      <div><dt>Text</dt><dd>Spell check, dictation, Japanese, Chinese and Korean input, the emoji picker, Find (⌘F) and undo.</dd></div>
+      <div><dt>Tables and outlines</dt><dd>A million rows, sorting, arrow keys, ⌘C as tab-separated text, drag to the Finder.</dd></div>
+      <div><dt>Accessibility</dt><dd>VoiceOver reads AppKit's own accessibility tree, and an audit lists the controls you forgot to name.</dd></div>
+      <div><dt>The system's look</dt><dd>Dark Mode, accent colours, sidebar materials, Liquid Glass on macOS 26.</dd></div>
+      <div><dt>The system's services</dt><dd>Share, Quick Look, Spotlight, Shortcuts actions, printing, notifications, menu-bar extras.</dd></div>
+      <div><dt>The rest of AppKit</dt><dd>Built on <code>objc2</code>, so a class Ferrokit doesn't wrap is still within reach, and SwiftUI-only views can go in too.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="part" aria-labelledby="ship">
+  <div class="wrap">
+    <h2 id="ship">From a first window to the App Store</h2>
+    <p>One command line tool per language makes, checks and ships the app. Self-checks drive the real controls, so you, or a coding agent, can tell a change works without clicking through it.</p>
+    <table class="ship">
+      <thead><tr><th scope="col">Step</th><th scope="col">Rust</th><th scope="col">Python</th></tr></thead>
+      <tbody>
+        <tr><td>Make an app</td><td><code>cargo ferrokit new my-app</code></td><td><code>ferrokit new "My App"</code></td></tr>
+        <tr><td>Run it</td><td><code>cargo ferrokit run</code></td><td><code>ferrokit run</code></td></tr>
+        <tr><td>Run its self-checks</td><td><code>cargo ferrokit check</code></td><td><code>ferrokit check</code></td></tr>
+        <tr><td>Make the .app</td><td><code>cargo ferrokit bundle</code></td><td><code>ferrokit bundle</code></td></tr>
+        <tr><td>Notarise it</td><td><code>cargo ferrokit notarize</code></td><td><code>ferrokit notarize</code></td></tr>
+        <tr><td>Add an update (Sparkle)</td><td><code>cargo ferrokit appcast</code></td><td><code>ferrokit appcast</code></td></tr>
+        <tr><td>Package for the Mac App Store</td><td><code>cargo ferrokit bundle --app-store</code></td><td><code>ferrokit bundle --app-store</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="part" aria-labelledby="stands">
+  <div class="wrap">
+    <h2 id="stands">Where it stands</h2>
+    <div class="status">
+      <article>
+        <h3>Rust <small>0.17, alpha</small></h3>
+        <p>The API in 0.15 is the one proposed for 1.0, with a <a href="stability.html">stability promise</a> for after it. About 580 self-checks across 18 example apps run on macOS 15, 26 and Intel in CI.</p>
+        <p><a href="rowboat.html">Rowboat</a>, a free SQLite editor of about 17,000 lines of Rust, is built with it and has been through App Review.</p>
+      </article>
+      <article>
+        <h3>Python <small>0.1, alpha</small></h3>
+        <p>Signals, controls, Arrow-backed tables, documents, menus, asyncio in the run loop, self-checks, bundling and notarising. The API may still change between alphas.</p>
+        <p>Install with <code>pip install --pre ferrokit</code>: without <code>--pre</code>, pip finds no release yet.</p>
+      </article>
+    </div>
+    <div class="honest">
+      <p>Mac only, on purpose: macOS 15 or later. If your app must also run on Windows or Linux, <a href="compare.html">the comparison</a> points to toolkits that fit better. Ferrokit is made by one person with an AI coding assistant, and it's looking for its first users.</p>
+      <a class="ask" href="https://github.com/lhassa8/ferrokit/issues/new?template=use-case.md">Tell me what you'd build</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="cols">
+      <div><h4>Rust</h4><ul>
+        <li><a href="guide/01-getting-started.html">The guide</a></li>
+        <li><a href="https://docs.rs/ferrokit">API on docs.rs</a></li>
+        <li><a href="https://crates.io/crates/ferrokit">crates.io</a></li>
+        <li><a href="guide/15-coming-from-egui-iced-slint.html">Coming from egui, Iced or Slint</a></li>
+      </ul></div>
+      <div><h4>Python</h4><ul>
+        <li><a href="python.html">Ferrokit for Python</a></li>
+        <li><a href="python/guide/01-getting-started.html">The Python guide</a></li>
+        <li><a href="https://pypi.org/project/ferrokit/">PyPI</a></li>
+        <li><a href="python/guide/11-coming-from-tkinter-pyqt-toga.html">Coming from Tkinter, PyQt or Toga</a></li>
+      </ul></div>
+      <div><h4>More</h4><ul>
+        <li><a href="introduction.html">Overview and how-tos</a></li>
+        <li><a href="mac-app-store.html">Shipping to the Mac App Store</a></li>
+        <li><a href="agents.html">For AI coding agents</a> (<a href="llms.txt">llms.txt</a>)</li>
+        <li><a href="https://github.com/lhassa8/ferrokit">Source on GitHub</a></li>
+      </ul></div>
+    </div>
+    <p class="fine">MIT OR Apache-2.0. Ferrokit isn't affiliated with Apple; AppKit and macOS are Apple's.</p>
+  </div>
+</footer>
+
+</body>
+</html>

@@ -1,6 +1,6 @@
 # Summary
 
-[Ferrokit: native Mac apps in Rust](index.md)
+[Overview](introduction.md)
 [FAQ](faq.md)
 [Built with Ferrokit: Rowboat](rowboat.md)
 

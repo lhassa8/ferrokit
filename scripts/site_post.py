@@ -113,6 +113,17 @@ for page in sorted(out.rglob("*.html")):
     rel = page.relative_to(out).as_posix()
     if rel in skip:
         continue
+    if rel == "index.html":
+        # The home page is the landing page (site/landing): it has its own
+        # head; it gets the structured data, and the overview's Markdown.
+        md = src / "introduction.md"
+        day = changed(pathlib.Path("site/landing/index.html"))
+        (out / "index.md").write_text(expand(md))
+        data = dict(software, **{"@context": "https://schema.org", "dateModified": day})
+        tag = f'<script type="application/ld+json">{json.dumps(data, ensure_ascii=False)}</script>\n'
+        page.write_text(page.read_text().replace("</head>", tag + "</head>", 1))
+        sitemap.append((f"{site}/", day))
+        continue
     md = source_of(rel)
     if not md.exists():
         continue
