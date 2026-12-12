@@ -411,6 +411,8 @@ fn database_view(doc: &Document<Db>) -> impl View + use<> {
     editor.set_font(Some("Menlo"), 12.0);
     editor.set_spell_checking(false);
     BROWSERS.with_borrow_mut(|all| all.push((b, editor.clone())));
+    // Out of the list again when the window's views go (its editor with them).
+    let forget = Forget(b.query);
     let model = std::rc::Rc::new(TableModel::new(Vec::new()));
     let m = model.clone();
     // A new result replaces the columns and rows of the same native table.
@@ -436,6 +438,7 @@ fn database_view(doc: &Document<Db>) -> impl View + use<> {
     });
     // A new database starts on its first table.
     let first = watch(move || {
+        let _ = &forget;
         let first = b.schema.with(|s| s.and_then(|s| s.first()).filter(|t| t.value.id == "Tables").and_then(|t| t.children.first()).map(|t| t.value.id.clone()));
         if first.is_some() && untrack(|| b.selected.get().is_none() && b.query.get().is_empty()) {
             untrack(|| b.selected.set(first));
@@ -839,6 +842,22 @@ fn find<'a>(nodes: &'a [TreeNode<Item>], id: &str) -> Option<&'a Item> {
 thread_local! {
     /// Every window's state, for the self-checks.
     static BROWSERS: std::cell::RefCell<Vec<(Browser, TextModel)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Takes a window's entry out of [`BROWSERS`] when dropped, with the
+/// window's views (comparing signals doesn't read them, so it's fine after
+/// they're freed).
+struct Forget(Signal<String>);
+
+impl Drop for Forget {
+    fn drop(&mut self) {
+        let query = self.0;
+        let _ = BROWSERS.try_with(|all| {
+            if let Ok(mut all) = all.try_borrow_mut() {
+                all.retain(|(b, _)| b.query != query);
+            }
+        });
+    }
 }
 
 fn database() -> DocumentType<Db> {
@@ -2147,10 +2166,17 @@ mod self_checks {
     /// Closing a window frees its state (signals and the connection).
     fn teardown(w: WindowRef, s: WindowRef, dir: PathBuf) {
         let live = ferrokit::testing::live_signals();
+        let windows = BROWSERS.with_borrow(Vec::len);
+        // The editor's text view, to show whether it went too.
+        let editor = BROWSERS.with_borrow(|all| objc2::rc::Weak::from(&*all.last().unwrap().1.text_view()));
         close_window(&s);
         spawn(|| std::thread::sleep(std::time::Duration::from_millis(200)), move |()| {
             let freed = live - ferrokit::testing::live_signals();
             check("close-frees", freed > 5, format!("closing a window freed {freed} signals"));
+            let left = BROWSERS.with_borrow(Vec::len);
+            // (Whether the text view is gone yet is shown, not checked: the
+            // checks' own handles can keep it a while. The soak shows them go.)
+            check("close-forgets-window", left == windows - 1, format!("windows' state {windows} → {left}; its text view freed yet: {}", editor.load().is_none()));
             let _ = w;
             let _ = std::fs::remove_dir_all(&dir);
             let failed = FAILED.with(Cell::get);
