@@ -14,6 +14,8 @@ Ferrokit is a native macOS GUI framework for Rust. It puts a real Mac app on top
 
 It's built on [objc2](https://github.com/madsmtm/objc2) and `objc2-app-kit`, the Rust bindings generated from Apple's SDK headers, so when you need an AppKit class Ferrokit doesn't wrap, you can still reach it. SwiftUI-only views, such as Swift Charts and MapKit's `Map`, go in too: `ferrokit-build` compiles your Swift into the app. It's Mac only, and an alpha.
 
+There's also an early [Python package](bindings/python) with the same native views: `pip install --pre ferrokit` (it's an alpha, so plain `pip install` finds nothing yet).
+
 ![The SQL browser example: a schema sidebar, a highlighted query, its results table, a bar chart of them and an inspector](assets/sql-browser.png)
 
 https://github.com/user-attachments/assets/40fd1903-21ef-4d26-966c-8a7a9015fe5a

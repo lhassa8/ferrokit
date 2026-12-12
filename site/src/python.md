@@ -11,6 +11,8 @@ still change between alphas
 ([stability](https://github.com/lhassa8/ferrokit/blob/main/bindings/python/STABILITY.md)).
 The code is in
 [`bindings/python`](https://github.com/lhassa8/ferrokit/tree/main/bindings/python).
+Without `--pre`, pip answers that there's no matching distribution: the
+package is there, but so far only as alphas.
 
 ```python
 import ferrokit as fk

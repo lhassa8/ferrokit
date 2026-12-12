@@ -296,7 +296,9 @@ def sidebar(sections: Callable[[], Sequence[Node]], title: Callable[[Any], str] 
             badge: Callable[[Any], str | None] | None = None,
             on_activate: Callable[[Any], object] | None = None) -> View:
     """A Mac sidebar (a source list, as in Mail and the Finder):
-    `sections()` returns `node(heading, items)`s. Options as for `outline`."""
+    `sections()` returns `node(heading, items)`s. Options as for `outline`;
+    a heading shows its own text, and `title`, `icon` and `badge` see only
+    the items."""
 def collection(items: Callable[[], Sequence[_T]], title: Callable[[_T], str] | None = None, *,
                subtitle: Callable[[_T], str | None] | None = None, symbol: Callable[[_T], str | None] | None = None,
                file: Callable[[_T], _Path | None] | None = None, swatch: Callable[[_T], _Color | None] | None = None,

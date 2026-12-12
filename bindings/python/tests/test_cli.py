@@ -50,12 +50,39 @@ def test_check_fails_when_a_self_check_fails_or_none_report(tmp_path):
     assert silent.returncode == 2 and "without reporting its checks" in silent.stderr
 
 
+def test_new_goes_into_a_folder_holding_only_its_venv(tmp_path):
+    # People (and coding agents) often make the venv first, then the app.
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv/pyvenv.cfg").write_text("home = /usr/bin\n")
+    (tmp_path / "venv").mkdir()
+    (tmp_path / "venv/pyvenv.cfg").write_text("home = /usr/bin\n")
+    (tmp_path / ".gitignore").write_text("mine\n")
+    made = cli("new", "Reading List", "--path", ".", cwd=tmp_path)
+    assert made.returncode == 0, made.stderr
+    assert (tmp_path / "src/reading_list/app.py").exists() and (tmp_path / "AGENTS.md").exists()
+    assert (tmp_path / ".gitignore").read_text() == "mine\n", "an existing .gitignore is kept"
+
+
+def test_check_names_the_last_check_when_the_checks_hang(tmp_path):
+    cli("new", "todo", cwd=tmp_path)
+    app = tmp_path / "todo"
+    code = app / "src/todo/app.py"
+    code.write_text(code.read_text().replace("testing.finish()", "pass"))
+    proc = subprocess.run([sys.executable, "-c",
+                           "import sys; from pathlib import Path; from ferrokit import _cli; "
+                           "sys.exit(_cli.check(_cli.Project(Path('.')), False, timeout=20))"],
+                          cwd=app, capture_output=True, text=True, timeout=120)
+    assert proc.returncode != 0
+    assert "didn't finish within 20 s (the last one reported: [check] " in proc.stderr
+    assert " PASS" in proc.stderr, "the checks' lines came through before the timeout"
+
+
 def test_commands_say_what_is_missing(tmp_path):
     assert "no pyproject.toml" in cli("check", cwd=tmp_path).stderr
     assert "starts with a letter" in cli("new", "1st", cwd=tmp_path).stderr
     cli("new", "todo", cwd=tmp_path)
     app = tmp_path / "todo"
-    assert "isn't empty" in cli("new", "todo", cwd=tmp_path).stderr
+    assert "already has files in it" in cli("new", "todo", cwd=tmp_path).stderr
     assert "run `ferrokit bundle` first" in cli("check", "--bundled", cwd=app).stderr
     (app / "dist/Todo.app/Contents/MacOS").mkdir(parents=True)
     (app / "dist/Todo.app/Contents/MacOS/Todo").write_text("")

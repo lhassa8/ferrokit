@@ -1,7 +1,9 @@
 //! Data views beyond tables: outlines and sidebars, collections, the filter
 //! editor; and the clipboard and a plain text editor.
 
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use pyo3::exceptions::{PyTypeError, PyValueError};
 
@@ -134,25 +136,47 @@ fn outline_view(
     transparent: bool,
 ) -> PyResult<PyView> {
     let place = if sidebar { "a sidebar's items" } else { "an outline's items" };
-    let title_of = move |k: &Keyed| match &title {
-        Some(f) => on_item("an outline's title", f, k, String::new(), |r| Ok(r.str()?.to_string())),
-        None => Python::attach(|py| k.item.0.bind(py).str().map(|s| s.to_string()).unwrap_or_default()),
+    // A sidebar's section headings show their own text; the app's title,
+    // icon and badge functions see only its items.
+    let headings: Rc<RefCell<Vec<Key>>> = Rc::default();
+    let heading = {
+        let headings = headings.clone();
+        move |k: &Keyed| sidebar && headings.borrow().contains(&Key(k.key.clone()))
     };
-    let make = move || roots(place, &items, &key);
+    let title_of = {
+        let heading = heading.clone();
+        move |k: &Keyed| match &title {
+            Some(f) if !heading(k) => on_item("an outline's title", f, k, String::new(), |r| Ok(r.str()?.to_string())),
+            _ => Python::attach(|py| k.item.0.bind(py).str().map(|s| s.to_string()).unwrap_or_default()),
+        }
+    };
+    let make = move || {
+        let nodes = roots(place, &items, &key);
+        if sidebar {
+            *headings.borrow_mut() = nodes.iter().map(|n| Key(n.value.key.clone())).collect();
+        }
+        nodes
+    };
     let mut o = if sidebar { fk::sidebar(make, title_of) } else { fk::outline(make, title_of) };
     if let Some(s) = selection {
         o = o.selection(&s.typed::<Option<Key>>()?);
     }
     if let Some(f) = icon {
-        o = o.icon(move |k| on_item("an outline's icon", &f, k, None, opt_string));
+        let heading = heading.clone();
+        o = o.icon(move |k| if heading(k) { None } else { on_item("an outline's icon", &f, k, None, opt_string) });
     }
     if let Some(f) = icon_color {
+        let heading = heading.clone();
         o = o.icon_color(move |k| {
+            if heading(k) {
+                return None;
+            }
             on_item("an outline's icon_color", &f, k, None, |r| if r.is_none() { Ok(None) } else { crate::values::color(r).map(Some) })
         });
     }
     if let Some(f) = badge {
-        o = o.badge(move |k| on_item("an outline's badge", &f, k, None, opt_string));
+        let heading = heading.clone();
+        o = o.badge(move |k| if heading(k) { None } else { on_item("an outline's badge", &f, k, None, opt_string) });
     }
     for (t, w, f) in columns.unwrap_or_default() {
         o = o.column(&t, w, move |k| on_item("an outline's column", &f, k, String::new(), |r| Ok(r.str()?.to_string())));
@@ -211,7 +235,8 @@ fn outline(
 }
 
 /// A Mac sidebar (a source list, as in Mail and the Finder): `sections()`
-/// returns `node(heading, items)`s. Options as for `outline`.
+/// returns `node(heading, items)`s. Options as for `outline`; a heading
+/// shows its own text, and `title`, `icon` and `badge` see only the items.
 #[pyfunction]
 #[pyo3(signature = (sections, title=None, *, key=None, selection=None, icon=None, icon_color=None, badge=None, on_activate=None))]
 #[allow(clippy::too_many_arguments)]

@@ -147,6 +147,25 @@ fk.later(lambda: done(ok=ok, picked=picked.get(), shown=testing.outline_selected
     assert r["failures"] == []
 
 
+def test_a_sidebars_headings_stay_out_of_its_item_functions():
+    # A dict of the items' titles (as apps write) doesn't know the heading:
+    # the heading shows its own text and the functions see only items.
+    r = run_app('''
+seen = []
+names = {"oslo": "Oslo", "lima": "Lima"}
+def title(k):
+    seen.append(k)
+    return names[k]
+view = fk.sidebar(lambda: [fk.node("Places", ["oslo", "lima"])], title, icon=lambda k: {"oslo": "mappin", "lima": "mappin"}[k],
+                  badge=lambda k: str(len(names[k])))
+''', '''
+fk.later(lambda: done(seen=sorted(set(seen)), ok=testing.outline_select("Lima"), names=[e["name"] for e in testing.ax_elements()]))
+''', size=(300, 300))
+    assert r["seen"] == ["lima", "oslo"] and r["ok"]
+    assert "Places" in r["names"]
+    assert r["failures"] == []
+
+
 def test_an_outline_and_a_collection_build_without_failures():
     r = run_app('''
 sel, chosen = fk.Signal(None), fk.Signal([])

@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import tomllib
 from importlib import resources
 from pathlib import Path
@@ -60,8 +61,14 @@ def new(name: str, app_id: str | None, path: str | None, document: bool = False)
     module = package.replace("-", "_")
     display = name if " " in name or name[:1].isupper() else " ".join(w.capitalize() for w in words)
     target = Path(path or package)
-    if target.exists() and any(target.iterdir()):
-        fail(f"{target} already exists and isn't empty")
+    if target.exists():
+        # A folder that holds only its venv or hidden files (.git, .venv,
+        # .python-version) is fine: people often make the venv first.
+        others = [f.name for f in target.iterdir()
+                  if not f.name.startswith(".") and not (f / "pyvenv.cfg").exists()]
+        if others:
+            fail(f"{target} already has files in it ({', '.join(sorted(others)[:3])}): "
+                 "give a new folder, or an empty one (a venv in it is fine)")
     from . import __version__
     values = {"name": package, "module": module, "display": display, "version": __version__,
               "id": app_id or f"com.example.{package}", "documents": DOCUMENTS if document else ""}
@@ -72,7 +79,8 @@ def new(name: str, app_id: str | None, path: str | None, document: bool = False)
     templates = resources.files("ferrokit") / "templates"
     (target / "src" / module).mkdir(parents=True, exist_ok=True)
     (target / "pyproject.toml").write_text(fill((templates / "pyproject.toml.in").read_text()))
-    (target / ".gitignore").write_text((templates / "gitignore.in").read_text())
+    if not (target / ".gitignore").exists():
+        (target / ".gitignore").write_text((templates / "gitignore.in").read_text())
     # For coding agents: how a Ferrokit app is written (CLAUDE.md points there).
     (target / "AGENTS.md").write_text(fill((templates / "AGENTS.md").read_text()))
     (target / "CLAUDE.md").write_text("@AGENTS.md\n")
@@ -248,20 +256,40 @@ def check(project: Project, bundled: bool, timeout: float = 300) -> int:
     `[check] done, 0 failed`."""
     command = [str(project.binary())] if bundled else [sys.executable, "-m", project.module]
     env = {**(_source_env(project) if not bundled else os.environ), "CHECK": "all"}
+    # The app's output is passed through as it comes (the checks report on
+    # stderr, beside anything the app prints), so a stuck check shows where.
+    proc = subprocess.Popen(command, env=env, cwd=project.root, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, bufsize=1)
+    seen: list[str] = []
+
+    def relay(pipe: Any, stream: Any) -> None:
+        for line in pipe:
+            seen.append(line)
+            print(line, end="", file=stream, flush=True)
+
+    relays = [threading.Thread(target=relay, args=(proc.stdout, sys.stdout), daemon=True),
+              threading.Thread(target=relay, args=(proc.stderr, sys.stderr), daemon=True)]
+    for t in relays:
+        t.start()
     try:
-        proc = subprocess.run(command, env=env, cwd=project.root, capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired as e:
-        for out, stream in ((e.stdout, sys.stdout), (e.stderr, sys.stderr)):
-            print(out.decode() if isinstance(out, bytes) else (out or ""), end="", file=stream)
-        fail(f"the self-checks didn't finish within {timeout:.0f} s")
-    # The checks report on stderr, beside anything the app prints.
-    print(proc.stdout, end="")
-    print(proc.stderr, end="", file=sys.stderr)
-    found = CHECK_DONE.search(proc.stderr) or CHECK_DONE.search(proc.stdout)
+        returncode = proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        for t in relays:
+            t.join(2)
+        last = [line.rstrip() for line in seen if line.startswith("[check]")][-1:]
+        fail(f"the self-checks didn't finish within {timeout:.0f} s"
+             + (f" (the last one reported: {last[0]})" if last else "")
+             + ": a check waiting for something that never happens, or a step that raised"
+               " before calling the next one; every path must reach ferrokit.testing.finish()")
+    for t in relays:
+        t.join()
+    found = CHECK_DONE.search("".join(seen))
     if not found:
-        fail(f"the app ended (exit {proc.returncode}) without reporting its checks: "
+        fail(f"the app ended (exit {returncode}) without reporting its checks: "
              "its self-checks end with ferrokit.testing.finish()")
-    return 0 if int(found.group(1)) == 0 and proc.returncode == 0 else 1
+    return 0 if int(found.group(1)) == 0 and returncode == 0 else 1
 
 
 # ---- bundle ----
