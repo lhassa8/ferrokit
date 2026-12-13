@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.2 (2026-12-13): grouped digits in tables
 
 - **Added: `Column::grouped`**, digits grouped as the user's region writes them in a number column: 1,234,567 in the US, 1.234.567 in Germany, 12,34,567 in India. Off by default (a column of years or ids would read 2,026). Sorting stays numeric; ⌘C copies what's shown.
 
