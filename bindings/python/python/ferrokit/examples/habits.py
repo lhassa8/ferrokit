@@ -813,7 +813,7 @@ def checks() -> None:
     snap("today")
     # Clicking a card marks it done: the summary, ring, card colour and storage follow.
     today = tr.today.peek()
-    clicked = t.click_view("Read 20 pages", prefix=True, window=w)
+    clicked = t.click_view("Read 20 pages", starts_with=True, window=w)
 
     def marked() -> None:
         shown = t.labels(window=w)
@@ -893,7 +893,7 @@ def habit_phase(w: fk.WindowRef) -> None:
 
 def new_phase(w: fk.WindowRef) -> None:
     tr = tracker
-    fk.perform_in(w, NEW_HABIT)
+    fk.perform(NEW_HABIT, window=w)
 
     def opened() -> None:
         s = t.sheet_window(window=w)
@@ -960,7 +960,7 @@ def insights_phase(w: fk.WindowRef) -> None:
 def sheet_phase(w: fk.WindowRef) -> None:
     """The New Habit sheet for VoiceOver: every symbol and colour is a
     button it can name and press."""
-    fk.perform_in(w, NEW_HABIT)
+    fk.perform(NEW_HABIT, window=w)
 
     def opened() -> None:
         s = t.sheet_window(window=w)
@@ -1053,7 +1053,7 @@ def soak() -> None:
     def new_habit_(r: random.Random) -> None:
         if t.sheet_window(window=w) is not None or len(tr.habits.peek()) >= 9:
             return
-        fk.perform_in(w, NEW_HABIT)
+        fk.perform(NEW_HABIT, window=w)
         add = r.random() < 0.7
         name = r.choice(["Stretch", "Piano", "Journal", "Run", "Floss"])
 
@@ -1077,7 +1077,7 @@ def soak() -> None:
         def ask() -> None:
             # Another action may have left the habit's page in the meantime.
             if t.exists("Delete…", window=w) and t.press("Delete…", window=w):
-                after(300, lambda: t.press_sheet_button(r.choice(["Delete", "Delete", "Cancel"]), window=w))
+                after(300, lambda: t.click_sheet_button(r.choice(["Delete", "Delete", "Cancel"]), window=w))
         after(400, ask)
 
     def resize(r: random.Random) -> None:

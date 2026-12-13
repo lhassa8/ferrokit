@@ -93,12 +93,12 @@ view = fk.vstack(
 w = fk.windows()[0]
 testing.focus("Note")
 seen = fk.focused_value("note")
-in_w = fk.focused_value_in(w, "note")
-can = fk.can_perform_in(w, "archive")
-did = fk.perform_in(w, "archive")
+in_w = fk.focused_value("note", window=w)
+can = fk.can_perform("archive", window=w)
+did = fk.perform("archive", window=w)
 testing.focus("Other")
 gone = fk.focused_value("note")
-fk.undoable_in(w, "Add", lambda: log.append("apply"), lambda: log.append("revert"))
+fk.undoable("Add", lambda: log.append("apply"), lambda: log.append("revert"), window=w)
 done(seen=seen is note, in_w=in_w is note, can=can, did=did, ran=ran, gone=gone, log=log,
      format=len(fk.format_menu()) > 0)
 ''', size=(400, 200))
@@ -149,7 +149,7 @@ def typed():
     fk.save_document_as(w, path)
     with fk.related_files(path, ["-lock"]) as rel:
         paths = rel.paths
-    fk.undoable_in(w, "Mark", lambda: marks.append("on"), lambda: marks.append("off"))
+    fk.undoable("Mark", lambda: marks.append("on"), lambda: marks.append("off"), window=w)
     # Undo in the window (the editor shares its history), once the run
     # loop has closed the change's undo group.
     fk.later(lambda: (testing.undo(window=w), fk.later(lambda: finish(w, path, paths))))

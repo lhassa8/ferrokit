@@ -447,10 +447,10 @@ fn call_with(place: &'static str, f: &Py<PyAny>, args: impl for<'py> pyo3::call:
 /// returning one (re-run when the signals it reads change).
 #[pyfunction]
 #[pyo3(signature = (
-    source, selection=None, on_activate=None, *, columns=None, on_select=None,
+    source, selection=None, *, on_activate=None, columns=None, on_select=None,
     on_sort=None, sort_in_place=true, on_edit=None, on_toggle=None, row_menu=None,
     on_delete=None, on_space=None, row_drag=false, reorderable=None,
-    on_files_dropped=None, file_types=None, on_paste=None, group_by=None,
+    on_files_dropped=None, extensions=None, on_paste=None, group_by=None,
     alternating_rows=true, column_lines=false, cell_spacing=None, on_columns_changed=None,
     cell_focus=None, on_icon_click=None, on_urls_dropped=None,
 ))]
@@ -472,7 +472,7 @@ pub(crate) fn table(
     row_drag: bool,
     reorderable: Option<Py<PyAny>>,
     on_files_dropped: Option<Py<PyAny>>,
-    file_types: Option<Vec<String>>,
+    extensions: Option<Vec<String>>,
     on_paste: Option<Py<PyAny>>,
     group_by: Option<Py<PyAny>>,
     alternating_rows: bool,
@@ -580,7 +580,7 @@ pub(crate) fn table(
         t = t.reorderable(move |rows, before| call_with("a table's reorderable", &f, (rows, before)));
     }
     if let Some(f) = on_files_dropped {
-        let types = file_types.unwrap_or_default();
+        let types = extensions.unwrap_or_default();
         let types: Vec<&str> = types.iter().map(String::as_str).collect();
         t = t.on_files_dropped(&types, move |paths, before| call_with("a table's on_files_dropped", &f, (paths, before)));
     }

@@ -1,5 +1,39 @@
 # Changelog: Ferrokit for Python
 
+## Unreleased
+
+The API review before beta (one word per idea, `on_*` callbacks, questions
+that read as questions). Every old name and calling style below still
+works, with a `DeprecationWarning` naming its replacement; they go in
+0.1.0b1. Type checkers already flag the old forms.
+
+- `perform`, `can_perform`, `focused_value` and `undoable` take
+  `window=`; `perform_in`, `can_perform_in`, `focused_value_in` and
+  `undoable_in` are deprecated. `perform`'s argument is `command`, as in
+  `on_command`.
+- Completion callbacks are `on_done`: `spawn(work, on_done)`,
+  `spawn_with_progress(.., on_done)`, `WebPage.evaluate(script, on_done)`,
+  `testing.wait_until(.., on_done)` (was `then`).
+- `prefers_reduced_motion()` (was `reduce_motion()`), `is_right_to_left()`
+  (was `right_to_left()`), `Stream.is_cancelled` and `Stream.is_finished`
+  (were `cancelled`, `finished`), `Resource.is_loading()` (was
+  `loading()`).
+- Dropped files: `table(extensions=)` (was `file_types=`) and
+  `Window.on_files_dropped` (was `on_drop_files`), as `open_panel` and
+  `DocumentType` name them.
+- `format_date` and `local_day` take a `datetime` too (a naive one is local
+  time), as the date pickers do; numbers still work.
+- Keyword-only options: `text(content, *, font=, color=, wrap=,
+  truncate=)`, `table(source, selection, *, on_activate=, ..)` and
+  `combo_box(.., *, placeholder=)`. `token_field(value, placeholder)`
+  takes its placeholder second, as `text_field` does.
+- `stacked_bar_chart(side_by_side=)` (was `grouped=`, which a number
+  column now uses for 1,234,567).
+- `ferrokit.testing`: `wait_until(seconds, ..)` and `soak(interval=)` in
+  seconds (a whole number of 100 or more is still read as milliseconds,
+  with a warning); `click_view(starts_with=)` and `hover_view(starts_with=)`
+  (were `prefix=`); `click_sheet_button` (was `press_sheet_button`).
+
 ## 0.1.0a4 (2026-12-13)
 
 - Number columns group their digits as the user's region does

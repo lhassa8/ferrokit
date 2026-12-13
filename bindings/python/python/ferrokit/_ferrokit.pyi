@@ -103,9 +103,9 @@ def read_stored(key: str, type: type[_T]) -> _T | None:
     float or str), or None: for values kept per document or per item."""
 def write_stored(key: str, value: bool | int | float | str) -> None:
     """Writes `value` under `key` in user defaults now."""
-def undoable(title: str, apply: _Action, revert: _Action) -> None:
+def undoable(title: str, apply: _Action, revert: _Action, *, window: WindowRef | None = None) -> None:
     """Runs `apply()` now and records `revert` under `title` in the front
-    window's undo history (⌘Z)."""
+    window's undo history (⌘Z), or in `window`'s (one per document window)."""
 def set_undoable(title: str, signal: Signal[_T], value: _T) -> None:
     """Sets `signal` to `value` as an undoable change named `title`."""
 
@@ -192,7 +192,7 @@ class View:
 _Children = View | list[View]
 
 
-def text(content: _Text, font: _Font | None = None, color: _Color | Callable[[], _Color] | None = None,
+def text(content: _Text, *, font: _Font | None = None, color: _Color | Callable[[], _Color] | None = None,
          wrap: bool = False, truncate: bool = False) -> View:
     """Text: fixed, or a function computing it (updated in place)."""
 def vstack(*views: _Children, spacing: float | None = None, align: _Align | None = None) -> View:
@@ -249,7 +249,7 @@ def column(name: str, title: str | None = None, *, kind: _ColumnKind | None = No
     VoiceOver says for it, "Open"), the icon is a button that calls the
     table's `on_icon_click(row, column)` instead of selecting the row."""
 def table(source: _TableSource, selection: Signal[list[int]] | None = None,
-          on_activate: Callable[[int], object] | None = None, *, columns: Sequence[Column] | None = None,
+          *, on_activate: Callable[[int], object] | None = None, columns: Sequence[Column] | None = None,
           on_select: Callable[[list[int]], object] | None = None,
           on_sort: Callable[[str, bool], object] | None = None, sort_in_place: bool = True,
           on_edit: Callable[[int, str, str], object] | None = None,
@@ -259,7 +259,7 @@ def table(source: _TableSource, selection: Signal[list[int]] | None = None,
           on_space: Callable[[list[int]], object] | None = None, row_drag: bool = False,
           reorderable: Callable[[list[int], int], object] | None = None,
           on_files_dropped: Callable[[list[str], int], object] | None = None,
-          file_types: Sequence[str] | None = None, on_paste: Callable[[str], object] | None = None,
+          extensions: Sequence[str] | None = None, on_paste: Callable[[str], object] | None = None,
           group_by: Callable[[int], object] | None = None, alternating_rows: bool = True,
           column_lines: bool = False, cell_spacing: float | None = None,
           on_columns_changed: Callable[[list[tuple[str, float]]], object] | None = None,
@@ -488,7 +488,7 @@ def sparkline(data: Callable[[], Sequence[float]], *, value_format: _Format | No
     """A small line without axes."""
 def heatmap(data: Callable[[], Sequence[tuple[str, str, float]]], *, value_format: _Format | None = None, x_format: _Format | None = None, colors: Sequence[_Color] | None = None, rules: Sequence[_Rule] | None = None, selection: Signal[int | None] | None = None, x_selection: Signal[float | None] | None = None, x_range: Signal[tuple[float, float] | None] | None = None, zoomable: bool = False, legend: bool = True, min_size: tuple[float, float] | None = None, exportable: str | None = None) -> View:
     """(row, column, value) cells, coloured by value."""
-def stacked_bar_chart(data: Callable[[], Mapping[str, Sequence[float]] | Sequence[tuple[str, Sequence[float]]]], *, value_format: _Format | None = None, x_format: _Format | None = None, colors: Sequence[_Color] | None = None, rules: Sequence[_Rule] | None = None, selection: Signal[int | None] | None = None, x_selection: Signal[float | None] | None = None, x_range: Signal[tuple[float, float] | None] | None = None, zoomable: bool = False, legend: bool = True, min_size: tuple[float, float] | None = None, exportable: str | None = None, series_names: Sequence[str] | None = None, grouped: bool = False) -> View:
+def stacked_bar_chart(data: Callable[[], Mapping[str, Sequence[float]] | Sequence[tuple[str, Sequence[float]]]], *, value_format: _Format | None = None, x_format: _Format | None = None, colors: Sequence[_Color] | None = None, rules: Sequence[_Rule] | None = None, selection: Signal[int | None] | None = None, x_selection: Signal[float | None] | None = None, x_range: Signal[tuple[float, float] | None] | None = None, zoomable: bool = False, legend: bool = True, min_size: tuple[float, float] | None = None, exportable: str | None = None, series_names: Sequence[str] | None = None, side_by_side: bool = False) -> View:
     """Bars of several series each, stacked (or side by side, `grouped`)."""
 
 
@@ -513,7 +513,7 @@ def search_field(value: Signal[str], placeholder: str | None = None, *, on_submi
                  on_arrows: Callable[[int], object] | None = None) -> View:
     """A search field bound two ways to `value`; `on_arrows` as for
     `text_field`."""
-def combo_box(value: Signal[str], suggestions: Sequence[str] | Callable[[], Sequence[str]],
+def combo_box(value: Signal[str], suggestions: Sequence[str] | Callable[[], Sequence[str]], *,
               placeholder: str | None = None) -> View:
     """A text field with suggestions."""
 def checkbox(title: str, value: Signal[bool]) -> View:
@@ -615,10 +615,11 @@ def submenu(title: str, items: Sequence[MenuItem]) -> MenuItem:
     """A submenu."""
 def dynamic_submenu(title: str, items: Callable[[], Sequence[MenuItem]]) -> MenuItem:
     """A submenu built each time it opens."""
-def perform(name: str) -> bool:
-    """Runs the command `name` in the focused window."""
-def can_perform(name: str) -> bool:
-    """Whether `perform(name)` would run something."""
+def perform(command: str, *, window: WindowRef | None = None) -> bool:
+    """Runs the command `command` in the focused window, or as if `window`
+    were focused; False if nothing handles it."""
+def can_perform(command: str, *, window: WindowRef | None = None) -> bool:
+    """Whether `perform(command, window=window)` would run something."""
 def toolbar_button(id: str, label: str, symbol: str, action: _Action) -> ToolbarItem:
     """A toolbar button: identifier, label, SF Symbol, action."""
 def toolbar_command(id: str, label: str, symbol: str, command: str) -> ToolbarItem:
@@ -675,8 +676,11 @@ class Window:
         """How it joins the app's other windows as tabs."""
     def on_command(self, command: str, action: _Action, enabled: Callable[[], object] | None = None) -> Window:
         """Handles the command `command` while this window is focused."""
+    def on_files_dropped(self, extensions: Sequence[str], action: Callable[[list[str]], object]) -> Window:
+        """Files dropped on the window go to `action`: those with one of
+        `extensions`, or any file if it's empty."""
     def on_drop_files(self, extensions: Sequence[str], action: Callable[[list[str]], object]) -> Window:
-        """Files dropped on the window go to `action`."""
+        """Deprecated: `on_files_dropped`."""
 
 
 @final
@@ -834,7 +838,7 @@ def t_plural(n: int, one: str, other: str) -> str:
     region writes it."""
 def language() -> str:
     """The language the app's strings are in: "de", "pt-BR"…, or "en"."""
-def right_to_left() -> bool:
+def is_right_to_left() -> bool:
     """Whether the app lays out right to left (Arabic, Hebrew, Persian or
     Urdu): Ferrokit mirrors its layout then, as AppKit does."""
 def set_language(language: str | None = None) -> None:
@@ -849,11 +853,12 @@ def format_number(value: float, decimals: int = 0, locale: str | None = None) ->
     """`value` with `decimals` decimals, grouped and pointed as the user's
     region writes numbers (1,234.5; 1.234,5 in Germany), or as `locale`
     ("de_DE") does."""
-def format_date(seconds: float, template: str) -> str:
-    """`seconds` since 1970 as the user's locale writes the date format
-    `template`: "EEEEdMMMM" is "Friday, 31 October" in English and
-    "Freitag, 31. Oktober" in German; also "MMMd", "yMMM", "EEE", "jm"."""
-def local_day(seconds: float) -> int:
+def format_date(when: datetime.datetime | float, template: str) -> str:
+    """`when` (a datetime, or seconds since 1970; a naive datetime is local
+    time) as the user's locale writes the date format `template`:
+    "EEEEdMMMM" is "Friday, 31 October" in English and "Freitag, 31.
+    Oktober" in German; also "MMMd", "yMMM", "EEE", "jm"."""
+def local_day(when: datetime.datetime | float) -> int:
     """The calendar day `seconds` since 1970 falls on in the user's time zone,
     in days from 1 January 1970: a key for "done today" and streaks that
     stays right through daylight saving."""
@@ -867,9 +872,9 @@ def weekday(day: int) -> int:
 
 # ---- work off the main thread ----
 
-def spawn(work: Callable[[], _T], then: Callable[[_T], object]) -> None:
-    """Runs `work()` on a background thread, then `then(result)` on the main
-    thread, where it can set signals."""
+def spawn(work: Callable[[], _T], on_done: Callable[[_T], object]) -> None:
+    """Runs `work()` on a background thread, then `on_done(result)` on the
+    main thread, where it can set signals."""
 @final
 class Stream:
     """A running `stream`."""
@@ -878,11 +883,17 @@ class Stream:
         """Stops it: no more items reach `on_item`, `on_done` doesn't run, and
         the generator is closed once the item it's computing is ready."""
     @property
-    def cancelled(self) -> bool:
+    def is_cancelled(self) -> bool:
         """Whether `cancel()` was called."""
     @property
-    def finished(self) -> bool:
+    def is_finished(self) -> bool:
         """Whether the generator is done (exhausted, failed or closed)."""
+    @property
+    def cancelled(self) -> bool:
+        """Deprecated: `is_cancelled`."""
+    @property
+    def finished(self) -> bool:
+        """Deprecated: `is_finished`."""
 
 
 def stream(iterable: Iterable[_T], on_item: Callable[[_T], object], on_done: _Action | None = None) -> Stream:
@@ -900,9 +911,9 @@ class Reporter:
 
 
 def spawn_with_progress(progress: Signal[float | None], work: Callable[[Reporter], _T],
-                        then: Callable[[_T], object]) -> None:
+                        on_done: Callable[[_T], object]) -> None:
     """`spawn` for a long job: `progress` reads 0.0 at once, the fractions
-    `work` reports, and None once it's done, just before `then(result)`."""
+    `work` reports, and None once it's done, just before `on_done(result)`."""
 
 
 @final
@@ -923,8 +934,10 @@ class Resource(Generic[_T]):
         """The latest loaded value (subscribing); None before the first."""
     def peek(self) -> _T | None:
         """The latest value, without subscribing."""
+    def is_loading(self) -> bool:
+        """Whether a load is running (subscribing)."""
     def loading(self) -> bool:
-        """Whether a load is running."""
+        """Deprecated: `is_loading()`."""
     def error(self) -> str | None:
         """The latest finished load's error text, if it failed."""
     def refetch(self) -> None:
@@ -1128,16 +1141,9 @@ def is_quick_look_open() -> bool:
     """Whether the Quick Look panel is open."""
 def thumbnail(path: _Path | Callable[[], _Path | None], *, size: tuple[float, float] | None = None) -> View:
     """A file's thumbnail, as the Finder draws it."""
-def perform_in(window: WindowRef | None, command: str) -> bool:
-    """Runs `command` as if `window` were focused."""
-def can_perform_in(window: WindowRef | None, command: str) -> bool:
-    """Whether `perform_in` would run something."""
-def focused_value(name: str) -> Any:
-    """The value published under `name` nearest the focus, or None."""
-def focused_value_in(window: WindowRef, name: str) -> Any:
-    """`focused_value` as if `window` were focused."""
-def undoable_in(window: WindowRef, title: str, apply: _Action, revert: _Action) -> None:
-    """As `undoable`, in `window`'s undo history."""
+def focused_value(name: str, *, window: WindowRef | None = None) -> Any:
+    """The value published under `name` nearest the focus (or as if `window`
+    were focused), or None."""
 def format_menu() -> list[MenuItem]:
     """TextEdit's Format menu, for rich text editors."""
 def customize_toolbar_item() -> MenuItem:
@@ -1203,7 +1209,7 @@ def stop_animation(value: Signal[float]) -> None:
     """Stops what's animating `value`, leaving it where it is."""
 def animated(f: Callable[[], _T], animation: Animation | None = None) -> _T:
     """Runs `f`; the views its changes add, remove or move animate."""
-def reduce_motion() -> bool:
+def prefers_reduced_motion() -> bool:
     """Whether the user asked for less motion (Accessibility settings)."""
 def has_liquid_glass() -> bool:
     """Whether this Mac draws Liquid Glass (macOS 26 or later)."""
@@ -1269,8 +1275,8 @@ def radio_group(value: Signal[_T], options: _Options[_T], *, horizontal: bool = 
 def tabs(value: Signal[_T], pages: Sequence[tuple[str, _T, View]], *,
          style: Literal["bordered", "segmented"] = "bordered") -> View:
     """Pages under tabs, bound by value to `value`."""
-def token_field(value: Signal[list[str]], *, suggestions: Sequence[str] | None = None,
-                placeholder: str | None = None) -> View:
+def token_field(value: Signal[list[str]], placeholder: str | None = None, *,
+                suggestions: Sequence[str] | None = None) -> View:
     """Tokens bound two ways to `value`, completing from `suggestions`."""
 
 # ---- Py6: media and services ----
@@ -1307,8 +1313,9 @@ class WebPage:
     def back(self) -> None: ...
     def forward(self) -> None: ...
     def reload(self) -> None: ...
-    def evaluate(self, script: str, then: Callable[[str | None, str | None], object]) -> None:
-        """Runs JavaScript; `then(result, error)`."""
+    def evaluate(self, script: str, on_done: Callable[[str | None, str | None], object] | None = None, *,
+                 then: Callable[[str | None, str | None], object] | None = None) -> None:
+        """Runs JavaScript; `on_done(result, error)`. (`then=` is deprecated.)"""
 
 def web_view(page: WebPage, *, links_open_in_browser: bool = False) -> View:
     """Shows `page`."""

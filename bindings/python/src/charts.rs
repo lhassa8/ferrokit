@@ -278,10 +278,10 @@ chart!(
 chart!(
     /// Bars of several series per category: `data()` returns {label:
     /// values} or (label, values) pairs; `series_names` names the series;
-    /// `grouped` puts them side by side.
+    /// `side_by_side` puts them side by side rather than stacked.
     stacked_bar_chart, "a stacked bar chart's data", stacks, fk::stacked_bar_chart,
     series_names: Option<Vec<String>> = None => |c, v| match v { Some(n) => c.series_names(&n.iter().map(String::as_str).collect::<Vec<_>>()), None => c },
-    grouped: bool = false => |c, v| if v { c.grouped() } else { c }
+    side_by_side: bool = false => |c, v| if v { c.grouped() } else { c }
 );
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

@@ -285,7 +285,7 @@ def checks() -> None:
     t.edit("Message", "What is Ferrokit? Answer in two sentences.")
     t.press("Send")
     chat = current(False)
-    t.wait_until(180_000, lambda: not busy.peek(), lambda ok: replied(ok, chat))
+    t.wait_until(180.0, lambda: not busy.peek(), lambda ok: replied(ok, chat))
 
 
 def replied(ok: bool, chat: Chat) -> None:
@@ -293,14 +293,14 @@ def replied(ok: bool, chat: Chat) -> None:
     t.check("reply", ok and stats["tokens"] > 5 and len(text) > 20 and "tokens/s" in status.peek(),
             f"{stats['tokens']} tokens, first after {stats['first']:.2f} s: {text[:70]!r}…; {status.peek()!r}")
     send("Count from 1 to 500, one number per line, with no other text.")
-    t.wait_until(60_000, lambda: stats["tokens"] >= 20, lambda ok: stopping(ok, chat))
+    t.wait_until(60, lambda: stats["tokens"] >= 20, lambda ok: stopping(ok, chat))
 
 
 def stopping(ok: bool, chat: Chat) -> None:
     pressed = t.press("Stop")
     at = len(answer_of(chat))
     asked = time.perf_counter()
-    t.wait_until(2000, lambda: model.closed.is_set() and running[0].finished,
+    t.wait_until(2, lambda: model.closed.is_set() and running[0].is_finished,
                  lambda over: stopped(ok and pressed and over, chat, at, asked))
 
 
@@ -322,8 +322,8 @@ def follow_up() -> None:
 
     def second(ok: bool) -> None:
         send("What is my name? Answer with the name only.")
-        t.wait_until(60_000, lambda: not busy.peek(), lambda ok2: remembered(ok and ok2, chat))
-    t.wait_until(60_000, lambda: not busy.peek(), second)
+        t.wait_until(60, lambda: not busy.peek(), lambda ok2: remembered(ok and ok2, chat))
+    t.wait_until(60, lambda: not busy.peek(), second)
 
 
 def remembered(ok: bool, chat: Chat) -> None:

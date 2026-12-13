@@ -5,14 +5,14 @@ use crate::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// Runs `work()` on a background thread, then `then(result)` on the main
+/// Runs `work()` on a background thread, then `on_done(result)` on the main
 /// thread, where it can set signals.
 #[pyfunction]
-pub(crate) fn spawn(work: Py<PyAny>, then: Py<PyAny>) {
+pub(crate) fn spawn(work: Py<PyAny>, on_done: Py<PyAny>) {
     fk::spawn(
         move || Python::attach(|py| work.call0(py).map_err(|e| describe(py, &e))),
         move |r| match r {
-            Ok(v) => call1("spawn's then", &then, |py| v.into_bound(py)),
+            Ok(v) => call1("spawn's on_done", &on_done, |py| v.into_bound(py)),
             Err(e) => record("spawn's work", e),
         },
     );
@@ -84,15 +84,29 @@ impl PyStream {
 
     /// Whether `cancel()` was called.
     #[getter]
-    fn cancelled(&self) -> bool {
+    fn is_cancelled(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
+    }
+
+    /// Deprecated: `is_cancelled`.
+    #[getter]
+    fn cancelled(&self, py: Python<'_>) -> PyResult<bool> {
+        deprecated(py, "Stream.cancelled", "Stream.is_cancelled")?;
+        Ok(self.is_cancelled())
     }
 
     /// Whether the generator is done: exhausted, failed or closed after a
     /// cancel.
     #[getter]
-    fn finished(&self) -> bool {
+    fn is_finished(&self) -> bool {
         self.over.load(Ordering::Relaxed)
+    }
+
+    /// Deprecated: `is_finished`.
+    #[getter]
+    fn finished(&self, py: Python<'_>) -> PyResult<bool> {
+        deprecated(py, "Stream.finished", "Stream.is_finished")?;
+        Ok(self.is_finished())
     }
 }
 
@@ -165,10 +179,10 @@ impl PyReporter {
 /// `spawn` for a long job that reports how far it is: `work(reporter)` runs
 /// on a background thread and calls `reporter.report(fraction)`; `progress`
 /// (a Signal holding None or a float) reads 0.0 at once, the fractions as
-/// they come, and None once it's done, just before `then(result)` runs.
+/// they come, and None once it's done, just before `on_done(result)` runs.
 /// Show it with `fk.progress(progress)`.
 #[pyfunction]
-pub(crate) fn spawn_with_progress(progress: PyRef<'_, PySignal>, work: Py<PyAny>, then: Py<PyAny>) -> PyResult<()> {
+pub(crate) fn spawn_with_progress(progress: PyRef<'_, PySignal>, work: Py<PyAny>, on_done: Py<PyAny>) -> PyResult<()> {
     let p = progress.typed::<Option<f64>>()?;
     fk::spawn_with_progress(
         &p,
@@ -182,7 +196,7 @@ pub(crate) fn spawn_with_progress(progress: PyRef<'_, PySignal>, work: Py<PyAny>
             out
         },
         move |r| match r {
-            Ok(v) => call1("spawn_with_progress's then", &then, |py| v.into_bound(py)),
+            Ok(v) => call1("spawn_with_progress's on_done", &on_done, |py| v.into_bound(py)),
             Err(e) => record("spawn_with_progress's work", e),
         },
     );
@@ -249,9 +263,15 @@ impl PyResource {
         fk::untrack(|| self.get(py))
     }
 
-    /// Whether a load is running.
-    fn loading(&self) -> bool {
+    /// Whether a load is running (subscribing).
+    fn is_loading(&self) -> bool {
         self.0.loading()
+    }
+
+    /// Deprecated: `is_loading()`.
+    fn loading(&self, py: Python<'_>) -> PyResult<bool> {
+        deprecated(py, "Resource.loading()", "Resource.is_loading()")?;
+        Ok(self.is_loading())
     }
 
     /// The latest finished load's error text, if it failed.

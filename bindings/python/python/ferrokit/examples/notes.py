@@ -186,14 +186,14 @@ def close_checks(w1: fk.WindowRef, a: str, b: str) -> None:
     def close() -> None:
         t.perform_close(window=wb)
         buttons = t.sheet_buttons(window=wb)
-        cancelled = t.press_sheet_button("Cancel", window=wb)
+        cancelled = t.click_sheet_button("Cancel", window=wb)
 
         def kept() -> None:
             still = find("b.md") is not None and fk.document_edited(wb)
             t.check("close-asks-cancel", buttons == ["Cancel", "Don't Save", "Save"] and cancelled and still,
                     f"close with changes → a sheet with {buttons}; Cancel keeps it open and edited: {still}")
             t.perform_close(window=wb)
-            pressed = t.press_sheet_button("Don't Save", window=wb)
+            pressed = t.click_sheet_button("Don't Save", window=wb)
 
             def dropped() -> None:
                 gone = find("b.md") is None
@@ -203,7 +203,7 @@ def close_checks(w1: fk.WindowRef, a: str, b: str) -> None:
 
                 def close_saving() -> None:
                     t.perform_close(window=w1)
-                    pressed = t.press_sheet_button("Save", window=w1)
+                    pressed = t.click_sheet_button("Save", window=w1)
 
                     def saved() -> None:
                         gone = find("a.txt") is None
@@ -230,7 +230,7 @@ def quit_check() -> None:
 
         def review() -> None:
             buttons = t.sheet_buttons(window=w2)
-            cancelled = t.press_sheet_button("Cancel", window=w2)
+            cancelled = t.click_sheet_button("Cancel", window=w2)
 
             def alive() -> None:
                 running = find("Untitled 2") is not None and fk.document_edited(w2)
@@ -283,17 +283,17 @@ def quit_under_sheet_check(w2: fk.WindowRef) -> None:
         fk.quit()
 
         def cancel() -> None:
-            cancelled = t.press_sheet_button("Cancel", window=w2)
+            cancelled = t.click_sheet_button("Cancel", window=w2)
 
             def again() -> None:
                 asked_twice = t.sheet_window(window=w2) is not None
                 if asked_twice:
-                    t.press_sheet_button("Cancel", window=w2)
+                    t.click_sheet_button("Cancel", window=w2)
                 fk.quit()
 
                 def asks() -> None:
                     buttons = t.sheet_buttons(window=w2)
-                    t.press_sheet_button("Cancel", window=w2)
+                    t.click_sheet_button("Cancel", window=w2)
 
                     def alive() -> None:
                         running = find("Untitled 2") is not None and fk.document_edited(w2)

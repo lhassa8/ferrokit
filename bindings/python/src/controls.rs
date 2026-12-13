@@ -167,7 +167,7 @@ pub(crate) fn search_field(value: PyRef<'_, PySignal>, placeholder: Option<&str>
 /// A text field with suggestions in a pop-up list: a list, or a function
 /// returning one (re-read when the signals it reads change).
 #[pyfunction]
-#[pyo3(signature = (value, suggestions, placeholder=None))]
+#[pyo3(signature = (value, suggestions, *, placeholder=None))]
 pub(crate) fn combo_box(value: PyRef<'_, PySignal>, suggestions: &Bound<'_, PyAny>, placeholder: Option<&str>) -> PyResult<PyView> {
     let v = value.typed::<String>()?;
     let mut c = if suggestions.is_callable() {

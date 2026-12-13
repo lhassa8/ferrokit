@@ -145,17 +145,25 @@ pub(crate) fn dynamic_submenu(title: &str, items: Py<PyAny>) -> PyMenuItem {
     })))
 }
 
-/// Runs the command named `name` in the focused window; False if nothing
-/// handles it there.
+/// Runs the command named `command` in the focused window, or as if
+/// `window` were focused; False if nothing handles it there.
 #[pyfunction]
-pub(crate) fn perform(name: &str) -> bool {
-    fk::perform(command(name))
+#[pyo3(signature = (command, *, window=None))]
+pub(crate) fn perform(command: &str, window: Option<PyRef<'_, crate::app::PyWindowRef>>) -> bool {
+    match window {
+        Some(w) => fk::perform_in(Some(&*w.0), self::command(command)),
+        None => fk::perform(self::command(command)),
+    }
 }
 
-/// Whether `perform(name)` would run something now.
+/// Whether `perform(command, window=window)` would run something now.
 #[pyfunction]
-pub(crate) fn can_perform(name: &str) -> bool {
-    fk::can_perform(command(name))
+#[pyo3(signature = (command, *, window=None))]
+pub(crate) fn can_perform(command: &str, window: Option<PyRef<'_, crate::app::PyWindowRef>>) -> bool {
+    match window {
+        Some(w) => fk::can_perform_in(Some(&*w.0), self::command(command)),
+        None => fk::can_perform(self::command(command)),
+    }
 }
 
 /// An item of a window's toolbar: made by `toolbar_button`,

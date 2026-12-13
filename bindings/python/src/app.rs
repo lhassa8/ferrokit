@@ -167,12 +167,17 @@ impl PyWindow {
     }
     /// Files dropped on the window go to `action` (a list of paths): those
     /// with one of `extensions`, or any file if it's empty.
-    pub(crate) fn on_drop_files(&mut self, extensions: Vec<String>, action: Py<PyAny>) -> PyResult<PyWindow> {
+    pub(crate) fn on_files_dropped(&mut self, extensions: Vec<String>, action: Py<PyAny>) -> PyResult<PyWindow> {
         let exts: Vec<&str> = extensions.iter().map(String::as_str).collect();
         let f = move |paths: Vec<std::path::PathBuf>| {
             call1("a window's dropped files", &action, move |py| PyList::new(py, paths).expect("a list of paths").into_any());
         };
         self.map(|w| w.on_drop_files(&exts, f))
+    }
+    /// Deprecated: `on_files_dropped`.
+    pub(crate) fn on_drop_files(&mut self, py: Python<'_>, extensions: Vec<String>, action: Py<PyAny>) -> PyResult<PyWindow> {
+        deprecated(py, "Window.on_drop_files", "Window.on_files_dropped")?;
+        self.on_files_dropped(extensions, action)
     }
 }
 

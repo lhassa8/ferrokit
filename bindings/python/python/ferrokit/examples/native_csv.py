@@ -209,7 +209,7 @@ def checks() -> None:
             return t.table_rows() > 0
         except LookupError:  # not made yet
             return False
-    t.wait_until(20_000, in_table, loaded)
+    t.wait_until(20, in_table, loaded)
 
 
 def interact() -> None:
@@ -251,9 +251,9 @@ def interact() -> None:
         closed = sheet is not None and t.press("Close", window=sheet)
         t.check("details-sheet", ok and has and closed,
                 f"Return on the top row opened a sheet with {len(labels)} labels incl. Customer: and 942.75: {has}; Close {closed}")
-        t.wait_until(2000, lambda: t.sheet_window() is None, lambda _: fk.later(notes_check))
+        t.wait_until(2, lambda: t.sheet_window() is None, lambda _: fk.later(notes_check))
 
-    t.wait_until(2000, lambda: t.sheet_window() is not None, sheet_up)
+    t.wait_until(2, lambda: t.sheet_window() is not None, sheet_up)
 
 
 def notes_check() -> None:

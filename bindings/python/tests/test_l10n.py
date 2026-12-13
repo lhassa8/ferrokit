@@ -24,7 +24,7 @@ view = fk.text(title)
 done(title=title, lang=fk.language(), filled=fk.t("Open “{file}” in {app}", file="a.txt", app="Notes"),
      missing=fk.t("Not in the table"), one=fk.t_plural(1, "{n} note", "{n} notes"),
      many=fk.t_plural(1200, "{n} note", "{n} notes"), cat=fk.plural_category("ru", 3),
-     back=(fk.set_language("en"), fk.t("Notes"), fk.language())[1:], rtl=fk.right_to_left())
+     back=(fk.set_language("en"), fk.t("Notes"), fk.language())[1:], rtl=fk.is_right_to_left())
 ''')
     assert r["rtl"] is False  # English and German lay out left to right
     assert r["failures"] == []
@@ -79,8 +79,8 @@ fk.set_appearance("dark")
 def back(ok):
     dark = fk.is_dark()
     fk.set_appearance("light")
-    testing.wait_until(5000, lambda: len(heard) >= 2, lambda _: done(heard=heard, dark=dark))
-testing.wait_until(5000, lambda: len(heard) >= 1, back)
+    testing.wait_until(5, lambda: len(heard) >= 2, lambda _: done(heard=heard, dark=dark))
+testing.wait_until(5, lambda: len(heard) >= 1, back)
 ''', app_setup='''
 app.on_appearance_change(lambda: heard.append(fk.is_dark()))
 ''')

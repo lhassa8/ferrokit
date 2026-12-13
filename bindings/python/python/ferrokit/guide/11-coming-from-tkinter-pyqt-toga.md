@@ -96,7 +96,7 @@ and none has to be told.
 - **Callbacks** are plain Python functions, as in all three.
 - **The main thread** rule is the same: Tkinter's `after`, Qt's signals
   across threads, Toga's `loop.call_soon_threadsafe` become `fk.spawn(work,
-  then)`, `fk.stream` and `fk.spawn_local` for asyncio.
+  on_done)`, `fk.stream` and `fk.spawn_local` for asyncio.
 - **Layout** is stacks and grids, as Qt's box and grid layouts and Toga's
   boxes, without stretch factors: `spacer()` and `fill_width()` take the
   space.

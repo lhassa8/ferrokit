@@ -80,7 +80,7 @@ view = fk.text("x")
 ''', '''
 fk.alert("Delete it?", "It can't be undone.", ["Delete", "Cancel"], answers.append, destructive=0, warning=True)
 def press():
-    pressed = testing.press_sheet_button("Delete")
+    pressed = testing.click_sheet_button("Delete")
     fk.later(lambda: done(pressed=pressed, answers=answers))
 fk.later(press)
 ''')
@@ -103,13 +103,13 @@ def ready(up):
     found = testing.sheet_window(window=sheet)
     buttons = testing.sheet_buttons(window=sheet)
     def press():
-        if testing.press_sheet_button("Delete", window=sheet):
+        if testing.click_sheet_button("Delete", window=sheet):
             fk.later(lambda: done(up=True, same=found is not None and found.title == sheet.title,
                                   buttons=buttons, answers=answers))
         else:
             fk.later(press)
     press()
-testing.wait_until(5000, lambda: "Delete" in testing.sheet_buttons(window=main), ready)
+testing.wait_until(5, lambda: "Delete" in testing.sheet_buttons(window=main), ready)
 ''')
     assert r["up"] is True
     assert r["same"] is True
@@ -231,7 +231,7 @@ before = testing.frame("Right")[0]
 shut.set(True)
 def look():
     done(before=before, after=testing.frame("Right")[0])
-testing.wait_until(2000, lambda: testing.frame("Right")[0] < before, lambda ok: look())
+testing.wait_until(2, lambda: testing.frame("Right")[0] < before, lambda ok: look())
 ''')
     assert r["before"] > 100
     assert r["after"] < 20, r

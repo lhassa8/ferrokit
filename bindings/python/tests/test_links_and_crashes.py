@@ -14,7 +14,7 @@ view = fk.text("x")
 ''', '''
 links = ["checklist://open/item%203?from=check", "checklist:settings"]
 sent = testing.open_urls(links)
-testing.wait_until(5000, lambda: len(got) == 2, lambda _: done(sent=sent, got=got, links=links))
+testing.wait_until(5, lambda: len(got) == 2, lambda _: done(sent=sent, got=got, links=links))
 ''', app_setup='''
 app.on_open_url(got.append)
 ''')
@@ -30,7 +30,7 @@ def handle(url):
     raise ValueError("bad link " + url)
 ''', '''
 testing.open_urls(["checklist://x"])
-testing.wait_until(5000, lambda: testing.failures(), lambda _: done())
+testing.wait_until(5, lambda: testing.failures(), lambda _: done())
 ''', app_setup='''
 app.on_open_url(handle)
 ''')
@@ -93,7 +93,7 @@ def handle(report):
     report.mark_sent()
 view = fk.text("x")
 ''', f'''
-testing.wait_until(5000, lambda: len(got) == 3, lambda _: done(got=got, left=len(testing.crash_reports({str(tmp_path)!r}))))
+testing.wait_until(5, lambda: len(got) == 3, lambda _: done(got=got, left=len(testing.crash_reports({str(tmp_path)!r}))))
 ''', app_setup='''
 app.crash_reports(handle)
 ''')

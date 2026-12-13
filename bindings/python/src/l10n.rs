@@ -81,7 +81,7 @@ fn language() -> String {
 /// Persian or Urdu (or the `NSForceRightToLeftWritingDirection` default is
 /// set). Ferrokit mirrors its layout then, as AppKit mirrors its own.
 #[pyfunction]
-fn right_to_left() -> bool {
+fn is_right_to_left() -> bool {
     fk::right_to_left()
 }
 
@@ -118,20 +118,37 @@ fn format_number(value: f64, decimals: usize, locale: Option<&str>) -> String {
     }
 }
 
-/// `seconds` since 1970 as the user's locale writes the date format
-/// `template`: "EEEEdMMMM" is "Friday, 31 October" in English and
-/// "Freitag, 31. Oktober" in German; also "MMMd", "yMMM", "EEE", "jm".
-#[pyfunction]
-fn format_date(seconds: f64, template: &str) -> String {
-    fk::format_date(seconds, template)
+/// A moment as seconds since 1970: a number as it is, or a `datetime`
+/// (a naive one is local time, as `datetime.timestamp` reads it).
+fn seconds_of(when: &Bound<'_, PyAny>) -> PyResult<f64> {
+    if let Ok(s) = when.extract::<f64>() {
+        return Ok(s);
+    }
+    let datetime = when.py().import("datetime")?.getattr("datetime")?;
+    if when.is_instance(&datetime)? {
+        return when.call_method0("timestamp")?.extract();
+    }
+    Err(pyo3::exceptions::PyTypeError::new_err(format!(
+        "expected a datetime or seconds since 1970 (a number), got {}",
+        when.get_type().name()?
+    )))
 }
 
-/// The calendar day `seconds` since 1970 falls on in the user's time zone,
-/// in days from 1 January 1970: a key for "done today" and streaks that
-/// stays right through daylight saving.
+/// `when` (a `datetime`, or seconds since 1970) as the user's locale writes
+/// the date format `template`: "EEEEdMMMM" is "Friday, 31 October" in
+/// English and "Freitag, 31. Oktober" in German; also "MMMd", "yMMM",
+/// "EEE", "jm".
 #[pyfunction]
-fn local_day(seconds: f64) -> i64 {
-    fk::local_day(seconds)
+fn format_date(when: &Bound<'_, PyAny>, template: &str) -> PyResult<String> {
+    Ok(fk::format_date(seconds_of(when)?, template))
+}
+
+/// The calendar day `when` (a `datetime`, or seconds since 1970) falls on
+/// in the user's time zone, in days from 1 January 1970: a key for "done
+/// today" and streaks that stays right through daylight saving.
+#[pyfunction]
+fn local_day(when: &Bound<'_, PyAny>) -> PyResult<i64> {
+    Ok(fk::local_day(seconds_of(when)?))
 }
 
 /// Local midnight at the start of `day` (a `local_day`), in seconds since 1970.
@@ -156,7 +173,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(t, m)?)?;
     m.add_function(wrap_pyfunction!(t_plural, m)?)?;
     m.add_function(wrap_pyfunction!(language, m)?)?;
-    m.add_function(wrap_pyfunction!(right_to_left, m)?)?;
+    m.add_function(wrap_pyfunction!(is_right_to_left, m)?)?;
     m.add_function(wrap_pyfunction!(set_language, m)?)?;
     m.add_function(wrap_pyfunction!(plural_category, m)?)?;
     m.add_function(wrap_pyfunction!(parse_strings, m)?)?;

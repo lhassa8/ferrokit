@@ -53,9 +53,9 @@ fk.animate(x, 100.0, fk.Animation.ease_out(0.2))
 frames = fk.Keyframes().to(10, 0.1).linear(20, 0.1)
 fk.keyframes(y, frames)
 def look(_):
-    done(x=x.peek(), y=y.peek(), reduce=fk.reduce_motion(), length=frames.duration,
+    done(x=x.peek(), y=y.peek(), reduce=fk.prefers_reduced_motion(), length=frames.duration,
          halfway=fk.Animation.linear(2).progress(1))
-testing.wait_until(3000, lambda: x.peek() == 100.0 and y.peek() == 20.0, look)
+testing.wait_until(3, lambda: x.peek() == 100.0 and y.peek() == 20.0, look)
 ''')
     assert (r["x"], r["y"]) == (100.0, 20.0)
     assert isinstance(r["reduce"], bool)

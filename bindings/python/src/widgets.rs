@@ -121,8 +121,8 @@ fn tabs(value: PyRef<'_, PySignal>, pages: &Bound<'_, PyAny>, style: &str) -> Py
 
 /// A token field bound two ways to `value` (a `Signal[list[str]]`).
 #[pyfunction]
-#[pyo3(signature = (value, *, suggestions=None, placeholder=None))]
-fn token_field(value: PyRef<'_, PySignal>, suggestions: Option<Vec<String>>, placeholder: Option<&str>) -> PyResult<PyView> {
+#[pyo3(signature = (value, placeholder=None, *, suggestions=None))]
+fn token_field(value: PyRef<'_, PySignal>, placeholder: Option<&str>, suggestions: Option<Vec<String>>) -> PyResult<PyView> {
     let mut t = fk::token_field(&value.typed::<Vec<String>>()?);
     if let Some(s) = suggestions {
         t = t.suggestions(&s.iter().map(String::as_str).collect::<Vec<_>>());
@@ -284,20 +284,30 @@ impl PyWebPage {
     fn reload(&self) {
         self.0.reload();
     }
-    /// Runs `script` in the page, then calls `then(result, error)`: the
+    /// Runs `script` in the page, then calls `on_done(result, error)`: the
     /// result as text, or `None` and the error's description.
-    fn evaluate(&self, script: &str, then: Py<PyAny>) {
+    #[pyo3(signature = (script, on_done=None, *, then=None))]
+    fn evaluate(&self, py: Python<'_>, script: &str, on_done: Option<Py<PyAny>>, then: Option<Py<PyAny>>) -> PyResult<()> {
+        let on_done = match (on_done, then) {
+            (Some(f), None) => f,
+            (None, Some(f)) => {
+                deprecated(py, "WebPage.evaluate(then=)", "on_done=")?;
+                f
+            }
+            _ => return Err(pyo3::exceptions::PyTypeError::new_err("evaluate() needs on_done (and not then= as well)")),
+        };
         self.0.evaluate(script, move |r| {
             Python::attach(|py| {
                 let (ok, err) = match r {
                     Ok(s) => (Some(s), None),
                     Err(e) => (None, Some(e)),
                 };
-                if let Err(e) = then.call1(py, (ok, err)) {
+                if let Err(e) = on_done.call1(py, (ok, err)) {
                     report(py, "a web page's evaluate", &e);
                 }
             })
         });
+        Ok(())
     }
 }
 

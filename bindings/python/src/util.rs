@@ -89,3 +89,11 @@ pub(crate) fn call1(place: &str, f: &Py<PyAny>, arg: impl for<'py> FnOnce(Python
 pub(crate) fn py_str(v: &Py<PyAny>) -> String {
     Python::attach(|py| v.bind(py).str().map(|s| s.to_string()).unwrap_or_default())
 }
+
+/// Warns that `old` is deprecated in favour of `new` (a `DeprecationWarning`
+/// pointing at the caller). The deprecated names go in 0.1.0b1.
+pub(crate) fn deprecated(py: Python<'_>, old: &str, new: &str) -> PyResult<()> {
+    let msg = std::ffi::CString::new(format!("{old} is deprecated: use {new} (it goes in ferrokit 0.1.0b1)"))
+        .expect("no NUL in a name");
+    PyErr::warn(py, &py.get_type::<pyo3::exceptions::PyDeprecationWarning>(), &msg, 1)
+}

@@ -139,7 +139,7 @@ def checks() -> None:
         # every view takes a new appearance; then count, as the Rust app does.
         fk.spawn(lambda: time.sleep(2.5), lambda _: fk.later(themes))
 
-    t.wait_until(5000, lambda: not syncing.get(), synced)
+    t.wait_until(5, lambda: not syncing.get(), synced)
 
 
 def themes() -> None:
@@ -148,7 +148,7 @@ def themes() -> None:
     # waits up to 3 s for every view to follow.
     snap = os.environ.get("SNAP")
     theme.set("light")
-    t.wait_until(3000, lambda: t.dark_views()[0] == 0, lambda _: light_done(snap))
+    t.wait_until(3, lambda: t.dark_views()[0] == 0, lambda _: light_done(snap))
 
 
 def light_done(snap: str | None) -> None:
@@ -168,7 +168,7 @@ def light_done(snap: str | None) -> None:
                 + (f"; still light: {sorted(set(still_light))}" if still_light else ""))
         finish()
 
-    t.wait_until(3000, lambda: not t.light_views(), dark_done)
+    t.wait_until(3, lambda: not t.light_views(), dark_done)
 
 
 def finish() -> None:

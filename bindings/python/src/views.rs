@@ -267,7 +267,7 @@ pub(crate) fn text_value(content: Py<PyAny>) -> Box<dyn Fn() -> String> {
 /// Text: fixed, or a callable computing it (updated in place). `wrap` lets
 /// it run onto more lines; `truncate` shortens it with "…".
 #[pyfunction]
-#[pyo3(signature = (content, font=None, color=None, wrap=false, truncate=false))]
+#[pyo3(signature = (content, *, font=None, color=None, wrap=false, truncate=false))]
 pub(crate) fn text(content: Py<PyAny>, font: Option<&Bound<'_, PyAny>>, color: Option<&Bound<'_, PyAny>>, wrap: bool, truncate: bool) -> PyResult<PyView> {
     let mut t = fk::text(text_value(content));
     if let Some(f) = font {

@@ -414,44 +414,17 @@ fn thumbnail(path: &Bound<'_, PyAny>, size: Option<(f64, f64)>) -> PyResult<PyVi
 
 // ---- commands, focus and undo aimed at a window ----
 
-/// Runs `command` as if `window` were focused (None: the app's handler).
+/// The value published under `name` nearest the focus (`View.focused_value`),
+/// or as if `window` were focused: what a menu command acts on. None if
+/// nothing near the focus publishes it.
 #[pyfunction]
-fn perform_in(window: Option<PyRef<'_, PyWindowRef>>, command: &str) -> bool {
-    fk::perform_in(window.as_ref().map(|w| &*w.0), crate::menus::command(command))
-}
-
-/// Whether `perform_in` would run something.
-#[pyfunction]
-fn can_perform_in(window: Option<PyRef<'_, PyWindowRef>>, command: &str) -> bool {
-    fk::can_perform_in(window.as_ref().map(|w| &*w.0), crate::menus::command(command))
-}
-
-/// The value published under `name` nearest the focus (`View.focused_value`):
-/// what a menu command acts on. None if nothing near the focus publishes it.
-#[pyfunction]
-fn focused_value(py: Python<'_>, name: &str) -> Py<PyAny> {
-    fk::focused_value::<Val>(name).map_or_else(|| py.None(), |v| v.0)
-}
-
-/// `focused_value` as if `window` were focused.
-#[pyfunction]
-fn focused_value_in(py: Python<'_>, window: PyRef<'_, PyWindowRef>, name: &str) -> Py<PyAny> {
-    fk::focused_value_in::<Val>(&window.0, name).map_or_else(|| py.None(), |v| v.0)
-}
-
-/// As `undoable`, in `window`'s undo history (one per document window).
-#[pyfunction]
-fn undoable_in(window: PyRef<'_, PyWindowRef>, title: &str, apply: Py<PyAny>, revert: Py<PyAny>) {
-    fk::undoable_in(
-        &window.0,
-        title,
-        move || {
-            call0("an undoable change's apply", &apply);
-        },
-        move || {
-            call0("an undoable change's revert", &revert);
-        },
-    );
+#[pyo3(signature = (name, *, window=None))]
+fn focused_value(py: Python<'_>, name: &str, window: Option<PyRef<'_, PyWindowRef>>) -> Py<PyAny> {
+    match window {
+        Some(w) => fk::focused_value_in::<Val>(&w.0, name),
+        None => fk::focused_value::<Val>(name),
+    }
+    .map_or_else(|| py.None(), |v| v.0)
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -478,11 +451,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(close_quick_look, m)?,
         wrap_pyfunction!(is_quick_look_open, m)?,
         wrap_pyfunction!(thumbnail, m)?,
-        wrap_pyfunction!(perform_in, m)?,
-        wrap_pyfunction!(can_perform_in, m)?,
         wrap_pyfunction!(focused_value, m)?,
-        wrap_pyfunction!(focused_value_in, m)?,
-        wrap_pyfunction!(undoable_in, m)?,
     ] {
         m.add_function(f)?;
     }

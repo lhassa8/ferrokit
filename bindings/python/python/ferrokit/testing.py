@@ -109,26 +109,48 @@ def finish() -> None:
     _t_finish()
 
 
-def wait_until(timeout_ms: int, condition: Callable[[], Any], then: Callable[[bool], Any]) -> None:
-    """Calls `then(True)` once `condition()` is true, or `then(False)` after
-    `timeout_ms`, without blocking the app."""
-    _t_wait_until(timeout_ms, condition, then)
+def wait_until(seconds: float, condition: Callable[[], Any], on_done: Callable[[bool], Any] | None = None, *,
+               timeout_ms: int | None = None, then: Callable[[bool], Any] | None = None) -> None:
+    """Calls `on_done(True)` once `condition()` is true, or `on_done(False)`
+    after `seconds`, without blocking the app. (`timeout_ms=` and `then=`
+    are deprecated; a whole number of 100 or more is read as milliseconds,
+    with a warning, as the alphas took it.)"""
+    from ._compat import _warn
+    if then is not None:
+        _warn("wait_until(then=)", "wait_until(on_done=)")
+        on_done = then if on_done is None else on_done
+    if on_done is None:
+        raise TypeError("wait_until() needs on_done")
+    if timeout_ms is not None:
+        _warn("wait_until(timeout_ms=)", "wait_until(seconds)")
+        ms = timeout_ms
+    elif isinstance(seconds, int) and seconds >= 100:
+        _warn(f"wait_until({seconds}, ...) in milliseconds", f"seconds: wait_until({seconds / 1000:g}, ...)")
+        ms = seconds
+    else:
+        ms = round(seconds * 1000)
+    _t_wait_until(ms, condition, on_done)
 
 
 def soak(actions: dict[str, tuple[int, Callable[[random.Random], Any]]], *, minutes: float | None = None,
-         interval_ms: int | None = None, seed: int | None = None) -> None:
+         interval: float | None = None, seed: int | None = None, interval_ms: int | None = None) -> None:
     """Runs a soak test, then exits: random user actions for a long time,
     watching for hangs and growth. `actions` maps a name to its weight (how
     often it's picked, relative to the others) and what it does, given a
     `random.Random` seeded from the run, so a run's seed repeats it. One
-    action runs every `interval_ms` (default 120) for `minutes` (default
+    action runs every `interval` seconds (default 0.12) for `minutes` (default
     10); the environment's `SOAK`, `SOAK_MS`, `SOAK_SEED` and
     `SOAK_ONLY=<action>` set them when the arguments don't. It logs to
     stderr: `[soak] start seed ...`, a `sample` (footprint, live views and
     signals) every 30 s, `hang` when the main thread stalls past 2 s,
     `exception in <action>` for an action that raised, then `growth` and
     `done`. Call it once the windows are up (from `on_launch`); the exit
-    status is 1 if a hang was seen."""
+    status is 1 if a hang was seen. (`interval_ms=` is deprecated.)"""
+    if interval_ms is not None:
+        from ._compat import _warn
+        _warn("soak(interval_ms=)", "soak(interval=) in seconds")
+    elif interval is not None:
+        interval_ms = round(interval * 1000)
     _t_soak([(name, weight, run) for name, (weight, run) in actions.items()], minutes, interval_ms, seed)
 
 
@@ -198,9 +220,18 @@ def shortcut(key: str, shift: bool = False, *, window: WindowRef | None = None) 
     return _t_shortcut(key, shift, window=window)
 
 
+def click_sheet_button(title: str, *, window: WindowRef | None = None) -> bool:
+    """Clicks the button titled `title` of the sheet (an alert) on the
+    window. Given the sheet itself (the focused window can be), its
+    parent's sheet. (Finds by title, as `click_button` does; `press` finds
+    a control by its accessibility name.)"""
+    return _t_press_sheet_button(title, window=window)
+
+
 def press_sheet_button(title: str, *, window: WindowRef | None = None) -> bool:
-    """Presses a button of the sheet (an alert) on the window. Given the
-    sheet itself (the focused window can be), its parent's sheet."""
+    """Deprecated: `click_sheet_button`."""
+    from ._compat import _warn
+    _warn("press_sheet_button()", "click_sheet_button()")
     return _t_press_sheet_button(title, window=window)
 
 
@@ -448,16 +479,27 @@ def canvas_png(prefix: str, *, index: int = 0, window: WindowRef | None = None) 
     return None if png is None else bytes(png)
 
 
-def click_view(name: str, *, prefix: bool = False, window: WindowRef | None = None) -> bool:
+def click_view(name: str, *, starts_with: bool = False, window: WindowRef | None = None,
+               prefix: bool | None = None) -> bool:
     """Clicks the clickable view (`on_click`) VoiceOver names `name` (with
-    `prefix`, whose name starts with "`name`, ": a card named by its text),
-    as the mouse does. False if there's none."""
-    return _t_click_view(name, prefix=prefix, window=window)
+    `starts_with`, whose name starts with "`name`, ": a card named by its
+    text), as the mouse does. False if there's none. (`prefix=` is
+    deprecated.)"""
+    return _t_click_view(name, prefix=_starts_with("click_view", starts_with, prefix), window=window)
 
 
-def hover_view(name: str, inside: bool = True, *, prefix: bool = False, window: WindowRef | None = None) -> bool:
+def hover_view(name: str, inside: bool = True, *, starts_with: bool = False, window: WindowRef | None = None,
+               prefix: bool | None = None) -> bool:
     """Moves the pointer into (or out of) a clickable view (see `click_view`)."""
-    return _t_hover_view(name, inside, prefix=prefix, window=window)
+    return _t_hover_view(name, inside, prefix=_starts_with("hover_view", starts_with, prefix), window=window)
+
+
+def _starts_with(name: str, starts_with: bool, prefix: bool | None) -> bool:
+    if prefix is None:
+        return starts_with
+    from ._compat import _warn
+    _warn(f"{name}(prefix=)", f"{name}(starts_with=)", depth=2)
+    return prefix
 
 
 def visible_labels(*, window: WindowRef | None = None) -> list[str]:

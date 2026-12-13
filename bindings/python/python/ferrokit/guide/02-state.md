@@ -99,8 +99,8 @@ view = fk.vstack(
 
 ## Work off the main thread
 
-`fk.spawn(work, then)` runs `work()` on a background thread and
-`then(result)` back on the main thread, where it can set signals.
+`fk.spawn(work, on_done)` runs `work()` on a background thread and
+`on_done(result)` back on the main thread, where it can set signals.
 
 ```python
 import hashlib
@@ -150,7 +150,7 @@ def search(q: str, cancel: fk.Cancel) -> list[str]:
 results = fk.Resource(query.get, search)
 view = fk.vstack(
     fk.search_field(query, "Search"),
-    fk.text(lambda: "searching…" if results.loading() else ", ".join(results.get() or [])),
+    fk.text(lambda: "searching…" if results.is_loading() else ", ".join(results.get() or [])),
 )
 ```
 

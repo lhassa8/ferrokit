@@ -71,8 +71,8 @@ def on_item(i):
     got.append(i)
     if i == 3:
         s.cancel()
-        fk.later(lambda: testing.wait_until(2000, lambda: s.finished, lambda ok: done(
-            got=got, closed=closed, ended=ended, finished=ok, cancelled=s.cancelled)))
+        fk.later(lambda: testing.wait_until(2, lambda: s.is_finished, lambda ok: done(
+            got=got, closed=closed, ended=ended, finished=ok, cancelled=s.is_cancelled)))
 s = fk.stream(tokens(), on_item, lambda: ended.append(True))
 ''')
     assert r["got"] == [0, 1, 2, 3]
@@ -103,9 +103,9 @@ q.set("b")  # while "a" loads: "a" is cancelled and never shown
 asked_b.set()
 def bad(ok):
     q.set("bad")
-    testing.wait_until(10000, lambda: res.error() is not None, lambda ok2: done(
-        shown=shown, cancelled=cancelled, error=res.error(), kept=res.peek(), loading=res.loading(), ok=ok and ok2))
-testing.wait_until(10000, lambda: res.peek() == "B" and not res.loading() and len(cancelled) == 2, bad)
+    testing.wait_until(10, lambda: res.error() is not None, lambda ok2: done(
+        shown=shown, cancelled=cancelled, error=res.error(), kept=res.peek(), loading=res.is_loading(), ok=ok and ok2))
+testing.wait_until(10, lambda: res.peek() == "B" and not res.is_loading() and len(cancelled) == 2, bad)
 ''')
     assert r["ok"]
     assert "A" not in r["shown"] and r["shown"][-1] == "B"
@@ -179,7 +179,7 @@ def finished(task):
         done(**task.result(), status=status.get(), cancelled=long.cancelled(), ok=ok,
              stop_ms=(stopped[0] - asked) * 1e3 if stopped else None, worst_gap_ms=max(gaps) * 1e3,
              ticks=len(ticks))
-    testing.wait_until(2000, lambda: long.done(), report)
+    testing.wait_until(2, lambda: long.done(), report)
 t.add_done_callback(finished)
 ''')
     assert r["on_main"] and 45 <= r["slept_ms"] < 500
@@ -225,7 +225,7 @@ def step(name, condition, then):
             done(got=got, stuck=name, buttons=testing.sheet_buttons(window=main))
         else:
             then()
-    testing.wait_until(15000, condition, go)
+    testing.wait_until(15, condition, go)
 def answer_alert():
     step("the sheet", lambda: testing.sheet_window(window=main) is not None and testing.exists("Forty-two", window=testing.sheet_window(window=main)), answer_sheet)
 def answer_sheet():
@@ -239,7 +239,7 @@ def start_abandoned():
             got=got, stuck=None, cancelled=other.cancelled()))
     step("the second sheet", lambda: testing.sheet_window(window=main) is not None, cancel)
 # An alert's buttons can lag its sheet: press until the press lands.
-step("the alert", lambda: testing.sheet_window(window=main) is not None and "Delete" in testing.sheet_buttons(window=main) and testing.press_sheet_button("Delete", window=main), answer_alert)
+step("the alert", lambda: testing.sheet_window(window=main) is not None and "Delete" in testing.sheet_buttons(window=main) and testing.click_sheet_button("Delete", window=main), answer_alert)
 ''')
     assert r["stuck"] is None, f"waited too long for {r['stuck']} (the sheet's buttons: {r.get('buttons')})"
     assert r["got"] == {"alert": 0, "sheet": 42}

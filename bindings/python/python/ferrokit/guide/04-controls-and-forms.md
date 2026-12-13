@@ -17,7 +17,7 @@ view = fk.vstack(
     fk.text_field(title, "Title", on_submit=lambda: submitted.set(title.get())),
     fk.secure_field(password, "Password"),
     fk.search_field(query, "Search"),
-    fk.combo_box(city, ["Lisbon", "Lima", "Lyon"], "City"),
+    fk.combo_box(city, ["Lisbon", "Lima", "Lyon"], placeholder="City"),
     fk.text(lambda: f"Submitted: {submitted.get()}"),
 ).padding(16)
 ```

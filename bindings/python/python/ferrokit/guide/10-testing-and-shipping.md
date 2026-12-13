@@ -9,7 +9,7 @@ interface, prints `[check] <name> PASS|FAIL <note>` lines and ends with
 
 Views update after the callback that changed something returns, so act in
 one step and look in the next (`fk.later`). For slower work, wait with
-`testing.wait_until(ms, condition, then)` rather than sleeping.
+`testing.wait_until(seconds, condition, on_done)` rather than sleeping.
 
 ```python checks
 import os
@@ -56,7 +56,7 @@ app.run(on_launch=checks if os.environ.get("CHECK") == "all" else None)
 The helpers find controls the way VoiceOver does, by name: `press`,
 `edit`, `text_of`, `exists`, `labels`, the table helpers (`table_rows`,
 `table_select`, `table_sort`, `table_edit`), sheets (`sheet_buttons`,
-`press_sheet_button`), menus (`menu_titles`, `shortcut`). `ax_audit` lists
+`click_sheet_button`), menus (`menu_titles`, `shortcut`). `ax_audit` lists
 what VoiceOver users would miss. While a sheet is up, name the main window
 (`window=fk.windows()[0]`): the focused one can be the sheet.
 
@@ -77,7 +77,7 @@ from ferrokit import testing
 
 def soak() -> None:
     def toggle(r: random.Random) -> None:
-        testing.click_view(r.choice(["Walk", "Read"]), prefix=True)
+        testing.click_view(r.choice(["Walk", "Read"]), starts_with=True)
 
     def switch_page(r: random.Random) -> None:
         testing.shortcut(r.choice(["1", "2"]))

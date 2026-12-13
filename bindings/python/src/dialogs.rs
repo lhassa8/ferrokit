@@ -224,18 +224,21 @@ fn remove_stored(key: &str) {
 }
 
 /// Makes a change the user can undo: runs `apply()` now and records
-/// `revert` under `title` in the front window's undo history (⌘Z).
+/// `revert` under `title` in the front window's undo history (⌘Z), or in
+/// `window`'s (one per document window).
 #[pyfunction]
-fn undoable(title: &str, apply: Py<PyAny>, revert: Py<PyAny>) {
-    fk::undoable(
-        title,
-        move || {
-            call0("an undoable change's apply", &apply);
-        },
-        move || {
-            call0("an undoable change's revert", &revert);
-        },
-    )
+#[pyo3(signature = (title, apply, revert, *, window=None))]
+fn undoable(title: &str, apply: Py<PyAny>, revert: Py<PyAny>, window: Option<PyRef<'_, crate::app::PyWindowRef>>) {
+    let apply = move || {
+        call0("an undoable change's apply", &apply);
+    };
+    let revert = move || {
+        call0("an undoable change's revert", &revert);
+    };
+    match window {
+        Some(w) => fk::undoable_in(&w.0, title, apply, revert),
+        None => fk::undoable(title, apply, revert),
+    }
 }
 
 /// Sets `signal` to `value` as an undoable change named `title`.

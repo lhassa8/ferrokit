@@ -336,7 +336,7 @@ def window() -> fk.Window:
 ci = bool(os.environ.get("CI"))
 
 
-def when(condition, then, timeout: int = 30_000) -> None:
+def when(condition, then, timeout: float = 30.0) -> None:
     t.wait_until(timeout, condition, lambda ok: fk.later(lambda: then(ok)))
 
 
@@ -359,7 +359,7 @@ def checks() -> None:
         want = ["big_orders", "customers", "orders", "orders_by_customer", "products"]
         t.check("schema-sidebar", names == want and t.outline_selected() is None, f"{names}")
         fk.windows()[0].bring_to_front()
-        when(lambda: t.outline_select("orders"), first_table, 5000)  # once the sidebar shows the schema
+        when(lambda: t.outline_select("orders"), first_table, 5)  # once the sidebar shows the schema
     fk.spawn(lambda: make_sample(path), made)
 
 
@@ -443,7 +443,7 @@ def cancel_stale() -> None:
             t.check("cancel-stale", ok and t.table_row(0) == ["42"] and ms < 2000 and "Chart" not in t.labels(),
                     f"the newer query shows {t.table_row(0)} after {ms:.0f} ms (the slow one alone takes many seconds)")
             filter_rows()
-        when(lambda: idle() and result.get().column_names == ["answer"], done, 5000)
+        when(lambda: idle() and result.get().column_names == ["answer"], done, 5)
     fk.later(lambda: fk.later(newer))
 
 

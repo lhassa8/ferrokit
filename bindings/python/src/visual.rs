@@ -238,9 +238,10 @@ fn animated(py: Python<'_>, f: Py<PyAny>, animation: Option<PyRef<'_, PyAnimatio
     fk::animated_with(a, || f.call0(py))
 }
 
-/// Whether the user asked for less motion.
+/// Whether the user asked for less motion (System Settings ▸
+/// Accessibility ▸ Display ▸ Reduce motion).
 #[pyfunction]
-fn reduce_motion() -> bool {
+fn prefers_reduced_motion() -> bool {
     fk::reduce_motion()
 }
 
@@ -551,7 +552,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(keyframes, m)?)?;
     m.add_function(wrap_pyfunction!(stop_animation, m)?)?;
     m.add_function(wrap_pyfunction!(animated, m)?)?;
-    m.add_function(wrap_pyfunction!(reduce_motion, m)?)?;
+    m.add_function(wrap_pyfunction!(prefers_reduced_motion, m)?)?;
     m.add_function(wrap_pyfunction!(has_liquid_glass, m)?)?;
     m.add_function(wrap_pyfunction!(system_colors, m)?)?;
     m.add_function(wrap_pyfunction!(toolbar_popover, m)?)?;

@@ -58,7 +58,7 @@ Names starting with `_` are aliases for what an argument accepts:
 - `fk.remove_stored(key: str) -> None`: Removes the user-defaults value under `key`.
 - `fk.read_stored(key: str, type: type[_T]) -> _T | None`: The user-defaults value under `key`, read as `type` (bool, int, float or str), or None: for values kept per document or per item.
 - `fk.write_stored(key: str, value: bool | int | float | str) -> None`: Writes `value` under `key` in user defaults now.
-- `fk.undoable(title: str, apply: _Action, revert: _Action) -> None`: Runs `apply()` now and records `revert` under `title` in the front window's undo history (⌘Z).
+- `fk.undoable(title: str, apply: _Action, revert: _Action, *, window: WindowRef | None=None) -> None`: Runs `apply()` now and records `revert` under `title` in the front window's undo history (⌘Z), or in `window`'s (one per document window).
 - `fk.set_undoable(title: str, signal: Signal[_T], value: _T) -> None`: Sets `signal` to `value` as an undoable change named `title`.
 
 ## Views
@@ -95,7 +95,7 @@ Names starting with `_` are aliases for what an argument accepts:
   - `.context_menu(items: Sequence[MenuItem]) -> View`: A menu on right-click (Control-click).
   - `.on_command(command: str, action: _Action, enabled: Callable[[], object] | None=None) -> View`: Handles the command named `command` while the focus is inside.
   - `.focused_value(name: str, value: object) -> View`: Publishes `value` under `name` while the focus is inside, for `focused_value(name)`.
-- `fk.text(content: _Text, font: _Font | None=None, color: _Color | Callable[[], _Color] | None=None, wrap: bool=False, truncate: bool=False) -> View`: Text: fixed, or a function computing it (updated in place).
+- `fk.text(content: _Text, *, font: _Font | None=None, color: _Color | Callable[[], _Color] | None=None, wrap: bool=False, truncate: bool=False) -> View`: Text: fixed, or a function computing it (updated in place).
 - `fk.vstack(*views: _Children, spacing: float | None=None, align: _Align | None=None) -> View`: Children top to bottom (a list among them is spliced in).
 - `fk.hstack(*views: _Children, spacing: float | None=None, align: _Align | None=None) -> View`: Children left to right.
 - `fk.zstack(*views: _Children, align: tuple[_Align, _Align] | None=None) -> View`: Children on top of each other; `align` is (horizontal, vertical).
@@ -110,7 +110,7 @@ Names starting with `_` are aliases for what an argument accepts:
 
 **class `fk.Column`**: A table column's settings, made by `column`.
 - `fk.column(name: str, title: str | None=None, *, kind: _ColumnKind | None=None, width: float | None=None, min_width: float | None=None, decimals: int | None=None, grouped: bool | None=None, fit: bool | None=None, editable: bool=False, sortable: bool=True, with_time: bool | None=None, short_dates: bool=True, none_text: str | None=None, style: Callable[[int], _CellStyle | None] | None=None, icon: Callable[[int], str | None] | None=None, icon_action: str | None=None) -> Column`: How `table` shows the data's column `name`: its title, kind (from the data's type by default: numbers right-aligned, booleans as checkboxes, dates), width, decimals, `grouped` digits as the user's region writes them (1,234,567; on for floats by default, off for whole numbers, as ids and years would read 2,026), whether cells are editable. `style(row)` and `icon(row)` (an SF Symbol) style a row's cell. With `icon_action` (what VoiceOver says for it, "Open"), the icon is a button that calls the table's `on_icon_click(row, column)` instead of selecting the row.
-- `fk.table(source: _TableSource, selection: Signal[list[int]] | None=None, on_activate: Callable[[int], object] | None=None, *, columns: Sequence[Column] | None=None, on_select: Callable[[list[int]], object] | None=None, on_sort: Callable[[str, bool], object] | None=None, sort_in_place: bool=True, on_edit: Callable[[int, str, str], object] | None=None, on_toggle: Callable[[int, str, bool], object] | None=None, row_menu: Mapping[str, Callable[[int], object]] | Sequence[tuple[str, Callable[[int], object]]] | None=None, on_delete: Callable[[list[int]], object] | None=None, on_space: Callable[[list[int]], object] | None=None, row_drag: bool=False, reorderable: Callable[[list[int], int], object] | None=None, on_files_dropped: Callable[[list[str], int], object] | None=None, file_types: Sequence[str] | None=None, on_paste: Callable[[str], object] | None=None, group_by: Callable[[int], object] | None=None, alternating_rows: bool=True, column_lines: bool=False, cell_spacing: float | None=None, on_columns_changed: Callable[[list[tuple[str, float]]], object] | None=None, cell_focus: Signal[str | None] | None=None, on_icon_click: Callable[[int, str], object] | None=None, on_urls_dropped: Callable[[list[str], int | None], object] | None=None) -> View`: A native table (`NSTableView`) of a data frame, a Signal holding one, or a function returning one (re-run when the signals it reads change): millions of rows, sorting by any column, ⌘C, type-select and VoiceOver. Cells are read in Rust; Python isn't called per cell. Rows passed to callbacks are the data's row numbers, whatever the sort. `columns` picks and sets up columns; `sort_in_place=False` with `on_sort` sorts elsewhere (in a database); `on_edit(row, column, text)` hears edited cells; `row_menu` is the rows' context menu. `cell_focus` focuses one column, as a spreadsheet does (the column's name, both ways; ← and → move it); `on_urls_dropped(urls, before)` takes web links dragged from a browser.
+- `fk.table(source: _TableSource, selection: Signal[list[int]] | None=None, *, on_activate: Callable[[int], object] | None=None, columns: Sequence[Column] | None=None, on_select: Callable[[list[int]], object] | None=None, on_sort: Callable[[str, bool], object] | None=None, sort_in_place: bool=True, on_edit: Callable[[int, str, str], object] | None=None, on_toggle: Callable[[int, str, bool], object] | None=None, row_menu: Mapping[str, Callable[[int], object]] | Sequence[tuple[str, Callable[[int], object]]] | None=None, on_delete: Callable[[list[int]], object] | None=None, on_space: Callable[[list[int]], object] | None=None, row_drag: bool=False, reorderable: Callable[[list[int], int], object] | None=None, on_files_dropped: Callable[[list[str], int], object] | None=None, extensions: Sequence[str] | None=None, on_paste: Callable[[str], object] | None=None, group_by: Callable[[int], object] | None=None, alternating_rows: bool=True, column_lines: bool=False, cell_spacing: float | None=None, on_columns_changed: Callable[[list[tuple[str, float]]], object] | None=None, cell_focus: Signal[str | None] | None=None, on_icon_click: Callable[[int, str], object] | None=None, on_urls_dropped: Callable[[list[str], int | None], object] | None=None) -> View`: A native table (`NSTableView`) of a data frame, a Signal holding one, or a function returning one (re-run when the signals it reads change): millions of rows, sorting by any column, ⌘C, type-select and VoiceOver. Cells are read in Rust; Python isn't called per cell. Rows passed to callbacks are the data's row numbers, whatever the sort. `columns` picks and sets up columns; `sort_in_place=False` with `on_sort` sorts elsewhere (in a database); `on_edit(row, column, text)` hears edited cells; `row_menu` is the rows' context menu. `cell_focus` focuses one column, as a spreadsheet does (the column's name, both ways; ← and → move it); `on_urls_dropped(urls, before)` takes web links dragged from a browser.
 
 ## Outlines, sidebars, collections
 
@@ -182,14 +182,14 @@ Names starting with `_` are aliases for what an argument accepts:
 - `fk.histogram(data: Callable[[], Sequence[float]], *, value_format: _Format | None=None, x_format: _Format | None=None, colors: Sequence[_Color] | None=None, rules: Sequence[_Rule] | None=None, selection: Signal[int | None] | None=None, x_selection: Signal[float | None] | None=None, x_range: Signal[tuple[float, float] | None] | None=None, zoomable: bool=False, legend: bool=True, min_size: tuple[float, float] | None=None, exportable: str | None=None, bins: int | None=None) -> View`: How values spread, in `bins` bins.
 - `fk.sparkline(data: Callable[[], Sequence[float]], *, value_format: _Format | None=None, x_format: _Format | None=None, colors: Sequence[_Color] | None=None, rules: Sequence[_Rule] | None=None, selection: Signal[int | None] | None=None, x_selection: Signal[float | None] | None=None, x_range: Signal[tuple[float, float] | None] | None=None, zoomable: bool=False, legend: bool=True, min_size: tuple[float, float] | None=None, exportable: str | None=None) -> View`: A small line without axes.
 - `fk.heatmap(data: Callable[[], Sequence[tuple[str, str, float]]], *, value_format: _Format | None=None, x_format: _Format | None=None, colors: Sequence[_Color] | None=None, rules: Sequence[_Rule] | None=None, selection: Signal[int | None] | None=None, x_selection: Signal[float | None] | None=None, x_range: Signal[tuple[float, float] | None] | None=None, zoomable: bool=False, legend: bool=True, min_size: tuple[float, float] | None=None, exportable: str | None=None) -> View`: (row, column, value) cells, coloured by value.
-- `fk.stacked_bar_chart(data: Callable[[], Mapping[str, Sequence[float]] | Sequence[tuple[str, Sequence[float]]]], *, value_format: _Format | None=None, x_format: _Format | None=None, colors: Sequence[_Color] | None=None, rules: Sequence[_Rule] | None=None, selection: Signal[int | None] | None=None, x_selection: Signal[float | None] | None=None, x_range: Signal[tuple[float, float] | None] | None=None, zoomable: bool=False, legend: bool=True, min_size: tuple[float, float] | None=None, exportable: str | None=None, series_names: Sequence[str] | None=None, grouped: bool=False) -> View`: Bars of several series each, stacked (or side by side, `grouped`).
+- `fk.stacked_bar_chart(data: Callable[[], Mapping[str, Sequence[float]] | Sequence[tuple[str, Sequence[float]]]], *, value_format: _Format | None=None, x_format: _Format | None=None, colors: Sequence[_Color] | None=None, rules: Sequence[_Rule] | None=None, selection: Signal[int | None] | None=None, x_selection: Signal[float | None] | None=None, x_range: Signal[tuple[float, float] | None] | None=None, zoomable: bool=False, legend: bool=True, min_size: tuple[float, float] | None=None, exportable: str | None=None, series_names: Sequence[str] | None=None, side_by_side: bool=False) -> View`: Bars of several series each, stacked (or side by side, `grouped`).
 - `fk.button(title: _Text, action: _Action, *, default: bool=False, cancel: bool=False, destructive: bool=False, symbol: _Text | None=None, style: _ButtonStyle | None=None, size: _ControlSize | None=None, disabled: _Bool | None=None) -> View`: A push button.
 - `fk.menu_button(title: str, items: Sequence[MenuItem], *, symbol: str | None=None, style: _ButtonStyle | None=None, size: _ControlSize | None=None, disabled: _Bool | None=None) -> View`: A button showing a menu.
 - `fk.help_button(action: _Action) -> View`: The round "?" button.
 - `fk.text_field(value: Signal[str], placeholder: str | None=None, *, on_submit: _Action | None=None, on_commit: _Action | None=None, on_arrows: Callable[[int], object] | None=None) -> View`: A text field bound two ways to `value`; `on_arrows(-1 | 1)` takes ↑ and ↓ while typing (a field filtering a list moves its selection).
 - `fk.secure_field(value: Signal[str], placeholder: str | None=None, *, on_submit: _Action | None=None, on_commit: _Action | None=None) -> View`: A password field bound two ways to `value`.
 - `fk.search_field(value: Signal[str], placeholder: str | None=None, *, on_submit: _Action | None=None, on_arrows: Callable[[int], object] | None=None) -> View`: A search field bound two ways to `value`; `on_arrows` as for `text_field`.
-- `fk.combo_box(value: Signal[str], suggestions: Sequence[str] | Callable[[], Sequence[str]], placeholder: str | None=None) -> View`: A text field with suggestions.
+- `fk.combo_box(value: Signal[str], suggestions: Sequence[str] | Callable[[], Sequence[str]], *, placeholder: str | None=None) -> View`: A text field with suggestions.
 - `fk.checkbox(title: str, value: Signal[bool]) -> View`: A checkbox bound two ways to `value`.
 - `fk.toggle(title: str, value: Signal[bool]) -> View`: A labelled switch bound two ways to `value`.
 - `fk.slider(value: Signal[float], min: float=0.0, max: float=1.0, *, ticks: int | None=None, snap: bool=False, vertical: bool=False, circular: bool=False, size: _ControlSize | None=None) -> View`: A slider over min..max.
@@ -226,8 +226,8 @@ Names starting with `_` are aliases for what an argument accepts:
 - `fk.menu_separator() -> MenuItem`: A separator line.
 - `fk.submenu(title: str, items: Sequence[MenuItem]) -> MenuItem`: A submenu.
 - `fk.dynamic_submenu(title: str, items: Callable[[], Sequence[MenuItem]]) -> MenuItem`: A submenu built each time it opens.
-- `fk.perform(name: str) -> bool`: Runs the command `name` in the focused window.
-- `fk.can_perform(name: str) -> bool`: Whether `perform(name)` would run something.
+- `fk.perform(command: str, *, window: WindowRef | None=None) -> bool`: Runs the command `command` in the focused window, or as if `window` were focused; False if nothing handles it.
+- `fk.can_perform(command: str, *, window: WindowRef | None=None) -> bool`: Whether `perform(command, window=window)` would run something.
 - `fk.toolbar_button(id: str, label: str, symbol: str, action: _Action) -> ToolbarItem`: A toolbar button: identifier, label, SF Symbol, action.
 - `fk.toolbar_command(id: str, label: str, symbol: str, command: str) -> ToolbarItem`: A toolbar button performing a command.
 - `fk.toolbar_search(id: str, query: Signal[str]) -> ToolbarItem`: A toolbar search field.
@@ -255,7 +255,8 @@ Names starting with `_` are aliases for what an argument accepts:
   - `.remember_frame(name: str) -> Window`: Reopens it where the user left it.
   - `.tabbing(tabbing: Literal['automatic', 'preferred', 'disallowed'], group: str | None=None) -> Window`: How it joins the app's other windows as tabs.
   - `.on_command(command: str, action: _Action, enabled: Callable[[], object] | None=None) -> Window`: Handles the command `command` while this window is focused.
-  - `.on_drop_files(extensions: Sequence[str], action: Callable[[list[str]], object]) -> Window`: Files dropped on the window go to `action`.
+  - `.on_files_dropped(extensions: Sequence[str], action: Callable[[list[str]], object]) -> Window`: Files dropped on the window go to `action`: those with one of `extensions`, or any file if it's empty.
+  - `.on_drop_files(extensions: Sequence[str], action: Callable[[list[str]], object]) -> Window`: Deprecated: `on_files_dropped`.
 
 **class `fk.WindowRef`**: One of the app's open windows.
   - `.title: str` (attribute): The title; set it to change the title bar.
@@ -313,30 +314,32 @@ Names starting with `_` are aliases for what an argument accepts:
 - `fk.t(key: str, **args: object) -> str`: `key` (the English text) translated into the app's language, or `key` itself. `{name}` placeholders are filled from the keyword arguments (`t("Open “{file}”", file=name)`), in whatever order the translation puts them.
 - `fk.t_plural(n: int, one: str, other: str) -> str`: A count in the app's language: `t_plural(n, "{n} row", "{n} rows")`. A table keys every form by the English plural: `"{n} rows#one"`, `"{n} rows#few"`, `"{n} rows#many"`, and `"{n} rows"` (or `"{n} rows#other"`) for the rest. `{n}` is the number as the user's region writes it.
 - `fk.language() -> str`: The language the app's strings are in: "de", "pt-BR"…, or "en".
-- `fk.right_to_left() -> bool`: Whether the app lays out right to left (Arabic, Hebrew, Persian or Urdu): Ferrokit mirrors its layout then, as AppKit does.
+- `fk.is_right_to_left() -> bool`: Whether the app lays out right to left (Arabic, Hebrew, Persian or Urdu): Ferrokit mirrors its layout then, as AppKit does.
 - `fk.set_language(language: str | None=None) -> None`: Uses `language` instead of the user's choice, or the user's again with None: for checks and in-app language pickers. Strings already shown stay as they are.
 - `fk.plural_category(language: str, n: int) -> Literal['one', 'few', 'many', 'other']`: The plural category of `n` in `language` (CLDR's rules for integers).
 - `fk.parse_strings(text: str) -> dict[str, str]`: Parses a `.strings` table (`"key" = "value";`) into a dict.
 - `fk.format_number(value: float, decimals: int=0, locale: str | None=None) -> str`: `value` with `decimals` decimals, grouped and pointed as the user's region writes numbers (1,234.5; 1.234,5 in Germany), or as `locale` ("de_DE") does.
-- `fk.format_date(seconds: float, template: str) -> str`: `seconds` since 1970 as the user's locale writes the date format `template`: "EEEEdMMMM" is "Friday, 31 October" in English and "Freitag, 31. Oktober" in German; also "MMMd", "yMMM", "EEE", "jm".
-- `fk.local_day(seconds: float) -> int`: The calendar day `seconds` since 1970 falls on in the user's time zone, in days from 1 January 1970: a key for "done today" and streaks that stays right through daylight saving.
+- `fk.format_date(when: datetime.datetime | float, template: str) -> str`: `when` (a datetime, or seconds since 1970; a naive datetime is local time) as the user's locale writes the date format `template`: "EEEEdMMMM" is "Friday, 31 October" in English and "Freitag, 31. Oktober" in German; also "MMMd", "yMMM", "EEE", "jm".
+- `fk.local_day(when: datetime.datetime | float) -> int`: The calendar day `seconds` since 1970 falls on in the user's time zone, in days from 1 January 1970: a key for "done today" and streaks that stays right through daylight saving.
 - `fk.local_day_start(day: int) -> float`: Local midnight at the start of `day` (a `local_day`), in seconds since 1970.
 - `fk.today() -> int`: Today, as a `local_day`.
 - `fk.weekday(day: int) -> int`: The weekday of a `local_day`: 0 for Monday to 6 for Sunday.
 
 ## Work off the main thread
 
-- `fk.spawn(work: Callable[[], _T], then: Callable[[_T], object]) -> None`: Runs `work()` on a background thread, then `then(result)` on the main thread, where it can set signals.
+- `fk.spawn(work: Callable[[], _T], on_done: Callable[[_T], object]) -> None`: Runs `work()` on a background thread, then `on_done(result)` on the main thread, where it can set signals.
 
 **class `fk.Stream`**: A running `stream`.
   - `.cancel() -> None`: Stops it: no more items reach `on_item`, `on_done` doesn't run, and the generator is closed once the item it's computing is ready.
-  - `.cancelled() -> bool` (property): Whether `cancel()` was called.
-  - `.finished() -> bool` (property): Whether the generator is done (exhausted, failed or closed).
+  - `.is_cancelled() -> bool` (property): Whether `cancel()` was called.
+  - `.is_finished() -> bool` (property): Whether the generator is done (exhausted, failed or closed).
+  - `.cancelled() -> bool` (property): Deprecated: `is_cancelled`.
+  - `.finished() -> bool` (property): Deprecated: `is_finished`.
 - `fk.stream(iterable: Iterable[_T], on_item: Callable[[_T], object], on_done: _Action | None=None) -> Stream`: Pulls items from `iterable` on a background thread and calls `on_item(item)` on the main thread for each, then `on_done()`; returns a `Stream` whose `cancel()` stops it.
 
 **class `fk.Reporter`**: What `spawn_with_progress`'s work reports how far it is through.
   - `.report(fraction: float) -> None`: How far the job is, 0 to 1 (cheap to call often).
-- `fk.spawn_with_progress(progress: Signal[float | None], work: Callable[[Reporter], _T], then: Callable[[_T], object]) -> None`: `spawn` for a long job: `progress` reads 0.0 at once, the fractions `work` reports, and None once it's done, just before `then(result)`.
+- `fk.spawn_with_progress(progress: Signal[float | None], work: Callable[[Reporter], _T], on_done: Callable[[_T], object]) -> None`: `spawn` for a long job: `progress` reads 0.0 at once, the fractions `work` reports, and None once it's done, just before `on_done(result)`.
 
 **class `fk.Cancel`**: Tells a resource's load whether its result is still wanted.
   - `.is_cancelled() -> bool`: Whether a newer load replaced this one.
@@ -345,7 +348,8 @@ Names starting with `_` are aliases for what an argument accepts:
   - `Resource(source: Callable[[], _S], fetch: Callable[[_S, Cancel], _T])`
   - `.get() -> _T | None`: The latest loaded value (subscribing); None before the first.
   - `.peek() -> _T | None`: The latest value, without subscribing.
-  - `.loading() -> bool`: Whether a load is running.
+  - `.is_loading() -> bool`: Whether a load is running (subscribing).
+  - `.loading() -> bool`: Deprecated: `is_loading()`.
   - `.error() -> str | None`: The latest finished load's error text, if it failed.
   - `.refetch() -> None`: Loads again with the same inputs.
 - `fk.later(f: _Action) -> None`: Runs `f` on a later pass of the main run loop.
@@ -392,11 +396,7 @@ Names starting with `_` are aliases for what an argument accepts:
 - `fk.close_quick_look() -> None`: Closes the Quick Look panel.
 - `fk.is_quick_look_open() -> bool`: Whether the Quick Look panel is open.
 - `fk.thumbnail(path: _Path | Callable[[], _Path | None], *, size: tuple[float, float] | None=None) -> View`: A file's thumbnail, as the Finder draws it.
-- `fk.perform_in(window: WindowRef | None, command: str) -> bool`: Runs `command` as if `window` were focused.
-- `fk.can_perform_in(window: WindowRef | None, command: str) -> bool`: Whether `perform_in` would run something.
-- `fk.focused_value(name: str) -> Any`: The value published under `name` nearest the focus, or None.
-- `fk.focused_value_in(window: WindowRef, name: str) -> Any`: `focused_value` as if `window` were focused.
-- `fk.undoable_in(window: WindowRef, title: str, apply: _Action, revert: _Action) -> None`: As `undoable`, in `window`'s undo history.
+- `fk.focused_value(name: str, *, window: WindowRef | None=None) -> Any`: The value published under `name` nearest the focus (or as if `window` were focused), or None.
 - `fk.format_menu() -> list[MenuItem]`: TextEdit's Format menu, for rich text editors.
 - `fk.customize_toolbar_item() -> MenuItem`: Customize Toolbar…, for a View menu.
 
@@ -431,7 +431,7 @@ Names starting with `_` are aliases for what an argument accepts:
 - `fk.keyframes(value: Signal[float], frames: Keyframes) -> None`: Runs `value` through `frames`.
 - `fk.stop_animation(value: Signal[float]) -> None`: Stops what's animating `value`, leaving it where it is.
 - `fk.animated(f: Callable[[], _T], animation: Animation | None=None) -> _T`: Runs `f`; the views its changes add, remove or move animate.
-- `fk.reduce_motion() -> bool`: Whether the user asked for less motion (Accessibility settings).
+- `fk.prefers_reduced_motion() -> bool`: Whether the user asked for less motion (Accessibility settings).
 - `fk.has_liquid_glass() -> bool`: Whether this Mac draws Liquid Glass (macOS 26 or later).
 - `fk.system_colors() -> dict[str, str | bool]`: The system colours as shown now (hex), and "dark".
 - `fk.toolbar_popover(id: str, label: str, symbol: str, content: Callable[[], View]) -> ToolbarItem`: A toolbar button showing `content()` in a popover.
@@ -461,7 +461,7 @@ Names starting with `_` are aliases for what an argument accepts:
 - `fk.path_control(path: Signal[str]) -> View`: A folder path; clicking a folder chooses it.
 - `fk.radio_group(value: Signal[_T], options: _Options[_T], *, horizontal: bool=False) -> View`: Radio buttons bound by value to `value`.
 - `fk.tabs(value: Signal[_T], pages: Sequence[tuple[str, _T, View]], *, style: Literal['bordered', 'segmented']='bordered') -> View`: Pages under tabs, bound by value to `value`.
-- `fk.token_field(value: Signal[list[str]], *, suggestions: Sequence[str] | None=None, placeholder: str | None=None) -> View`: Tokens bound two ways to `value`, completing from `suggestions`.
+- `fk.token_field(value: Signal[list[str]], placeholder: str | None=None, *, suggestions: Sequence[str] | None=None) -> View`: Tokens bound two ways to `value`, completing from `suggestions`.
 
 ## Media and services
 
@@ -481,7 +481,7 @@ Names starting with `_` are aliases for what an argument accepts:
   - `.back() -> None`
   - `.forward() -> None`
   - `.reload() -> None`
-  - `.evaluate(script: str, then: Callable[[str | None, str | None], object]) -> None`: Runs JavaScript; `then(result, error)`.
+  - `.evaluate(script: str, on_done: Callable[[str | None, str | None], object] | None=None, *, then: Callable[[str | None, str | None], object] | None=None) -> None`: Runs JavaScript; `on_done(result, error)`. (`then=` is deprecated.)
 - `fk.web_view(page: WebPage, *, links_open_in_browser: bool=False) -> View`: Shows `page`.
 - `fk.column_browser(items: Callable[[], Sequence[Any]], *, title: Callable[[Any], str] | None=None, key: Callable[[Any], object] | None=None, icon: Callable[[Any], str | None] | None=None, selection: Signal[Any] | None=None, on_activate: Callable[[Any], object] | None=None, column_width: float | None=None) -> View`: Finder's column view over a tree (items with `children`).
 - `fk.notify(title: str, *, subtitle: str | None=None, body: str | None=None, sound: bool=False, id: str | None=None, daily_at: tuple[int, int] | None=None, on_click: _Action | None=None) -> None`: Posts a notification, now or every day at `daily_at` (hour, minute).
@@ -553,8 +553,8 @@ Names starting with `_` are aliases for what an argument accepts:
 - `testing.check(name: str, ok: bool, note: str='') -> None`: Reports one check: `[check] <name> PASS|FAIL <note>`.
 - `testing.skip(name: str, why: str) -> None`: Reports a check that couldn't run here (not a failure).
 - `testing.finish() -> None`: Prints `[check] done, <n> failed` and exits (non-zero on failures).
-- `testing.wait_until(timeout_ms: int, condition: Callable[[], Any], then: Callable[[bool], Any]) -> None`: Calls `then(True)` once `condition()` is true, or `then(False)` after `timeout_ms`, without blocking the app.
-- `testing.soak(actions: dict[str, tuple[int, Callable[[random.Random], Any]]], *, minutes: float | None=None, interval_ms: int | None=None, seed: int | None=None) -> None`: Runs a soak test, then exits: random user actions for a long time, watching for hangs and growth. `actions` maps a name to its weight (how often it's picked, relative to the others) and what it does, given a `random.Random` seeded from the run, so a run's seed repeats it. One action runs every `interval_ms` (default 120) for `minutes` (default 10); the environment's `SOAK`, `SOAK_MS`, `SOAK_SEED` and `SOAK_ONLY=<action>` set them when the arguments don't. It logs to stderr: `[soak] start seed ...`, a `sample` (footprint, live views and signals) every 30 s, `hang` when the main thread stalls past 2 s, `exception in <action>` for an action that raised, then `growth` and `done`. Call it once the windows are up (from `on_launch`); the exit status is 1 if a hang was seen.
+- `testing.wait_until(seconds: float, condition: Callable[[], Any], on_done: Callable[[bool], Any] | None=None, *, timeout_ms: int | None=None, then: Callable[[bool], Any] | None=None) -> None`: Calls `on_done(True)` once `condition()` is true, or `on_done(False)` after `seconds`, without blocking the app. (`timeout_ms=` and `then=` are deprecated; a whole number of 100 or more is read as milliseconds, with a warning, as the alphas took it.)
+- `testing.soak(actions: dict[str, tuple[int, Callable[[random.Random], Any]]], *, minutes: float | None=None, interval: float | None=None, seed: int | None=None, interval_ms: int | None=None) -> None`: Runs a soak test, then exits: random user actions for a long time, watching for hangs and growth. `actions` maps a name to its weight (how often it's picked, relative to the others) and what it does, given a `random.Random` seeded from the run, so a run's seed repeats it. One action runs every `interval` seconds (default 0.12) for `minutes` (default 10); the environment's `SOAK`, `SOAK_MS`, `SOAK_SEED` and `SOAK_ONLY=<action>` set them when the arguments don't. It logs to stderr: `[soak] start seed ...`, a `sample` (footprint, live views and signals) every 30 s, `hang` when the main thread stalls past 2 s, `exception in <action>` for an action that raised, then `growth` and `done`. Call it once the windows are up (from `on_launch`); the exit status is 1 if a hang was seen. (`interval_ms=` is deprecated.)
 - `testing.edit(name: str, text: str, *, window: WindowRef | None=None) -> None`: Sets the text of the field `name`, as typing it would.
 - `testing.compose(name: str, marked: str, commit: str, *, window: WindowRef | None=None) -> None`: Types into the text editor `name` as an input method does: `marked` while composing ("とうきょう"), then `commit` in its place ("東京").
 - `testing.text_of(name: str, *, window: WindowRef | None=None) -> str`: The text in the field `name`.
@@ -568,7 +568,8 @@ Names starting with `_` are aliases for what an argument accepts:
 - `testing.tab(*, window: WindowRef | None=None) -> bool`: Presses Tab in the field being typed in.
 - `testing.selection(*, window: WindowRef | None=None) -> tuple[int, int] | None`: (start, length) of the selection in the field being typed in.
 - `testing.shortcut(key: str, shift: bool=False, *, window: WindowRef | None=None) -> bool`: Performs ⌘key (⇧⌘ with shift) through the menu bar.
-- `testing.press_sheet_button(title: str, *, window: WindowRef | None=None) -> bool`: Presses a button of the sheet (an alert) on the window. Given the sheet itself (the focused window can be), its parent's sheet.
+- `testing.click_sheet_button(title: str, *, window: WindowRef | None=None) -> bool`: Clicks the button titled `title` of the sheet (an alert) on the window. Given the sheet itself (the focused window can be), its parent's sheet. (Finds by title, as `click_button` does; `press` finds a control by its accessibility name.)
+- `testing.press_sheet_button(title: str, *, window: WindowRef | None=None) -> bool`: Deprecated: `click_sheet_button`.
 - `testing.ax_elements(*, window: WindowRef | None=None) -> list[dict[str, Any]]`: The accessibility tree as VoiceOver sees it: role, subrole, name, label, value, depth.
 - `testing.ax_audit(*, window: WindowRef | None=None) -> list[str]`: What VoiceOver users would miss; empty when all is well.
 - `testing.dark_views(*, window: WindowRef | None=None) -> tuple[int, int]`: (dark, total) views in the window.
@@ -605,8 +606,8 @@ Names starting with `_` are aliases for what an argument accepts:
 - `testing.canvases(prefix: str='', *, window: WindowRef | None=None) -> list[tuple[str, list[str]]]`: (description, drawing) of each canvas or chart whose VoiceOver description starts with `prefix`: the drawing is one line per operation (`fill rect 10,20 30x40 Blue`, `stroke arc 50,50 r40 0-144 Green`).
 - `testing.canvas_click(prefix: str, x: float, y: float, *, index: int=0, window: WindowRef | None=None) -> bool`: Clicks a canvas (found by its description) at `x, y`, running its `on_click`; False if it has none.
 - `testing.canvas_png(prefix: str, *, index: int=0, window: WindowRef | None=None) -> bytes | None`: A canvas or chart as PNG bytes (what its Copy Image copies).
-- `testing.click_view(name: str, *, prefix: bool=False, window: WindowRef | None=None) -> bool`: Clicks the clickable view (`on_click`) VoiceOver names `name` (with `prefix`, whose name starts with "`name`, ": a card named by its text), as the mouse does. False if there's none.
-- `testing.hover_view(name: str, inside: bool=True, *, prefix: bool=False, window: WindowRef | None=None) -> bool`: Moves the pointer into (or out of) a clickable view (see `click_view`).
+- `testing.click_view(name: str, *, starts_with: bool=False, window: WindowRef | None=None, prefix: bool | None=None) -> bool`: Clicks the clickable view (`on_click`) VoiceOver names `name` (with `starts_with`, whose name starts with "`name`, ": a card named by its text), as the mouse does. False if there's none. (`prefix=` is deprecated.)
+- `testing.hover_view(name: str, inside: bool=True, *, starts_with: bool=False, window: WindowRef | None=None, prefix: bool | None=None) -> bool`: Moves the pointer into (or out of) a clickable view (see `click_view`).
 - `testing.visible_labels(*, window: WindowRef | None=None) -> list[str]`: The labels shown fully (not hidden or faded), outside sidebars.
 - `testing.outline_icon_color(name: str, *, index: int=0, window: WindowRef | None=None) -> str | None`: The colour of the icon on the outline's row `name` ("Green"), or None.
 - `testing.set_time(hour: int, minute: int, *, window: WindowRef | None=None) -> bool`: Sets the window's time picker, as picking a time does.

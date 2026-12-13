@@ -101,7 +101,7 @@ def boom(r):
         raise ValueError("on purpose")
 app = fk.App("Soak")
 app.window(fk.Window("Soak", size=(300, 200), view=fk.text("hi")))
-app.run(on_launch=lambda: t.soak({"boom": (1, boom)}, minutes=0.05, interval_ms=50, seed=3))
+app.run(on_launch=lambda: t.soak({"boom": (1, boom)}, minutes=0.05, interval=0.05, seed=3))
 '''
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     log = proc.stderr

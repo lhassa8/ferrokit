@@ -338,7 +338,7 @@ def trend_checks(w: fk.WindowRef) -> None:
             s = drawing("Scatter chart", w)
             return s is not None and any(o.startswith("fill ellipse") for o in s[1])
         # A slow machine can take a while to draw the page.
-        t.wait_until(3000, drawn, lambda _: rides_checks(w))
+        t.wait_until(3, drawn, lambda _: rides_checks(w))
 
 
 def rides_checks(w: fk.WindowRef) -> None:
