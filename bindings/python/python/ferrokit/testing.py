@@ -59,6 +59,7 @@ from ._ferrokit import (  # noqa: E402
     _t_dark_views,
     _t_light_views,
     _t_edit,
+    _t_compose,
     _t_exists,
     _t_finish,
     _t_focus,
@@ -86,6 +87,9 @@ from ._ferrokit import (  # noqa: E402
     _t_table_key,
     _t_table_edit,
     _t_table_menu,
+    _t_table_icon_click,
+    _t_table_drop_urls,
+    _t_table_focused_column,
     _t_sheet_window,
 )
 
@@ -131,6 +135,12 @@ def soak(actions: dict[str, tuple[int, Callable[[random.Random], Any]]], *, minu
 def edit(name: str, text: str, *, window: WindowRef | None = None) -> None:
     """Sets the text of the field `name`, as typing it would."""
     _t_edit(name, text, window=window)
+
+
+def compose(name: str, marked: str, commit: str, *, window: WindowRef | None = None) -> None:
+    """Types into the text editor `name` as an input method does: `marked`
+    while composing ("とうきょう"), then `commit` in its place ("東京")."""
+    _t_compose(name, marked, commit, window=window)
 
 
 def text_of(name: str, *, window: WindowRef | None = None) -> str:
@@ -261,7 +271,8 @@ def table_select(positions: list[int], *, index: int = 0, window: WindowRef | No
 
 
 def table_key(name: str, *, index: int = 0, window: WindowRef | None = None) -> None:
-    """Presses "return", "delete" or "space" in the table."""
+    """Presses "return", "delete", "space", "left" or "right" in the table
+    (left and right move the focused cell, with `cell_focus`)."""
     _t_table_key(name, index=index, window=window)
 
 
@@ -273,6 +284,23 @@ def table_edit(position: int, column: str, text: str, *, index: int = 0, window:
 def table_menu(position: int, title: str, *, index: int = 0, window: WindowRef | None = None) -> bool:
     """Chooses `title` in the row's right-click menu."""
     return _t_table_menu(position, title, index=index, window=window)
+
+
+def table_icon_click(position: int, column: str, *, index: int = 0, window: WindowRef | None = None) -> bool:
+    """Clicks the icon button of a column made with `icon_action`, in the
+    row shown at `position`. False if that cell shows no icon."""
+    return _t_table_icon_click(position, column, index=index, window=window)
+
+
+def table_drop_urls(urls: list[str], position: int, *, index: int = 0, window: WindowRef | None = None) -> bool:
+    """Drops web addresses above the row shown at `position`, as a link
+    dragged from a browser. Returns whether the table took them."""
+    return _t_table_drop_urls(urls, position, index=index, window=window)
+
+
+def table_focused_column(*, index: int = 0, window: WindowRef | None = None) -> str | None:
+    """The focused cell's column, for a table with `cell_focus`."""
+    return _t_table_focused_column(index=index, window=window)
 
 
 def sheet_window(*, window: WindowRef | None = None) -> WindowRef | None:

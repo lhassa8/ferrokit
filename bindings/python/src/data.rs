@@ -555,6 +555,16 @@ impl PyClipboard {
     fn clear(&self) {
         self.0.clear()
     }
+    /// Puts `item` on it, as a drag would carry it: a str, bytes (a PNG), a
+    /// path, or a `(name, write)` pair (a promised file, written now into
+    /// the temporary folder).
+    fn set(&self, item: &Bound<'_, PyAny>) -> PyResult<()> {
+        match crate::visual::drag_item(item)? {
+            Some(i) => self.0.set(&i),
+            None => self.0.clear(),
+        }
+        Ok(())
+    }
 }
 
 // ---- a plain text editor ----

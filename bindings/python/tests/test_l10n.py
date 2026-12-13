@@ -24,8 +24,9 @@ view = fk.text(title)
 done(title=title, lang=fk.language(), filled=fk.t("Open “{file}” in {app}", file="a.txt", app="Notes"),
      missing=fk.t("Not in the table"), one=fk.t_plural(1, "{n} note", "{n} notes"),
      many=fk.t_plural(1200, "{n} note", "{n} notes"), cat=fk.plural_category("ru", 3),
-     back=(fk.set_language("en"), fk.t("Notes"), fk.language())[1:])
+     back=(fk.set_language("en"), fk.t("Notes"), fk.language())[1:], rtl=fk.right_to_left())
 ''')
+    assert r["rtl"] is False  # English and German lay out left to right
     assert r["failures"] == []
     assert r["title"] == "Notizen" and r["lang"] == "de"
     assert r["filled"] == "„a.txt“ in Notes öffnen"

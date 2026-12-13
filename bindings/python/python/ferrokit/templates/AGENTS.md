@@ -71,4 +71,4 @@ Work around these instead of searching for them:
 - Ferrokit for Python is an alpha; the API may still change between alphas (its STABILITY.md).
 - `fk.table` needs Arrow-compatible data (Polars, pandas or pyarrow installed).
 - A Python view type can't be subclassed into a new kind of view. Wrap an `NSView` (from PyObjC, or its address) with `fk.native(make, update=...)`; it's a leaf, Ferrokit views can't go inside it. Or draw with `fk.canvas(draw)`.
-- Not bound yet: embedding Ferrokit views in your own NSView, Spotlight, a per-frame callback, table header menus and custom number formats (no thousands separators).
+- Not bound yet: embedding Ferrokit views in your own NSView, Spotlight, a per-frame callback. Not in Ferrokit at all yet: table header menus and custom number formats (number columns have no thousands separators).

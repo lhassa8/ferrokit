@@ -169,6 +169,7 @@ pub(crate) struct PyColumn {
     none_text: Option<String>,
     style: Option<Py<PyAny>>,
     icon: Option<Py<PyAny>>,
+    icon_action: Option<String>,
 }
 
 impl PyColumn {
@@ -188,6 +189,7 @@ impl PyColumn {
             none_text: self.none_text.clone(),
             style: self.style.as_ref().map(|s| s.clone_ref(py)),
             icon: self.icon.as_ref().map(|s| s.clone_ref(py)),
+            icon_action: self.icon_action.clone(),
         }
     }
 }
@@ -198,9 +200,11 @@ impl PyColumn {
 /// its content), `editable`, `sortable`; for dates, `with_time`,
 /// `short_dates` and `none_text`. `style(row)` returns a dict (`color`,
 /// `background`, `italic`, `strikethrough`) and `icon(row)` an SF Symbol
-/// name, for the rows shown (Python is called per visible cell).
+/// name, for the rows shown (Python is called per visible cell). With
+/// `icon_action` (what VoiceOver says for it, "Open"), the icon is a
+/// button: clicking it calls the table's `on_icon_click(row, column)`.
 #[pyfunction]
-#[pyo3(signature = (name, title=None, *, kind=None, width=None, min_width=None, decimals=None, fit=None, editable=false, sortable=true, with_time=None, short_dates=true, none_text=None, style=None, icon=None))]
+#[pyo3(signature = (name, title=None, *, kind=None, width=None, min_width=None, decimals=None, fit=None, editable=false, sortable=true, with_time=None, short_dates=true, none_text=None, style=None, icon=None, icon_action=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn column(
     name: String,
@@ -217,11 +221,15 @@ pub(crate) fn column(
     none_text: Option<String>,
     style: Option<Py<PyAny>>,
     icon: Option<Py<PyAny>>,
+    icon_action: Option<String>,
 ) -> PyResult<PyColumn> {
     if let Some(k) = kind.as_deref().filter(|k| !["text", "number", "check", "progress", "date"].contains(k)) {
         return Err(PyValueError::new_err(format!("unknown column kind {k:?}: use \"text\", \"number\", \"check\", \"progress\" or \"date\"")));
     }
-    Ok(PyColumn { name, title, kind, width, min_width, decimals, fit, editable, sortable, with_time, short_dates, none_text, style, icon })
+    if icon_action.is_some() && icon.is_none() {
+        return Err(PyValueError::new_err("icon_action makes the column's icon a button: give the column an icon too"));
+    }
+    Ok(PyColumn { name, title, kind, width, min_width, decimals, fit, editable, sortable, with_time, short_dates, none_text, style, icon, icon_action })
 }
 
 type Specs = Rc<Vec<PyColumn>>;
@@ -367,6 +375,9 @@ pub(crate) fn columns(shared: &Shared, specs: &Option<Specs>) -> PyResult<Vec<fk
                 let ic = Python::attach(|py| ic.clone_ref(py));
                 c = c.icon(move |&r| cell_icon(&ic, r as usize));
             }
+            if let Some(label) = &s.icon_action {
+                c = c.icon_action(label);
+            }
         }
         out.push(c);
     }
@@ -435,6 +446,7 @@ fn call_with(place: &'static str, f: &Py<PyAny>, args: impl for<'py> pyo3::call:
     on_delete=None, on_space=None, row_drag=false, reorderable=None,
     on_files_dropped=None, file_types=None, on_paste=None, group_by=None,
     alternating_rows=true, column_lines=false, cell_spacing=None, on_columns_changed=None,
+    cell_focus=None, on_icon_click=None, on_urls_dropped=None,
 ))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn table(
@@ -461,6 +473,9 @@ pub(crate) fn table(
     column_lines: bool,
     cell_spacing: Option<f64>,
     on_columns_changed: Option<Py<PyAny>>,
+    cell_focus: Option<PyRef<'_, PySignal>>,
+    on_icon_click: Option<Py<PyAny>>,
+    on_urls_dropped: Option<Py<PyAny>>,
 ) -> PyResult<PyView> {
     let specs: Option<Specs> = columns.map(|cs| Rc::new(cs.iter().map(|c| c.bind(py).borrow().copy(py)).collect()));
     // A failure now is the caller's: raised. Later ones are reported.
@@ -577,6 +592,15 @@ pub(crate) fn table(
             let v: Vec<(String, f64)> = cols.into_iter().map(|c| (c.id, c.width)).collect();
             call_with("a table's on_columns_changed", &f, (v,))
         });
+    }
+    if let Some(column) = cell_focus {
+        t = t.cell_focus(&column.typed::<Option<String>>()?);
+    }
+    if let Some(f) = on_icon_click {
+        t = t.on_icon_click(move |row, column| call_with("a table's on_icon_click", &f, (row, column)));
+    }
+    if let Some(f) = on_urls_dropped {
+        t = t.on_urls_dropped(move |urls, before| call_with("a table's on_urls_dropped", &f, (urls, before)));
     }
     Ok(PyView::new(t))
 }

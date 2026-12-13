@@ -110,6 +110,44 @@ fk.later(lambda: fk.later(step))
     assert r["failures"] == []
 
 
+def test_a_tables_icon_buttons_cell_focus_and_dropped_links():
+    r = run_app('''
+import pyarrow as pa
+data = pa.table({"name": ["Ada", "Grace", "Linus"], "ref": [7, 0, 3], "note": ["a", "b", "c"]})
+clicks, links = [], []
+focus = fk.Signal("name")
+view = fk.table(data, columns=[fk.column("name"), fk.column("ref", icon=lambda r: "arrow.forward.circle" if r != 1 else None,
+                                                             icon_action="Open the linked row"), fk.column("note")],
+                cell_focus=focus, on_icon_click=lambda row, col: clicks.append([row, col]),
+                on_urls_dropped=lambda urls, before: links.append([urls, before]))
+try:
+    fk.column("x", icon_action="Open")
+    no_icon = ""
+except ValueError as e:
+    no_icon = str(e)
+''', '''
+first = testing.table_icon_click(0, "ref")
+none = testing.table_icon_click(1, "ref")
+sel = testing.table_selection()
+dropped = testing.table_drop_urls(["https://example.com/report"], 2)
+focused0 = testing.table_focused_column()
+focus.set("ref")
+def step():
+    focused1 = testing.table_focused_column()
+    testing.table_select([0])
+    testing.table_key("right")
+    fk.later(lambda: done(first=first, none=none, clicks=clicks, sel=sel, dropped=dropped, links=links,
+                          focused=[focused0, focused1, testing.table_focused_column()], signal=focus.get(), no_icon=no_icon))
+fk.later(step)
+''', size=(500, 200))
+    assert r["first"] and not r["none"] and r["clicks"] == [[0, "ref"]]
+    assert r["sel"] == []  # the icon is a button: clicking it doesn't select
+    assert r["dropped"] and r["links"] == [[["https://example.com/report"], 2]]
+    assert r["focused"] == ["name", "ref", "note"] and r["signal"] == "note"
+    assert "give the column an icon too" in r["no_icon"]
+    assert r["failures"] == []
+
+
 def test_a_new_frame_of_another_shape_replaces_the_columns():
     r = run_app('''
 import pyarrow as pa
@@ -253,13 +291,37 @@ fk.later(lambda: fk.later(step))
     assert r["failures"] == []
 
 
+def test_a_text_editor_hears_an_input_method_compose():
+    r = run_app('''
+note, changes, marked = fk.Signal("Tokyo: "), [], []
+view = fk.text_editor(note, on_change=changes.append, on_composition=marked.append).accessibility_label("Notes")
+''', '''
+testing.compose("Notes", "とうきょう", "東京")
+fk.later(lambda: fk.later(lambda: done(marked=marked, changes=changes, note=note.get())))
+''')
+    assert r["marked"][0] == "とうきょう" and r["marked"][-1] is None
+    assert r["note"] == "Tokyo: 東京" and r["changes"] == ["Tokyo: 東京"]  # one change, on commit
+    assert r["failures"] == []
+
+
 def test_a_private_clipboard_round_trips():
     r = run_app('view = fk.text("x")', '''
 cb = fk.Clipboard.private()
 cb.set_text("hi")
-done(text=cb.text())
+text = cb.text()
+cb.set("as a drag")
+dragged = cb.text()
+def write(path):
+    open(path, "w").write("promised")
+cb.set(("notes.txt", write))
+files = [str(f) for f in cb.files()]
+promised = open(files[0]).read() if files else None
+cb.set(None)
+done(text=text, dragged=dragged, files=[f.rsplit("/", 1)[-1] for f in files], promised=promised, cleared=cb.text())
 ''')
-    assert r["text"] == "hi"
+    assert r["text"] == "hi" and r["dragged"] == "as a drag"
+    assert r["files"] == ["notes.txt"] and r["promised"] == "promised"
+    assert r["cleared"] is None
 
 
 def test_untrack_and_peek_read_without_subscribing():

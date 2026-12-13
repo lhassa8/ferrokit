@@ -238,11 +238,13 @@ def column(name: str, title: str | None = None, *, kind: _ColumnKind | None = No
            min_width: float | None = None, decimals: int | None = None, fit: bool | None = None,
            editable: bool = False, sortable: bool = True, with_time: bool | None = None, short_dates: bool = True,
            none_text: str | None = None, style: Callable[[int], _CellStyle | None] | None = None,
-           icon: Callable[[int], str | None] | None = None) -> Column:
+           icon: Callable[[int], str | None] | None = None, icon_action: str | None = None) -> Column:
     """How `table` shows the data's column `name`: its title, kind (from the
     data's type by default: numbers right-aligned, booleans as checkboxes,
     dates), width, decimals, whether cells are editable. `style(row)` and
-    `icon(row)` (an SF Symbol) style a row's cell."""
+    `icon(row)` (an SF Symbol) style a row's cell. With `icon_action` (what
+    VoiceOver says for it, "Open"), the icon is a button that calls the
+    table's `on_icon_click(row, column)` instead of selecting the row."""
 def table(source: _TableSource, selection: Signal[list[int]] | None = None,
           on_activate: Callable[[int], object] | None = None, *, columns: Sequence[Column] | None = None,
           on_select: Callable[[list[int]], object] | None = None,
@@ -257,7 +259,10 @@ def table(source: _TableSource, selection: Signal[list[int]] | None = None,
           file_types: Sequence[str] | None = None, on_paste: Callable[[str], object] | None = None,
           group_by: Callable[[int], object] | None = None, alternating_rows: bool = True,
           column_lines: bool = False, cell_spacing: float | None = None,
-          on_columns_changed: Callable[[list[tuple[str, float]]], object] | None = None) -> View:
+          on_columns_changed: Callable[[list[tuple[str, float]]], object] | None = None,
+          cell_focus: Signal[str | None] | None = None,
+          on_icon_click: Callable[[int, str], object] | None = None,
+          on_urls_dropped: Callable[[list[str], int | None], object] | None = None) -> View:
     """A native table (`NSTableView`) of a data frame, a Signal holding one,
     or a function returning one (re-run when the signals it reads change):
     millions of rows, sorting by any column, ⌘C, type-select and VoiceOver.
@@ -265,7 +270,10 @@ def table(source: _TableSource, selection: Signal[list[int]] | None = None,
     callbacks are the data's row numbers, whatever the sort. `columns`
     picks and sets up columns; `sort_in_place=False` with `on_sort` sorts
     elsewhere (in a database); `on_edit(row, column, text)` hears edited
-    cells; `row_menu` is the rows' context menu."""
+    cells; `row_menu` is the rows' context menu. `cell_focus` focuses one
+    column, as a spreadsheet does (the column's name, both ways; ← and →
+    move it); `on_urls_dropped(urls, before)` takes web links dragged from
+    a browser."""
 
 
 # ---- outlines, sidebars, collections ----
@@ -412,14 +420,17 @@ class Syntax:
 
 def text_editor(value: Signal[str] | None = None, *, rtf: Signal[bytes] | None = None, editable: _Bool | None = None,
                 on_change: Callable[[str], object] | None = None,
-                on_selection: Callable[[int, int], object] | None = None, code: bool = False,
+                on_selection: Callable[[int, int], object] | None = None,
+                on_composition: Callable[[str | None], object] | None = None, code: bool = False,
                 syntax: Literal["sql", "rust"] | Syntax | None = None,
                 highlight: Callable[[str], Iterable[_Run]] | None = None, rich: bool = False, ruler: bool = False,
                 format_bar: bool = False, shared_undo: bool = False,
                 complete: Callable[[str, int], tuple[int, Sequence[str]] | None] | None = None,
                 font: str | float | None = None) -> View:
     """A native text editor (`NSTextView`): plain text bound to `value`, or
-    rich text's RTF bound to `rtf`. Offsets are string indices."""
+    rich text's RTF bound to `rtf`. Offsets are string indices.
+    `on_composition(text)` hears an input method's marked text while it
+    composes (Japanese, Chinese), and `None` when it stops."""
 
 
 @final
@@ -439,6 +450,10 @@ class Clipboard:
     def set_files(self, paths: Sequence[_Path]) -> None: ...
     def files(self) -> list[str]: ...
     def clear(self) -> None: ...
+    def set(self, item: _DragItem | None) -> None:
+        """Puts `item` on it, as a drag would carry it: text, a PNG, a path,
+        or a promised file `(name, write)`, written now into the temporary
+        folder. `None` empties it."""
 
 
 # ---- charts ----
@@ -816,6 +831,9 @@ def t_plural(n: int, one: str, other: str) -> str:
     region writes it."""
 def language() -> str:
     """The language the app's strings are in: "de", "pt-BR"…, or "en"."""
+def right_to_left() -> bool:
+    """Whether the app lays out right to left (Arabic, Hebrew, Persian or
+    Urdu): Ferrokit mirrors its layout then, as AppKit does."""
 def set_language(language: str | None = None) -> None:
     """Uses `language` instead of the user's choice, or the user's again with
     None: for checks and in-app language pickers. Strings already shown stay
@@ -941,6 +959,7 @@ def _t_finish() -> None: ...
 def _t_wait_until(timeout_ms: int, condition: Callable[[], object], then: Callable[[bool], object]) -> None: ...
 def _t_soak(actions: list[tuple[str, int, Callable[[Any], object]]], minutes: float | None = None, interval_ms: int | None = None, seed: int | None = None) -> None: ...
 def _t_edit(name: str, text: str, *, window: WindowRef | None = None) -> None: ...
+def _t_compose(name: str, marked: str, commit: str, *, window: WindowRef | None = None) -> None: ...
 def _t_text_of(name: str, *, window: WindowRef | None = None) -> str: ...
 def _t_press(name: str, *, window: WindowRef | None = None) -> bool: ...
 def _t_is_enabled(name: str, *, window: WindowRef | None = None) -> bool: ...
@@ -966,6 +985,9 @@ def _t_table_select(positions: Sequence[int], *, index: int = 0, window: WindowR
 def _t_table_key(name: str, *, index: int = 0, window: WindowRef | None = None) -> None: ...
 def _t_table_edit(position: int, column: str, text: str, *, index: int = 0, window: WindowRef | None = None) -> bool: ...
 def _t_table_menu(position: int, title: str, *, index: int = 0, window: WindowRef | None = None) -> bool: ...
+def _t_table_icon_click(position: int, column: str, *, index: int = 0, window: WindowRef | None = None) -> bool: ...
+def _t_table_drop_urls(urls: list[str], position: int, *, index: int = 0, window: WindowRef | None = None) -> bool: ...
+def _t_table_focused_column(*, index: int = 0, window: WindowRef | None = None) -> str | None: ...
 def _t_outline_select(name: str, *, index: int = 0, window: WindowRef | None = None) -> bool: ...
 def _t_outline_selected(*, index: int = 0, window: WindowRef | None = None) -> str | None: ...
 def _t_sheet_window(*, window: WindowRef | None = None) -> WindowRef | None: ...

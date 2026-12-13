@@ -184,6 +184,29 @@ fn soak(py: Python<'_>, actions: Vec<(String, u32, Py<PyAny>)>, minutes: Option<
     Ok(())
 }
 
+/// Types `marked` into the text editor named `name` as an input method
+/// composes it (marked text at the end), then commits `commit` in its place,
+/// as choosing a conversion does.
+#[pyfunction]
+#[pyo3(signature = (name, marked, commit, *, window=None))]
+fn compose(name: &str, marked: &str, commit: &str, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<()> {
+    let w = self::window(window)?;
+    let Editable::Editor(tv) = editable(&w, name)? else {
+        return Err(PyValueError::new_err(format!("{name:?} isn't a text editor")));
+    };
+    let end = tv.string().length();
+    tv.setSelectedRange(objc2_foundation::NSRange::new(end, 0));
+    let not_found = objc2_foundation::NSRange::new(usize::MAX >> 1, 0);
+    let marked_len = marked.encode_utf16().count();
+    use objc2_app_kit::NSTextInputClient;
+    // SAFETY: NSTextInputClient's methods with NSStrings, on the main thread.
+    unsafe {
+        tv.setMarkedText_selectedRange_replacementRange(&NSString::from_str(marked), objc2_foundation::NSRange::new(marked_len, 0), not_found);
+        tv.insertText_replacementRange(&NSString::from_str(commit), not_found);
+    }
+    Ok(())
+}
+
 /// Sets the text of the field or text editor named `name`, as typing does.
 #[pyfunction]
 #[pyo3(signature = (name, text, *, window=None))]
@@ -564,8 +587,8 @@ fn key(w: &fk::WindowRef, view: &NSView, chars: &str, code: u16) {
     }
 }
 
-/// Presses a key in the table: "return" (opens the selected row), "delete"
-/// or "space".
+/// Presses a key in the table: "return" (opens the selected row), "delete",
+/// "space", or "left" and "right" (which move the focused cell's column).
 #[pyfunction]
 #[pyo3(signature = (name, *, index=0, window=None))]
 fn table_key(name: &str, index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<()> {
@@ -575,7 +598,9 @@ fn table_key(name: &str, index: usize, window: Option<PyRef<'_, PyWindowRef>>) -
         "return" => ("\r", 36),
         "delete" => ("\u{7f}", 51),
         "space" => (" ", 49),
-        _ => return Err(PyValueError::new_err(format!("unknown key {name:?}: use \"return\", \"delete\" or \"space\""))),
+        "left" => ("\u{f702}", 123),
+        "right" => ("\u{f703}", 124),
+        _ => return Err(PyValueError::new_err(format!("unknown key {name:?}: use \"return\", \"delete\", \"space\", \"left\" or \"right\""))),
     };
     w.ns().makeFirstResponder(Some(&tv));
     key(&w, &tv, chars, code);
@@ -600,6 +625,51 @@ fn table_edit(position: usize, column: &str, text: &str, index: usize, window: O
     // SAFETY: insertNewline: on the field editor, main thread.
     let _: () = unsafe { objc2::msg_send![&*editor, insertNewline: Option::<&objc2::runtime::AnyObject>::None] };
     Ok(true)
+}
+
+/// Clicks the icon button in column `column` (its name) of the row shown at
+/// `position` (a column with `icon_action`). False if that cell has no
+/// icon button showing.
+#[pyfunction]
+#[pyo3(signature = (position, column, *, index=0, window=None))]
+fn table_icon_click(position: usize, column: &str, index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<bool> {
+    let w = self::window(window)?;
+    let tv = table_at(&w, index)?;
+    let col = tv.columnWithIdentifier(&NSString::from_str(column));
+    if col < 0 {
+        return Err(PyLookupError::new_err(format!("no column {column:?}")));
+    }
+    let button = tv
+        .viewAtColumn_row_makeIfNecessary(col, position as isize, true)
+        .and_then(|v| v.subviews().iter().find_map(|s| s.downcast::<objc2_app_kit::NSButton>().ok()))
+        .filter(|b| !b.isHidden());
+    let Some(button) = button else { return Ok(false) };
+    // SAFETY: a control's click, on the main thread.
+    unsafe { button.performClick(None) };
+    Ok(true)
+}
+
+/// Drops web addresses on the table above the row shown at `position`, as
+/// a link dragged from a browser. Returns whether the table took them.
+#[pyfunction]
+#[pyo3(signature = (urls, position, *, index=0, window=None))]
+fn table_drop_urls(urls: Vec<String>, position: usize, index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<bool> {
+    let w = self::window(window)?;
+    let tv = table_at(&w, index)?;
+    let urls: Vec<&str> = urls.iter().map(String::as_str).collect();
+    let pasteboard = ferrokit_core::testing::urls_pasteboard(&urls);
+    let taken = ferrokit_core::testing::drop_on_table(&tv, &pasteboard, position, false);
+    ferrokit_core::testing::release_pasteboard(&pasteboard);
+    Ok(taken)
+}
+
+/// The focused cell's column (its name), with `cell_focus`.
+#[pyfunction]
+#[pyo3(signature = (*, index=0, window=None))]
+fn table_focused_column(index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<Option<String>> {
+    let w = self::window(window)?;
+    let tv = table_at(&w, index)?;
+    Ok(model(&tv)?.focused_column())
 }
 
 /// Chooses `title` in the right-click menu of the row shown at `position`.
@@ -826,6 +896,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(wait_until, m)?,
         wrap_pyfunction!(soak, m)?,
         wrap_pyfunction!(edit, m)?,
+        wrap_pyfunction!(compose, m)?,
         wrap_pyfunction!(text_of, m)?,
         wrap_pyfunction!(press, m)?,
         wrap_pyfunction!(is_enabled, m)?,
@@ -853,6 +924,9 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(table_key, m)?,
         wrap_pyfunction!(table_edit, m)?,
         wrap_pyfunction!(table_menu, m)?,
+        wrap_pyfunction!(table_icon_click, m)?,
+        wrap_pyfunction!(table_drop_urls, m)?,
+        wrap_pyfunction!(table_focused_column, m)?,
         wrap_pyfunction!(sheet_window, m)?,
     ] {
         // Private in the native module; `ferrokit.testing` re-exports them.

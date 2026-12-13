@@ -98,6 +98,7 @@ from ._ferrokit import (  # noqa: F401
     t,
     t_plural,
     language,
+    right_to_left,
     set_language,
     plural_category,
     parse_strings,

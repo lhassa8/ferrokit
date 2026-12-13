@@ -271,7 +271,8 @@ pub(crate) fn select(model: &fk::TextModel, start: usize, end: usize) {
 /// - `value`: a `Signal[str]` bound two ways (plain text); or `rtf`, a
 ///   `Signal[bytes]` holding rich text's RTF.
 /// - `editable` (fixed or a function), `on_change(text)`,
-///   `on_selection(start, end)` (string indices).
+///   `on_selection(start, end)` (string indices), `on_composition(text)`
+///   (an input method's marked text while composing, `None` when it stops).
 /// - `code` keeps quotes and dashes as typed; `syntax` ("sql", "rust" or a
 ///   `Syntax`) highlights it as code; `highlight(text)` returns
 ///   `(start, end, TextStyle)` runs, again after every edit and when the
@@ -283,7 +284,7 @@ pub(crate) fn select(model: &fk::TextModel, start: usize, end: usize) {
 ///   completion list (replacing `text[start:caret]`), or None.
 /// - `font`: a size or "<family> <size>" ("monospaced 13").
 #[pyfunction]
-#[pyo3(signature = (value=None, *, rtf=None, editable=None, on_change=None, on_selection=None, code=false, syntax=None,
+#[pyo3(signature = (value=None, *, rtf=None, editable=None, on_change=None, on_selection=None, on_composition=None, code=false, syntax=None,
     highlight=None, rich=false, ruler=false, format_bar=false, shared_undo=false, complete=None, font=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn text_editor(
@@ -292,6 +293,7 @@ pub(crate) fn text_editor(
     editable: Option<&Bound<'_, PyAny>>,
     on_change: Option<Py<PyAny>>,
     on_selection: Option<Py<PyAny>>,
+    on_composition: Option<Py<PyAny>>,
     code: bool,
     syntax: Option<&Bound<'_, PyAny>>,
     highlight: Option<Py<PyAny>>,
@@ -344,6 +346,15 @@ pub(crate) fn text_editor(
             Python::attach(|py| {
                 if let Err(err) = f.call1(py, (a, b)) {
                     report(py, "a text editor's on_selection", &err);
+                }
+            });
+        });
+    }
+    if let Some(f) = on_composition {
+        e = e.on_composition(move |marked| {
+            Python::attach(|py| {
+                if let Err(err) = f.call1(py, (marked,)) {
+                    report(py, "a text editor's on_composition", &err);
                 }
             });
         });

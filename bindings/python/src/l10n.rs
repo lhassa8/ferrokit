@@ -77,6 +77,14 @@ fn language() -> String {
     fk::language()
 }
 
+/// Whether the app lays out right to left: its language is Arabic, Hebrew,
+/// Persian or Urdu (or the `NSForceRightToLeftWritingDirection` default is
+/// set). Ferrokit mirrors its layout then, as AppKit mirrors its own.
+#[pyfunction]
+fn right_to_left() -> bool {
+    fk::right_to_left()
+}
+
 /// Uses `language` instead of the user's choice, or the user's again with
 /// `None`: for checks and in-app language pickers. Strings already shown
 /// stay as they are.
@@ -148,6 +156,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(t, m)?)?;
     m.add_function(wrap_pyfunction!(t_plural, m)?)?;
     m.add_function(wrap_pyfunction!(language, m)?)?;
+    m.add_function(wrap_pyfunction!(right_to_left, m)?)?;
     m.add_function(wrap_pyfunction!(set_language, m)?)?;
     m.add_function(wrap_pyfunction!(plural_category, m)?)?;
     m.add_function(wrap_pyfunction!(parse_strings, m)?)?;

@@ -1,5 +1,23 @@
 # Changelog: Ferrokit for Python
 
+## Unreleased
+
+- Tables: `fk.column(icon_action=...)` makes a cell's icon a button,
+  reported to the table's new `on_icon_click(row, column)`; `cell_focus`
+  focuses one column as a spreadsheet does (a `Signal` of the column's
+  name, both ways; ← and → move it); `on_urls_dropped(urls, before)` takes
+  links dragged from a browser.
+- `fk.text_editor(on_composition=...)`: an input method's marked text
+  while it composes, and `None` when it stops.
+- `Clipboard.set(item)`: text, a PNG, a path or a promised file, as a drag
+  carries them.
+- `fk.right_to_left()`.
+- `ferrokit.testing`: `table_icon_click`, `table_drop_urls`,
+  `table_focused_column`, `compose`, and "left" and "right" for
+  `table_key`.
+- PARITY.md says what each module lacks and why: 44 of 52 modules are
+  bound.
+
 ## 0.1.0a3 (2026-12-12)
 
 - `ferrokit doctor --app-store`: checks everything the Mac App Store needs

@@ -88,6 +88,20 @@ impl Bridge for String {
     }
 }
 
+/// Text or nothing: a `str` or `None` (a table's focused column).
+impl Bridge for Option<String> {
+    const NAME: &'static str = "a str or None";
+    fn from_py(v: &Bound<'_, PyAny>) -> PyResult<Self> {
+        if v.is_none() { Ok(None) } else { Ok(Some(v.extract::<String>()?)) }
+    }
+    fn to_py(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        Ok(match self {
+            Some(s) => PyString::new(py, s).into_any().unbind(),
+            None => py.None(),
+        })
+    }
+}
+
 impl Bridge for bool {
     const NAME: &'static str = "a bool";
     fn from_py(v: &Bound<'_, PyAny>) -> PyResult<Self> {
