@@ -623,6 +623,7 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 - `pub fn width(mut self, width: f64) -> Self`: Initial width in points (default 120). The last column then grows to fill the table's width, and narrows when the window is narrower than the columns.
 - `pub fn min_width(mut self, min_width: f64) -> Self`: Smallest width the user can drag the column to (default 40), and, for the last column, the narrowest it gets in a narrow window.
 - `pub fn decimals(mut self, decimals: usize) -> Self`: Decimal places shown for a number column (default 0).
+- `pub fn grouped(mut self) -> Self`: Groups a number column's digits as the user's region does: 1,234,567 in the US, 1.234.567 in Germany, 12,34,567 in India. Off by default, as a column of years or ids would read 2,026. Sorting is by the number, unchanged; ⌘C copies what's shown, grouped.
 - `pub fn editable(mut self, editable: bool) -> Self`: Lets the user edit this column's text or number cells (double-click, or Return on the selected row's cell). Finishing an edit (Return, Tab or a click elsewhere; not Escape) is reported to `Table::on_edit`; the model doesn't change the row: apply it with `TableModel::update_row`. No effect on checkbox columns.
 - `pub fn sortable(mut self, sortable: bool) -> Self`: Whether a header click sorts by this column (default true).
 

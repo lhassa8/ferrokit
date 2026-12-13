@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Added: `Column::grouped`**, digits grouped as the user's region writes them in a number column: 1,234,567 in the US, 1.234.567 in Germany, 12,34,567 in India. Off by default (a column of years or ids would read 2,026). Sorting stays numeric; ⌘C copies what's shown.
+
 ## 0.17.1 (2026-12-12): the App Store doctor
 
 - **Added: `cargo ferrokit doctor --app-store`**, a check of everything the Mac App Store needs before `bundle --app-store`, with how to set up each missing piece: the settings (sandbox, category, a bundle id of your own, a version of one to three numbers, a 1024-pixel icon, the encryption question), the Apple Distribution and Mac Installer Distribution certificates in your keychain (found by the setting's name as codesign finds them, or suggested when unset; expired ones, the wrong kind and two teams named), the provisioning profile and each extension's (for macOS, an App Store one rather than a development or Developer ID one, for this bundle id, not expired, listing the signing certificate), the Rust targets and Transporter. It exits with an error until nothing is left to fix. `bundle --app-store`'s own errors point to it.

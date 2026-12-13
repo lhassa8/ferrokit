@@ -110,6 +110,23 @@ fk.later(lambda: fk.later(step))
     assert r["failures"] == []
 
 
+def test_floats_group_their_digits_and_whole_numbers_dont():
+    r = run_app('''
+import pyarrow as pa
+data = pa.table({"id": [1234567], "amount": [1234567.25], "raw": [1234567.25], "count": [1234567]})
+view = fk.table(data, columns=[fk.column("id"), fk.column("amount"), fk.column("raw", grouped=False),
+                               fk.column("count", grouped=True)])
+''', '''
+done(row=testing.table_row(0))
+''')
+    ident, amount, raw, count = r["row"]
+    sep = amount[1]
+    assert ident == "1234567" and not sep.isdigit()
+    assert amount.startswith(f"1{sep}234{sep}567") and amount.endswith("25")
+    assert raw.startswith("1234567") and count == f"1{sep}234{sep}567"
+    assert r["failures"] == []
+
+
 def test_a_tables_icon_buttons_cell_focus_and_dropped_links():
     r = run_app('''
 import pyarrow as pa

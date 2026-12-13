@@ -50,7 +50,8 @@ pub enum Value {
 #[derive(Debug, Clone, PartialEq)]
 enum Kind {
     Text,
-    Number { decimals: usize },
+    /// `grouped`: digits grouped as the user's region does (1,234,567).
+    Number { decimals: usize, grouped: bool },
     Check,
     /// A bar from 0 to 1 (the value is a number).
     Progress,
@@ -156,7 +157,7 @@ impl<T> Column<T> {
     /// A right-aligned number column, sorted numerically. `f64::NAN` is no
     /// value (a database's NULL, say): shown as nothing.
     pub fn number(id: &str, title: &str, value: impl Fn(&T) -> f64 + 'static) -> Self {
-        Self::new(id, title, Kind::Number { decimals: 0 }, Box::new(move |row| Value::Number(value(row))))
+        Self::new(id, title, Kind::Number { decimals: 0, grouped: false }, Box::new(move |row| Value::Number(value(row))))
     }
 
     /// A checkbox column. Clicking a checkbox is reported to `Table::on_toggle`;
@@ -269,8 +270,19 @@ impl<T> Column<T> {
 
     /// Decimal places shown for a number column (default 0).
     pub fn decimals(mut self, decimals: usize) -> Self {
-        if let Kind::Number { .. } = self.kind {
-            self.kind = Kind::Number { decimals };
+        if let Kind::Number { grouped, .. } = self.kind {
+            self.kind = Kind::Number { decimals, grouped };
+        }
+        self
+    }
+
+    /// Groups a number column's digits as the user's region does: 1,234,567
+    /// in the US, 1.234.567 in Germany, 12,34,567 in India. Off by default,
+    /// as a column of years or ids would read 2,026. Sorting is by the
+    /// number, unchanged; ⌘C copies what's shown, grouped.
+    pub fn grouped(mut self) -> Self {
+        if let Kind::Number { decimals, .. } = self.kind {
+            self.kind = Kind::Number { decimals, grouped: true };
         }
         self
     }
@@ -298,8 +310,7 @@ fn display(kind: &Kind, value: &Value) -> String {
         (Kind::Date { time, short, .. }, Value::Number(n)) => format_date(*n, *time, *short),
         // NaN is no value (a database's NULL): shown as nothing.
         (Kind::Number { .. }, Value::Number(n)) if n.is_nan() => String::new(),
-        (Kind::Number { decimals: 0 }, Value::Number(n)) => format!("{n:.0}"),
-        (Kind::Number { decimals }, Value::Number(n)) => format!("{n:.decimals$}").replacen('.', &decimal_separator(), 1),
+        (Kind::Number { decimals, grouped }, Value::Number(n)) => format_number(*n, *decimals, *grouped),
         (_, Value::Number(n)) => n.to_string(),
         (_, Value::Bool(b)) => if *b { "Yes".into() } else { "No".into() },
     }
@@ -317,9 +328,72 @@ thread_local! {
 }
 
 /// The user's region's decimal separator: number columns show 78,4 in
-/// Germany. (No grouping: a column of years or ids would read 2,026.)
+/// Germany. (Grouping is `Column::grouped`'s: a column of years or ids
+/// would read 2,026.)
 fn decimal_separator() -> String {
     DECIMAL.with_borrow_mut(|d| d.get_or_insert_with(|| objc2_foundation::NSLocale::currentLocale().decimalSeparator().to_string()).clone())
+}
+
+thread_local! {
+    /// The user's grouping: separator, first group's size, later groups' size.
+    static GROUPING: UiCell<Option<(String, usize, usize)>> = const { UiCell::new(None) };
+}
+
+/// The user's region's digit grouping: ("," 3, 3) in the US, (".", 3, 3)
+/// in Germany, (",", 3, 2) in India.
+fn grouping() -> (String, usize, usize) {
+    GROUPING.with_borrow_mut(|g| {
+        g.get_or_insert_with(|| {
+            let f = objc2_foundation::NSNumberFormatter::new();
+            f.setLocale(Some(&objc2_foundation::NSLocale::currentLocale()));
+            f.setNumberStyle(objc2_foundation::NSNumberFormatterStyle::DecimalStyle);
+            let separator = f.groupingSeparator().to_string();
+            let first = f.groupingSize().max(1);
+            let later = match f.secondaryGroupingSize() {
+                0 => first,
+                n => n,
+            };
+            (separator, first, later)
+        })
+        .clone()
+    })
+}
+
+/// `n` with `decimals` decimals and the user's decimal separator; with
+/// `grouped`, its whole part grouped as the user's region groups digits.
+fn format_number(n: f64, decimals: usize, grouped: bool) -> String {
+    let text = format!("{n:.decimals$}");
+    let (whole, fraction) = text.split_once('.').map_or((text.as_str(), None), |(w, f)| (w, Some(f)));
+    let (sign, digits) = whole.strip_prefix('-').map_or(("", whole), |d| ("-", d));
+    let whole = if grouped && digits.bytes().all(|b| b.is_ascii_digit()) {
+        let (separator, first, later) = grouping();
+        group_digits(digits, &separator, first, later)
+    } else {
+        digits.to_string()
+    };
+    match fraction {
+        Some(f) => format!("{sign}{whole}{}{f}", decimal_separator()),
+        None => format!("{sign}{whole}"),
+    }
+}
+
+/// `digits` with `separator` between groups: the last `first` digits, then
+/// groups of `later` (3 and 3 in most regions; 3 and 2 in India).
+fn group_digits(digits: &str, separator: &str, first: usize, later: usize) -> String {
+    if digits.len() <= first {
+        return digits.to_string();
+    }
+    let (head, tail) = digits.split_at(digits.len() - first);
+    let mut groups = vec![tail];
+    let mut rest = head;
+    while rest.len() > later {
+        let (h, t) = rest.split_at(rest.len() - later);
+        groups.push(t);
+        rest = h;
+    }
+    groups.push(rest);
+    groups.reverse();
+    groups.join(separator)
 }
 
 /// `secs` since 1970 in the user's date format, relative where it can be
@@ -2383,9 +2457,20 @@ mod number_cells {
 
     #[test]
     fn nan_is_no_value() {
-        assert_eq!(display(&Kind::Number { decimals: 2 }, &Value::Number(f64::NAN)), "");
+        assert_eq!(display(&Kind::Number { decimals: 2, grouped: false }, &Value::Number(f64::NAN)), "");
         // The region's decimal separator (78,4 in Germany), no grouping.
-        assert_eq!(display(&Kind::Number { decimals: 2 }, &Value::Number(1.5)), format!("1{}50", decimal_separator()));
-        assert_eq!(display(&Kind::Number { decimals: 0 }, &Value::Number(2026.0)), "2026");
+        assert_eq!(display(&Kind::Number { decimals: 2, grouped: false }, &Value::Number(1.5)), format!("1{}50", decimal_separator()));
+        assert_eq!(display(&Kind::Number { decimals: 0, grouped: false }, &Value::Number(2026.0)), "2026");
+        // Grouped: the region's separator and group sizes; the sign and
+        // the decimals stay as they were.
+        let (sep, ..) = grouping();
+        let grouped = |n: f64, d: usize| display(&Kind::Number { decimals: d, grouped: true }, &Value::Number(n));
+        assert_eq!(grouped(1_234_567.0, 0), format!("1{sep}234{sep}567"));
+        assert_eq!(grouped(-1_234.5, 2), format!("-1{sep}234{}50", decimal_separator()));
+        assert_eq!(grouped(999.0, 0), "999");
+        assert_eq!(grouped(f64::NAN, 0), "");
+        assert_eq!(group_digits("1234567", ",", 3, 2), "12,34,567");
+        assert_eq!(group_digits("1234567", ".", 3, 3), "1.234.567");
+        assert_eq!(group_digits("123", ",", 3, 3), "123");
     }
 }

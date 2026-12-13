@@ -235,13 +235,16 @@ class Column:
 
 
 def column(name: str, title: str | None = None, *, kind: _ColumnKind | None = None, width: float | None = None,
-           min_width: float | None = None, decimals: int | None = None, fit: bool | None = None,
+           min_width: float | None = None, decimals: int | None = None, grouped: bool | None = None,
+           fit: bool | None = None,
            editable: bool = False, sortable: bool = True, with_time: bool | None = None, short_dates: bool = True,
            none_text: str | None = None, style: Callable[[int], _CellStyle | None] | None = None,
            icon: Callable[[int], str | None] | None = None, icon_action: str | None = None) -> Column:
     """How `table` shows the data's column `name`: its title, kind (from the
     data's type by default: numbers right-aligned, booleans as checkboxes,
-    dates), width, decimals, whether cells are editable. `style(row)` and
+    dates), width, decimals, `grouped` digits as the user's region writes
+    them (1,234,567; on for floats by default, off for whole numbers, as ids
+    and years would read 2,026), whether cells are editable. `style(row)` and
     `icon(row)` (an SF Symbol) style a row's cell. With `icon_action` (what
     VoiceOver says for it, "Open"), the icon is a button that calls the
     table's `on_icon_click(row, column)` instead of selecting the row."""

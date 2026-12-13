@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Number columns group their digits as the user's region does
+  (1,234,567): floats by default, whole numbers only with
+  `fk.column(grouped=True)` (ids and years would read 2,026);
+  `grouped=False` turns it off. `fk.show(df)` shows a frame's amounts
+  grouped.
 - Tables: `fk.column(icon_action=...)` makes a cell's icon a button,
   reported to the table's new `on_icon_click(row, column)`; `cell_focus`
   focuses one column as a spreadsheet does (a `Signal` of the column's

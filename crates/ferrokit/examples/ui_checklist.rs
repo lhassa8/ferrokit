@@ -1096,6 +1096,26 @@ fn table_icon_checks() {
         ferrokit::close_window(&sw);
         check("date-short", !short.is_empty() && short.len() < long.len() && !short.contains("Sep") && short.contains("20"), format!("{long:?} → {short:?}"));
         ferrokit::close_window(&dw);
+        // Grouped digits: the region's separator in the shown text only;
+        // sorting stays numeric (10,000 after 9,000).
+        let numbers = Rc::new(TableModel::new(vec![
+            Column::number("plain", "Plain", |n: &f64| *n),
+            Column::number("grouped", "Grouped", |n: &f64| *n).decimals(1).grouped(),
+        ]));
+        let nw = open(Window::new("Grouped").size(320.0, 140.0).view(table(&numbers)));
+        numbers.set_rows(vec![1_234_567.25, 9_000.0, 10_000.0]);
+        numbers.set_sort(Some(ferrokit::Sort { column: "grouped".into(), ascending: true }));
+        let ntv = numbers.table_view();
+        let cell = |c: isize, r: isize| ntv.viewAtColumn_row_makeIfNecessary(c, r, true).and_then(|v| v.clone().downcast::<objc2_app_kit::NSTextField>().ok().map(|f| f.stringValue().to_string()).or_else(|| v.downcast::<objc2_app_kit::NSTableCellView>().ok().and_then(|c| unsafe { c.textField() }).map(|f| f.stringValue().to_string()))).unwrap_or_default();
+        let sep = objc2_foundation::NSLocale::currentLocale().groupingSeparator().to_string();
+        let (plain, grouped) = (cell(0, 2), cell(1, 2));
+        let order: Vec<String> = (0..3).map(|r| cell(0, r)).collect();
+        check(
+            "table-grouped-digits",
+            plain == "1234567" && grouped.starts_with(&format!("1{sep}234{sep}567")) && order == ["9000", "10000", "1234567"],
+            format!("plain {plain:?}, grouped {grouped:?} (separator {sep:?}); sorted by the grouped column: {order:?}"),
+        );
+        ferrokit::close_window(&nw);
     }
     // A fitted column over a million rows: sized from a sample, quickly
     // (formatting every value took seconds per column).

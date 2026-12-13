@@ -161,6 +161,7 @@ pub(crate) struct PyColumn {
     width: Option<f64>,
     min_width: Option<f64>,
     decimals: Option<usize>,
+    grouped: Option<bool>,
     fit: Option<bool>,
     editable: bool,
     sortable: bool,
@@ -181,6 +182,7 @@ impl PyColumn {
             width: self.width,
             min_width: self.min_width,
             decimals: self.decimals,
+            grouped: self.grouped,
             fit: self.fit,
             editable: self.editable,
             sortable: self.sortable,
@@ -196,7 +198,9 @@ impl PyColumn {
 
 /// How a table shows the data frame's column `name`: its `title`, its
 /// `kind` ("text", "number", "check", "progress" or "date"; from the
-/// data's type unless given), `width`, `min_width`, `decimals`, `fit` (to
+/// data's type unless given), `width`, `min_width`, `decimals`, `grouped`
+/// (digits grouped as the user's region does, 1,234,567; floats are by
+/// default, whole numbers aren't, as ids and years would read 2,026), `fit` (to
 /// its content), `editable`, `sortable`; for dates, `with_time`,
 /// `short_dates` and `none_text`. `style(row)` returns a dict (`color`,
 /// `background`, `italic`, `strikethrough`) and `icon(row)` an SF Symbol
@@ -204,7 +208,7 @@ impl PyColumn {
 /// `icon_action` (what VoiceOver says for it, "Open"), the icon is a
 /// button: clicking it calls the table's `on_icon_click(row, column)`.
 #[pyfunction]
-#[pyo3(signature = (name, title=None, *, kind=None, width=None, min_width=None, decimals=None, fit=None, editable=false, sortable=true, with_time=None, short_dates=true, none_text=None, style=None, icon=None, icon_action=None))]
+#[pyo3(signature = (name, title=None, *, kind=None, width=None, min_width=None, decimals=None, grouped=None, fit=None, editable=false, sortable=true, with_time=None, short_dates=true, none_text=None, style=None, icon=None, icon_action=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn column(
     name: String,
@@ -213,6 +217,7 @@ pub(crate) fn column(
     width: Option<f64>,
     min_width: Option<f64>,
     decimals: Option<usize>,
+    grouped: Option<bool>,
     fit: Option<bool>,
     editable: bool,
     sortable: bool,
@@ -229,7 +234,7 @@ pub(crate) fn column(
     if icon_action.is_some() && icon.is_none() {
         return Err(PyValueError::new_err("icon_action makes the column's icon a button: give the column an icon too"));
     }
-    Ok(PyColumn { name, title, kind, width, min_width, decimals, fit, editable, sortable, with_time, short_dates, none_text, style, icon, icon_action })
+    Ok(PyColumn { name, title, kind, width, min_width, decimals, grouped, fit, editable, sortable, with_time, short_dates, none_text, style, icon, icon_action })
 }
 
 type Specs = Rc<Vec<PyColumn>>;
@@ -327,7 +332,8 @@ pub(crate) fn columns(shared: &Shared, specs: &Option<Specs>) -> PyResult<Vec<fk
         let mut c = match kind {
             "number" => {
                 let float = matches!(dt, DataType::Float16 | DataType::Float32 | DataType::Float64 | DataType::Decimal128(..));
-                fk::Column::number(name, &title, move |&r| number(&d.borrow(), i, r as usize)).decimals(spec.and_then(|s| s.decimals).unwrap_or(if float { 2 } else { 0 }))
+                let c = fk::Column::number(name, &title, move |&r| number(&d.borrow(), i, r as usize)).decimals(spec.and_then(|s| s.decimals).unwrap_or(if float { 2 } else { 0 }));
+                if spec.and_then(|s| s.grouped).unwrap_or(float) { c.grouped() } else { c }
             }
             "check" => fk::Column::check(name, &title, move |&r| truthy(&d.borrow(), i, r as usize)),
             "progress" => fk::Column::progress(name, &title, move |&r| number(&d.borrow(), i, r as usize)),
