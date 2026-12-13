@@ -1,6 +1,6 @@
 # Changelog: Ferrokit for Python
 
-## Unreleased
+## 0.1.0a4 (2026-12-13)
 
 - Number columns group their digits as the user's region does
   (1,234,567): floats by default, whole numbers only with
