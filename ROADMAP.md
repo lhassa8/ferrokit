@@ -4,8 +4,9 @@ Where Ferrokit is going, roughly in order. It changes as people tell us what the
 
 ## Now
 
-Ferrokit is at 0.17.0, with the API proposed for 1.0 (settled in 0.15; later releases mostly add to it). What each release brought is in the [CHANGELOG](CHANGELOG.md). What's being worked on:
+Ferrokit is at 0.17.1, with the API proposed for 1.0 (settled in 0.15; later releases mostly add to it). What each release brought is in the [CHANGELOG](CHANGELOG.md). What's being worked on:
 
+- **Released in 0.17.1:** `cargo ferrokit doctor --app-store`, which checks the Mac App Store setup and says how to fix each gap.
 - **Released in 0.17.0:** Shortcuts actions described in Rust (App Intents) and Spotlight (the `spotlight` feature).
 - **The SwiftUI bridge**, being designed in [#7](https://github.com/lhassa8/ferrokit/issues/7): a SwiftUI view needs one line naming it, instead of hand-written glue.
 - **What agents found building apps in trials:** a toolbar button that shows an on/off state, a collapsed split pane that comes back at its old width, thousands grouping in number columns.

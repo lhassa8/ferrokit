@@ -1,6 +1,6 @@
 # Changelog: Ferrokit for Python
 
-## Unreleased
+## 0.1.0a3 (2026-12-12)
 
 - `ferrokit doctor --app-store`: checks everything the Mac App Store needs
   before `ferrokit bundle --app-store`, and says how to set up each missing
@@ -8,6 +8,12 @@
   provisioning profile (its kind, bundle id, expiry and certificate) and
   Transporter. It fails until nothing is left to fix, as `cargo ferrokit
   doctor --app-store` does for Rust apps.
+- `ferrokit new --path .` works in a folder that holds only a venv (or
+  hidden files); another folder with files in it is refused with a reason.
+- `ferrokit check` shows the app's output as it runs, and on a timeout
+  names the last self-check that reported.
+- A sidebar's headings no longer reach its `title`, `icon` and `badge`
+  functions, which see only the items.
 
 ## 0.1.0a2 (2026-12-11)
 
