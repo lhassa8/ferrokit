@@ -1321,9 +1321,8 @@ fn zip(app: &Path) -> Result<PathBuf> {
 
 /// What an App Store provisioning profile says: (application identifier,
 /// team identifier), from its entitlements as JSON.
-fn profile_ids(entitlements_json: &str) -> Result<(String, String)> {
-    let e: serde_json::Value = serde_json::from_str(entitlements_json).map_err(|e| format!("the profile's entitlements: {e}"))?;
-    let get = |keys: &[&str]| keys.iter().find_map(|k| e[*k].as_str().map(String::from));
+fn profile_ids(entitlement: impl Fn(&str) -> Option<String>) -> Result<(String, String)> {
+    let get = |keys: &[&str]| keys.iter().find_map(|k| entitlement(k));
     let app = get(&["com.apple.application-identifier", "application-identifier"]).ok_or("the profile names no application identifier")?;
     let team = get(&["com.apple.developer.team-identifier"]).or_else(|| app.split_once('.').map(|(t, _)| t.to_string())).ok_or("the profile names no team")?;
     Ok((app, team))
@@ -1388,46 +1387,42 @@ fn temp_path(what: &str, extension: &str) -> PathBuf {
 
 /// Reads a decoded profile's plist.
 fn profile_from_plist(plist: &Path) -> Result<Profile> {
+    // PlistBuddy reads the same on every macOS (plutil's `-extract … json`
+    // fails on macOS 15). Data prints as its bytes, dates in the local
+    // format, so those come as XML (`-x`).
     let file = plist.to_string_lossy();
-    let get = |key: &str, format: &str| output("plutil", &["-extract", key, format, "-o", "-", &file], None);
-    let (app, team) = profile_ids(&get("Entitlements", "json")?)?;
-    let platforms = serde_json::from_str(&get("Platform", "json").unwrap_or_default()).unwrap_or_default();
-    let kind = if get("ProvisionedDevices", "json").is_ok() {
+    let get = |path: &str, xml: bool| -> Option<Vec<u8>> {
+        let command = format!("Print :{path}");
+        let mut args = vec!["-c", &command, &*file];
+        if xml {
+            args.insert(0, "-x");
+        }
+        let out = std::process::Command::new("/usr/libexec/PlistBuddy").args(&args).output().ok()?;
+        let mut bytes = out.stdout;
+        // PlistBuddy ends what it prints with a newline.
+        if bytes.last() == Some(&b'\n') {
+            bytes.pop();
+        }
+        out.status.success().then_some(bytes)
+    };
+    let text = |path: &str| get(path, false).map(|b| String::from_utf8_lossy(&b).trim().to_string());
+    let (app, team) = profile_ids(|key| text(&format!("Entitlements:{key}")))?;
+    let platforms = (0..).map_while(|i| text(&format!("Platform:{i}"))).collect();
+    let kind = if get("ProvisionedDevices", false).is_some() {
         ProfileKind::Development
-    } else if get("ProvisionsAllDevices", "raw").is_ok_and(|v| v.trim() == "true") {
+    } else if text("ProvisionsAllDevices").is_some_and(|v| v == "true") {
         ProfileKind::DeveloperId
     } else {
         ProfileKind::AppStore
     };
-    let mut certificates = Vec::new();
-    while let Ok(encoded) = get(&format!("DeveloperCertificates.{}", certificates.len()), "raw") {
-        certificates.push(sha1(&base64_decode(encoded.trim())?)?);
-    }
-    let text = |key: &str| get(key, "raw").map(|v| v.trim().to_string()).unwrap_or_default();
-    Ok(Profile { name: text("Name"), app, team, platforms, kind, expires: text("ExpirationDate"), certificates })
-}
-
-/// Standard base64 (as plutil prints data).
-fn base64_decode(text: &str) -> Result<Vec<u8>> {
-    let value = |c: u8| match c {
-        b'A'..=b'Z' => Some(c - b'A'),
-        b'a'..=b'z' => Some(c - b'a' + 26),
-        b'0'..=b'9' => Some(c - b'0' + 52),
-        b'+' => Some(62),
-        b'/' => Some(63),
-        _ => None,
-    };
-    let (mut bytes, mut bits, mut count) = (Vec::new(), 0u32, 0);
-    for c in text.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=') {
-        bits = bits << 6 | u32::from(value(c).ok_or("a certificate in the profile isn't base64")?);
-        count += 6;
-        if count >= 8 {
-            count -= 8;
-            bytes.push((bits >> count) as u8);
-            bits &= (1 << count) - 1;
-        }
-    }
-    Ok(bytes)
+    let certificates = (0..).map_while(|i| get(&format!("DeveloperCertificates:{i}"), false)).map(|der| sha1(&der)).collect::<Result<_>>()?;
+    let expires = get("ExpirationDate", true)
+        .and_then(|xml| {
+            let xml = String::from_utf8_lossy(&xml).into_owned();
+            Some(xml.split_once("<date>")?.1.split_once("</date>")?.0.to_string())
+        })
+        .unwrap_or_default();
+    Ok(Profile { name: text("Name").unwrap_or_default(), app, team, platforms, kind, expires, certificates })
 }
 
 /// The SHA-1 of `bytes`, in upper-case hex (as `security find-identity` shows).
@@ -2479,10 +2474,14 @@ mod tests {
     #[test]
     fn profile_identifiers() {
         let mac = r#"{"com.apple.application-identifier":"ABCDE12345.com.example.notes","com.apple.developer.team-identifier":"ABCDE12345","keychain-access-groups":["ABCDE12345.*"]}"#;
-        assert_eq!(profile_ids(mac).unwrap(), ("ABCDE12345.com.example.notes".into(), "ABCDE12345".into()));
+        let ids = |json: &str| {
+            let v: serde_json::Value = serde_json::from_str(json).unwrap();
+            profile_ids(|k| v[k].as_str().map(String::from))
+        };
+        assert_eq!(ids(mac).unwrap(), ("ABCDE12345.com.example.notes".into(), "ABCDE12345".into()));
         let ios = r#"{"application-identifier":"ABCDE12345.com.example.notes"}"#;
-        assert_eq!(profile_ids(ios).unwrap().1, "ABCDE12345");
-        assert!(profile_ids("{}").is_err());
+        assert_eq!(ids(ios).unwrap().1, "ABCDE12345");
+        assert!(ids("{}").is_err());
     }
 
     #[test]
@@ -2642,7 +2641,6 @@ mod tests {
 
     #[test]
     fn profiles_read_from_their_plist() {
-        assert_eq!(base64_decode("aGVsbG8=").unwrap(), b"hello");
         let plist = |extra: &str| {
             format!(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\n<key>Name</key><string>Notes Store</string>\n<key>ExpirationDate</key><date>2027-11-08T18:03:49Z</date>\n<key>Platform</key><array><string>OSX</string></array>\n<key>DeveloperCertificates</key><array><data>aGVsbG8=</data></array>\n<key>Entitlements</key><dict><key>com.apple.application-identifier</key><string>TEAM123456.com.ann.notes</string><key>com.apple.developer.team-identifier</key><string>TEAM123456</string></dict>\n{extra}</dict></plist>\n"
