@@ -46,6 +46,7 @@ ferrokit check --bundled        # the self-checks, in the bundled app
 ferrokit notarize               # with `sign` and `notary-profile` set
 ferrokit bundle --notarize      # all of it: bundle, check the bundle, notarise
 ferrokit appcast                # add the bundled release to the Sparkle feed in updates/
+ferrokit doctor --app-store     # what the Mac App Store needs that isn't set up yet, and how
 ferrokit bundle --app-store     # universal, sandboxed, in a .pkg for App Store Connect
 ```
 

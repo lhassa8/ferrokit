@@ -27,6 +27,7 @@ cd my-app && cargo ferrokit run
 | `bundle [--universal] [--zip]` | A signed `.app` with the hardened runtime (ad hoc, or your Developer ID). |
 | `notarize [--dry-run]` | Developer ID signing, Apple's notary service, stapling, a zip to share. |
 | `appcast [--key-file <file>]` | Updates through Sparkle: zips the bundled app into `updates/` and writes the feed (Sparkle's `generate_appcast`), ready to upload. |
+| `doctor --app-store` | Checks what the Mac App Store needs (settings, the two certificates in your keychain, the provisioning profile, Rust targets, Transporter) and says how to set up each missing piece. |
 | `bundle --app-store [--build <n>] [--dry-run]` | For the Mac App Store: universal, sandboxed, the provisioning profile embedded, Apple Distribution signing, a signed `.pkg` for Transporter. |
 
 Settings live in the app's `Cargo.toml`:

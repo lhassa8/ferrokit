@@ -5,6 +5,7 @@
     ferrokit check [--bundled]
     ferrokit bundle [--sign IDENTITY] [--wheel PATH] [--notarize]
     ferrokit bundle --app-store [--build NUMBER] [--dry-run] [--wheel PATH]
+    ferrokit doctor --app-store
     ferrokit notarize
     ferrokit appcast [--key-file FILE] [--out DIR]
 
@@ -16,13 +17,17 @@ Briefcase themselves.
 from __future__ import annotations
 
 import argparse
+import datetime
+import hashlib
 import os
 import re
 import shutil
 import subprocess
 import sys
 import threading
+import textwrap
 import tomllib
+from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 from typing import Any, NoReturn
@@ -428,7 +433,8 @@ class Store:
             value = s.get(key)
             if value:
                 return str(value)
-            message = f"the Mac App Store needs {what}: set `{key}` in [tool.ferrokit]"
+            message = (f"the Mac App Store needs {what}: set `{key}` in [tool.ferrokit] "
+                       "(`ferrokit doctor --app-store` lists all that's missing, and how to set it up)")
             if not dry_run:
                 fail(message)
             self.notes.append(message)
@@ -791,6 +797,271 @@ def appcast(project: Project, key_file: str | None, out: str | None) -> Path:
 
 # ---- the command line ----
 
+# ---- doctor ----
+
+@dataclass
+class Identity:
+    """A signing identity in the keychain (`security find-identity`)."""
+    sha1: str
+    name: str
+    valid: bool  # not expired, revoked or untrusted
+
+    @property
+    def team(self) -> str | None:
+        """The team in the name's last parentheses (`… (2L8KW7JVKW)`)."""
+        m = re.search(r"\(([^()]*)\)$", self.name)
+        return m.group(1) if m else None
+
+
+def parse_identities(text: str) -> list[Identity]:
+    """The identities in `security find-identity`'s output, each once.
+    Without -v it lists the invalid ones too, with the reason after the
+    name."""
+    found: dict[str, Identity] = {}
+    for m in re.finditer(r'^\s*\d+\) ([0-9A-Fa-f]{40}) "(.*)"(.*)$', text, re.M):
+        sha1, name, after = m.group(1).upper(), m.group(2), m.group(3)
+        valid = not after.strip()
+        if sha1 in found:
+            found[sha1].valid &= valid
+        else:
+            found[sha1] = Identity(sha1, name, valid)
+    return list(found.values())
+
+
+@dataclass(frozen=True)
+class CertKind:
+    """One of the two certificates the Mac App Store needs."""
+    prefixes: tuple[str, ...]
+    key: str
+    title: str  # its name in Xcode's Manage Certificates and on developer.apple.com
+
+    def has(self, i: Identity) -> bool:
+        return i.name.startswith(self.prefixes)
+
+    def how_to_make(self) -> str:
+        return (f"make one in Xcode ▸ Settings ▸ Accounts ▸ your team ▸ Manage Certificates ▸ + ▸ {self.title}, "
+                "or at https://developer.apple.com/account/resources/certificates/add (both need a paid Apple "
+                "Developer Program membership: https://developer.apple.com/programs/)")
+
+
+DISTRIBUTION = CertKind(("Apple Distribution:", "3rd Party Mac Developer Application:"), "app-store-sign",
+                        "Apple Distribution")
+INSTALLER = CertKind(("3rd Party Mac Developer Installer:", "Mac Installer Distribution:"), "installer-sign",
+                     "Mac Installer Distribution")
+
+Line = tuple[str, str]  # ("ok" | "fix" | "note", text)
+Section = tuple[str, list[Line]]
+
+
+def certificate_line(kind: CertKind, wanted: str | None, ids: list[Identity]) -> tuple[Line, Identity | None]:
+    """The identity a setting names, the way codesign finds it (a SHA-1 or a
+    part of the name), checked for its kind; or, with no setting, the one to
+    set."""
+    key = kind.key
+    have = [i for i in ids if i.valid and kind.has(i)]
+    if not wanted:
+        if not have:
+            # A first-timer's keychain often has the other kinds: say what they're for.
+            others = list(dict.fromkeys(i.name.split(":")[0] for i in ids if i.valid and ":" in i.name))
+            aside = ""
+            if len(others) == 1:
+                aside = f" (the {others[0]} one you have doesn't work for the store)"
+            elif others:
+                aside = f" (the {', '.join(others[:-1])} and {others[-1]} ones you have don't work for the store)"
+            return ("fix", f"no {kind.title} certificate in your keychain{aside}: {kind.how_to_make()}; "
+                           f"then set `{key}` to its name"), None
+        if len(have) == 1:
+            return ("fix", f'`{key}` isn\'t set: your keychain has "{have[0].name}", so set {key} = "{have[0].name}"'), None
+        return ("fix", f"`{key}` isn't set: set it to one of {', '.join(repr(i.name) for i in have)}"), None
+    matches = [i for i in ids if i.sha1.lower() == wanted.lower() or wanted in i.name]
+    valid = [i for i in matches if i.valid]
+    if len(valid) == 1 and kind.has(valid[0]):
+        return ("ok", f'{key}: "{valid[0].name}"'), valid[0]
+    if len(valid) == 1:
+        return ("fix", f'{key} is "{valid[0].name}", which isn\'t a Mac App Store certificate: it needs an '
+                       f"{kind.title} one; {kind.how_to_make()}"), None
+    if len(valid) > 1:
+        return ("fix", f'{key} "{wanted}" matches {len(valid)} certificates: give one\'s full name'), None
+    if matches:
+        return ("fix", f'{key}: "{matches[0].name}" is in your keychain but has expired or was revoked: '
+                       f"{kind.how_to_make()}"), None
+    instead = f"your keychain has {', '.join(chr(34) + i.name + chr(34) for i in have)}" if have else kind.how_to_make()
+    return ("fix", f'{key}: no certificate "{wanted}" in your keychain; {instead}'), None
+
+
+@dataclass
+class Profile:
+    """A provisioning profile, as `doctor` reads it."""
+    name: str
+    app: str  # TEAM.bundle.id
+    team: str
+    platforms: list[str]
+    kind: str  # "app-store", "development" or "developer-id"
+    expires: datetime.datetime | None  # in UTC
+    certificates: list[str]  # the SHA-1 of each certificate it lets sign, upper case
+
+
+def profile_from_plist(data: dict[str, Any]) -> Profile:
+    entitlements = data.get("Entitlements", {})
+    app = entitlements.get("com.apple.application-identifier") or entitlements.get("application-identifier", "")
+    team = entitlements.get("com.apple.developer.team-identifier") or app.split(".", 1)[0]
+    kind = ("development" if "ProvisionedDevices" in data
+            else "developer-id" if data.get("ProvisionsAllDevices") else "app-store")
+    return Profile(data.get("Name", ""), app, team, list(data.get("Platform", [])), kind, data.get("ExpirationDate"),
+                   [hashlib.sha1(c).hexdigest().upper() for c in data.get("DeveloperCertificates", [])])
+
+
+def decode_profile(path: Path) -> Profile:
+    """Decodes a provisioning profile (doesn't need the keychain)."""
+    import plistlib
+    decoded = subprocess.run(["security", "cms", "-D", "-i", str(path)], capture_output=True)
+    if decoded.returncode != 0:
+        fail(f"{path} isn't a provisioning profile")
+    return profile_from_plist(plistlib.loads(decoded.stdout))
+
+
+@dataclass
+class Found:
+    """What `doctor` found outside the project."""
+    identities: list[Identity]
+    profile: Profile | str | None = None  # read, or why it couldn't be
+    icon_width: int | None = None
+    transporter: bool = False
+    now: datetime.datetime = field(default_factory=lambda: datetime.datetime.now(datetime.UTC).replace(tzinfo=None))
+
+
+def profile_lines(bundle_id: str, path: Path | None, found: Found, signer: Identity | None) -> list[Line]:
+    if path is None:
+        return [("fix", f"`provisioning-profile` isn't set: register the bundle id {bundle_id} "
+                        "(https://developer.apple.com/account/resources/identifiers/add/bundleId), make a profile for "
+                        "it (https://developer.apple.com/account/resources/profiles/add ▸ Distribution ▸ Mac App Store "
+                        "Connect), download it next to pyproject.toml and set provisioning-profile = "
+                        '"<its file>.provisionprofile"')]
+    profile = found.profile
+    if profile is None:
+        return [("fix", f"{path} isn't there")]
+    if isinstance(profile, str):
+        return [("fix", profile)]
+    lines: list[Line] = []
+    day = profile.expires.date().isoformat() if profile.expires else "?"
+    if profile.expires and profile.expires <= found.now:
+        lines.append(("fix", f'{path.name} ("{profile.name}") expired on {day}: make a new one at '
+                             "https://developer.apple.com/account/resources/profiles/list"))
+    else:
+        lines.append(("ok", f'{path.name}: "{profile.name}", for {profile.app}, until {day}'))
+    if profile.platforms and "OSX" not in profile.platforms:
+        lines.append(("fix", f"it's a profile for {', '.join(profile.platforms)}, not macOS: make a Mac one"))
+    if profile.kind == "development":
+        lines.append(("fix", "it's a development profile: the store needs a Distribution ▸ Mac App Store Connect one"))
+    elif profile.kind == "developer-id":
+        lines.append(("fix", "it's a Developer ID profile (for apps you share yourself): the store needs a "
+                             "Distribution ▸ Mac App Store Connect one"))
+    expected = f"{profile.team}.{bundle_id}"
+    if profile.app != expected:
+        lines.append(("fix", f"it's for {profile.app}, but this app is {expected}: make a profile for {bundle_id} "
+                             "(or fix `id`)"))
+    if signer and signer.sha1 in profile.certificates:
+        lines.append(("ok", f'it lets "{signer.name}" sign'))
+    elif signer:
+        lines.append(("fix", f'it doesn\'t list the certificate "{signer.name}": edit the profile at '
+                             "https://developer.apple.com/account/resources/profiles/list, tick that certificate, "
+                             "and download it again"))
+    else:
+        lines.append(("note", "which certificate it allows is checked once app-store-sign is found"))
+    return lines
+
+
+def doctor_report(project: Project, found: Found) -> list[Section]:
+    """The whole report, from the project's settings and what was found."""
+    s = project.settings
+    settings: list[Line] = []
+    settings.append(("ok", "the App Sandbox is on") if s.get("sandbox") else
+                    ("fix", "the App Sandbox is off: set `sandbox = true` (the store takes only sandboxed apps), "
+                            "then run the app and check that opening and saving files still works"))
+    settings.append(("ok", f"category {s['category']}") if s.get("category") else
+                    ("fix", 'no category: set `category = "public.app-category.…"` (the list: https://developer.apple'
+                            ".com/documentation/bundleresources/information-property-list/lsapplicationcategorytype)"))
+    settings.append(("fix", f"the bundle id {project.id} is the template's: set `id` to your own (com.yourname.app); "
+                            "it can't change after the first upload") if project.id.startswith("com.example.") else
+                    ("ok", f"bundle id {project.id}"))
+    version = str(project.project.get("version", "0.1.0"))
+    settings.append(("ok", f"version {version}") if re.fullmatch(r"\d+(\.\d+){0,2}", version) else
+                    ("fix", f"version {version}: the store takes one to three numbers (1.0 or 1.2.3), with no "
+                            "pre-release part: change `version` in [project]"))
+    icon = (project.root / s["icon"]) if s.get("icon") else None
+    if icon is None:
+        settings.append(("fix", "no icon: set `icon` (a 1024-pixel PNG or an .icns); the store needs one"))
+    elif not icon.exists():
+        settings.append(("fix", f"the icon {icon} isn't there"))
+    elif found.icon_width is not None and found.icon_width < 1024:
+        settings.append(("fix", f"the icon {icon} is {found.icon_width} pixels wide: the store needs 1024"))
+    else:
+        settings.append(("ok", f"icon {icon.name}"))
+    settings.append(("note", "App Store Connect asks about encryption (export compliance) for each build: if the app "
+                             "uses none beyond Apple's own (HTTPS included), the answer is no"))
+    dist_line, signer = certificate_line(DISTRIBUTION, s.get("app-store-sign"), found.identities)
+    installer_line, installer = certificate_line(INSTALLER, s.get("installer-sign"), found.identities)
+    certificates = [dist_line, installer_line]
+    if signer and installer and signer.team and installer.team and signer.team != installer.team:
+        certificates.append(("fix", f"the two certificates are for different teams ({signer.team} and "
+                                    f"{installer.team}): use the same team's"))
+    path = (project.root / s["provisioning-profile"]).expanduser() if s.get("provisioning-profile") else None
+    tools: list[Line] = [("ok", "Transporter, to upload the package") if found.transporter else
+                         ("note", "Transporter uploads the package: get it from the Mac App Store "
+                                  "(https://apps.apple.com/app/transporter/id1450874784)")]
+    return [
+        ("Settings ([tool.ferrokit] in pyproject.toml)", settings),
+        ("Certificates (in your keychain)", certificates),
+        ("Provisioning profile", profile_lines(project.id, path, found, signer)),
+        ("Tools", tools),
+        ("In App Store Connect (not checked from here)", [
+            ("note", f"the app's record, with the bundle id {project.id}: https://appstoreconnect.apple.com/apps ▸ + "
+                     "▸ New App"),
+            ("note", "each upload needs a higher build number: ferrokit bundle --app-store --build <number>"),
+        ]),
+    ]
+
+
+def report_text(title: str, sections: list[Section]) -> str:
+    """The report as text: each section's lines marked ✓ (fine), ✗ (to fix)
+    or · (to know), wrapped."""
+    marks = {"ok": "✓", "fix": "✗", "note": "·"}
+    out = [title]
+    for heading, lines in sections:
+        out += ["", heading]
+        out += [textwrap.fill(text, 92, initial_indent=f"  {marks[mark]} ", subsequent_indent="    ",
+                              break_long_words=False, break_on_hyphens=False) for mark, text in lines]
+    return "\n".join(out) + "\n"
+
+
+def doctor(project: Project) -> int:
+    """`doctor --app-store`: checks what the Mac App Store needs, and says
+    how to set up what's missing. 1 if anything is."""
+    s = project.settings
+    keychain = subprocess.run(["security", "find-identity", "-p", "basic"], capture_output=True, text=True).stdout
+    found = Found(parse_identities(keychain), transporter=Path("/Applications/Transporter.app").exists())
+    if s.get("provisioning-profile"):
+        path = (project.root / s["provisioning-profile"]).expanduser()
+        if path.exists():
+            try:
+                found.profile = decode_profile(path)
+            except Fail as e:
+                found.profile = str(e)
+    if s.get("icon") and str(s["icon"]).endswith(".png") and (project.root / s["icon"]).exists():
+        out = subprocess.run(["sips", "-g", "pixelWidth", str(project.root / s["icon"])], capture_output=True, text=True)
+        width = out.stdout.split()[-1:] if out.returncode == 0 else []
+        found.icon_width = int(width[0]) if width and width[0].isdigit() else None
+    sections = doctor_report(project, found)
+    print(report_text(f"The Mac App Store setup for {project.name} ({project.id})", sections), end="", flush=True)
+    fixes = sum(1 for _, lines in sections for mark, _ in lines if mark == "fix")
+    if fixes:
+        print(f"\nferrokit: {fixes} thing{'' if fixes == 1 else 's'} to fix before `ferrokit bundle --app-store`",
+              file=sys.stderr)
+        return 1
+    print("\nReady: ferrokit bundle --app-store --build <number>")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="ferrokit", description="Make, run, check and ship a Ferrokit app.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -813,6 +1084,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--dry-run", action="store_true",
                    help="with --app-store: sign ad hoc and leave the package unsigned")
     commands.add_parser("notarize", help="notarise and staple dist/<Name>.app")
+    p = commands.add_parser("doctor", help="check the setup for shipping, and say how to fix what's missing")
+    p.add_argument("--app-store", action="store_true",
+                   help="for the Mac App Store: settings, certificates, provisioning profile, Transporter")
     p = commands.add_parser("appcast", help="add dist/<Name>.app to the Sparkle feed in updates/")
     p.add_argument("--key-file", help="the private key's file (by default the keychain's, from generate_keys)")
     p.add_argument("--out", help="the updates folder (updates/ by default)")
@@ -841,6 +1115,10 @@ def main(argv: list[str] | None = None) -> None:
                 notarize(project)
         elif args.command == "notarize":
             notarize(project)
+        elif args.command == "doctor":
+            if not args.app_store:
+                fail("doctor checks one way of shipping so far: ferrokit doctor --app-store")
+            sys.exit(doctor(project))
         elif args.command == "appcast":
             appcast(project, args.key_file, args.out)
     except Fail as e:

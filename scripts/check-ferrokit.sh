@@ -62,6 +62,21 @@ fn main() {
 }
 RS
 printf '\n[[package.metadata.ferrokit.extensions]]\nkind = "quick-look-preview"\nbin = "e2e-preview"\ncontent-types = ["public.plain-text"]\n' >>e2e-app/Cargo.toml
+# doctor --app-store: what's set is ticked, what's missing is named with how
+# to set it up, and it fails until everything is there.
+if report=$(cd e2e-app && cargo ferrokit doctor --app-store 2>&1); then
+  echo "[check] app-store-doctor FAIL it passed a project with no certificates or profile"
+  failed=$((failed + 1))
+elif printf '%s' "$report" | grep -q '✓ the App Sandbox is on' && printf '%s' "$report" | grep -q "✗ the bundle id com.example.e2e-app is the template's" \
+    && printf '%s' "$report" | grep -q '✗ `provisioning-profile` isn.t set: register the bundle id com.example.e2e-app' \
+    && printf '%s' "$report" | grep -q 'The extension E2e App Preview (com.example.e2e-app.preview)' \
+    && printf '%s' "$report" | grep -q 'things to fix before `cargo ferrokit bundle --app-store`'; then
+  echo "[check] app-store-doctor PASS $(printf '%s' "$report" | grep -c '✗') things to fix named, each with how to set it up"
+else
+  echo "[check] app-store-doctor FAIL"
+  echo "$report"
+  failed=$((failed + 1))
+fi
 other=x86_64-apple-darwin
 [ "$(uname -m)" = x86_64 ] && other=aarch64-apple-darwin
 if ! rustup target list --installed 2>/dev/null | grep -qx "$other"; then

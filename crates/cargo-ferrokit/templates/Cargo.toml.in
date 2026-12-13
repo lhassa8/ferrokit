@@ -26,7 +26,8 @@ min-macos = "15.0"
 # For distribution (ad hoc signing without it), then `cargo ferrokit notarize`:
 # sign = "Developer ID Application: Your Name (TEAMID)"
 # notary-profile = "my-profile"  # made once: xcrun notarytool store-credentials my-profile …
-# For the Mac App Store (`cargo ferrokit bundle --app-store`), with sandbox = true and a category:
+# For the Mac App Store (`cargo ferrokit bundle --app-store`), with sandbox = true and a category
+# (`cargo ferrokit doctor --app-store` says what's missing and how to set it up):
 # app-store-sign = "Apple Distribution: Your Name (TEAMID)"
 # installer-sign = "3rd Party Mac Developer Installer: Your Name (TEAMID)"
 # provisioning-profile = "MyApp.provisionprofile"

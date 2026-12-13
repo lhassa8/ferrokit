@@ -460,8 +460,14 @@ provisioning-profile = "MyApp.provisionprofile"
 ```
 
 ```bash
+cargo ferrokit doctor --app-store      # what's set up, and how to set up the rest
 cargo ferrokit bundle --app-store --build 42
 ```
+
+`doctor --app-store` checks all of the above before you build: the
+settings, the two certificates in your keychain, and the profile (that
+it's a Mac App Store one, for this bundle id, not expired, and lists your
+certificate). Each missing piece comes with where to make it.
 
 It builds the app for Apple silicon and Intel, embeds the profile, signs
 the app with its sandbox entitlements and the profile's app and team ids

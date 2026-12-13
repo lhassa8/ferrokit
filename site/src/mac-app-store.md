@@ -24,6 +24,29 @@ installer-sign = "3rd Party Mac Developer Installer: Your Name (TEAMID)"
 provisioning-profile = "MyApp.provisionprofile"
 ```
 
+## Check your setup
+
+```bash
+cargo ferrokit doctor --app-store
+```
+
+Before you build, `doctor` checks everything above and says how to set up each piece that's missing:
+
+- **the settings:** the sandbox, the category, a bundle id of your own, a version of one to three numbers, and a 1024-pixel icon;
+- **the two certificates in your keychain:** when a setting is empty, it suggests the certificate to use, and it names an expired certificate or the wrong kind (a Developer ID certificate is for apps you share yourself);
+- **the provisioning profile:** for macOS, a Mac App Store one rather than a development profile, for this bundle id, not expired, and listing the certificate that signs;
+- **the tools:** the Rust targets for Apple silicon and Intel, and Transporter.
+
+```text
+Certificates (in your keychain)
+  ✓ app-store-sign: "Apple Distribution: Ann Lee (TEAM123456)"
+  ✗ no Mac Installer Distribution certificate in your keychain: make one in Xcode ▸
+    Settings ▸ Accounts ▸ your team ▸ Manage Certificates ▸ + ▸ Mac Installer
+    Distribution, or at https://developer.apple.com/account/resources/certificates/add …
+```
+
+It fails until nothing is left to fix. It can't see App Store Connect, so it reminds you of the app's record there and of the build number. Python apps have the same check: `ferrokit doctor --app-store`.
+
 ## Build the package
 
 ```bash

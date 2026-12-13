@@ -175,7 +175,8 @@ def test_the_app_store_build_needs_the_sandbox_and_a_category_then_sets_them(tmp
     config.write_text(config.read_text().replace('min-macos = "15.0"', 'min-macos = "15.0"\nsandbox = true'))
     assert "needs a category" in cli("bundle", "--app-store", cwd=app).stderr
     config.write_text(config.read_text().replace("\nsandbox = true", '\nsandbox = true\ncategory = "public.app-category.productivity"'))
-    assert "an Apple Distribution identity" in cli("bundle", "--app-store", cwd=app).stderr
+    missing = cli("bundle", "--app-store", cwd=app).stderr
+    assert "an Apple Distribution identity" in missing and "`ferrokit doctor --app-store` lists" in missing
     assert "numbers and dots" in cli("bundle", "--app-store", "--dry-run", "--build", "1a", cwd=app).stderr
     project = _cli.Project(app)
     store = _cli.Store(project, "42", dry_run=True)
@@ -195,6 +196,82 @@ def test_the_app_store_build_needs_the_sandbox_and_a_category_then_sets_them(tmp
                                    "com.apple.security.files.user-selected.read-write": True,
                                    "com.apple.security.files.bookmarks.app-scope": True}
 
+
+
+DIST, INST = "A" * 39 + "1", "B" * 39 + "2"
+KEYCHAIN = f"""
+Policy: Basic X.509
+  Matching identities
+  1) {DIST} "Apple Distribution: Ann Lee (TEAM123456)"
+  2) {INST} "3rd Party Mac Developer Installer: Ann Lee (TEAM123456)"
+  3) {"C" * 39}3 "Apple Distribution: Ann Lee (TEAM123456)" (CSSMERR_TP_CERT_EXPIRED)
+  4) {"D" * 39}4 "Developer ID Application: Ann Lee (TEAM123456)"
+     4 identities found
+
+  Valid identities only
+  1) {DIST} "Apple Distribution: Ann Lee (TEAM123456)"
+  2) {INST} "3rd Party Mac Developer Installer: Ann Lee (TEAM123456)"
+  3) {"D" * 39}4 "Developer ID Application: Ann Lee (TEAM123456)"
+     3 valid identities found
+"""
+
+
+def _store_profile(**changes) -> _cli.Profile:
+    import datetime
+    profile = _cli.Profile("Todo Mac App Store", "TEAM123456.com.ann.todo", "TEAM123456", ["OSX"], "app-store",
+                           datetime.datetime(2027, 11, 8, 18, 3, 49), [DIST])
+    for key, value in changes.items():
+        setattr(profile, key, value)
+    return profile
+
+
+def test_doctor_reads_the_keychain_and_profiles():
+    ids = _cli.parse_identities(KEYCHAIN)
+    assert [i.valid for i in ids] == [True, True, False, True] and ids[0].team == "TEAM123456"
+    line = lambda kind, wanted: _cli.certificate_line(kind, wanted, ids)[0]  # noqa: E731
+    assert line(_cli.DISTRIBUTION, "Apple Distribution: Ann Lee")[0] == "ok", "the expired twin doesn't count"
+    assert line(_cli.INSTALLER, INST)[0] == "ok", "by SHA-1"
+    assert "isn't a Mac App Store certificate" in line(_cli.DISTRIBUTION, "Developer ID Application")[1]
+    assert 'installer-sign = "3rd Party Mac Developer Installer: Ann Lee (TEAM123456)"' in line(_cli.INSTALLER, None)[1]
+    assert "matches 3 certificates" in line(_cli.DISTRIBUTION, "Ann Lee")[1]
+    others = [i for i in ids if i.name.startswith("Developer ID")]
+    made = _cli.certificate_line(_cli.DISTRIBUTION, None, others)[0][1]
+    assert "Manage Certificates ▸ + ▸ Apple Distribution" in made and "the Developer ID Application one you have" in made
+    import hashlib
+    data = {"Name": "N", "Platform": ["OSX"], "DeveloperCertificates": [b"hello"], "ProvisionedDevices": ["X"],
+            "Entitlements": {"com.apple.application-identifier": "TEAM123456.com.ann.todo"}}
+    profile = _cli.profile_from_plist(data)
+    assert profile.kind == "development" and profile.team == "TEAM123456"
+    assert profile.certificates == [hashlib.sha1(b"hello").hexdigest().upper()]
+
+
+def test_doctor_names_what_the_app_store_needs_and_how_to_set_it_up(tmp_path):
+    cli("new", "Todo", cwd=tmp_path)
+    app = tmp_path / "todo"
+    report = cli("doctor", "--app-store", cwd=app)
+    assert report.returncode == 1 and "things to fix before `ferrokit bundle --app-store`" in report.stderr
+    for expected in ["✗ the App Sandbox is off", "✗ no category", "✗ the bundle id com.example.todo is the template's",
+                     "✓ version", "`provisioning-profile` isn't set: register the bundle id com.example.todo"]:
+        assert expected in report.stdout, expected
+    # Set up, with a keychain and a profile that fit: nothing to fix.
+    config = app / "pyproject.toml"
+    (app / "icon.png").write_bytes(b"")
+    config.write_text(config.read_text().replace("com.example.todo", "com.ann.todo").replace(
+        'min-macos = "15.0"', 'min-macos = "15.0"\nsandbox = true\ncategory = "public.app-category.productivity"\n'
+        'icon = "icon.png"\napp-store-sign = "Apple Distribution: Ann"\ninstaller-sign = "Installer: Ann"\n'
+        'provisioning-profile = "Todo.provisionprofile"'))
+    project = _cli.Project(app)
+    found = _cli.Found(_cli.parse_identities(KEYCHAIN), _store_profile(), icon_width=1024, transporter=True)
+    sections = _cli.doctor_report(project, found)
+    fixes = [text for _, lines in sections for mark, text in lines if mark == "fix"]
+    assert fixes == [], fixes
+    assert '✓ it lets "Apple Distribution: Ann Lee (TEAM123456)" sign' in _cli.report_text("T", sections)
+    # An expired development profile without the certificate, a small icon.
+    found.profile = _store_profile(kind="development", certificates=[], expires=found.now.replace(year=2020))
+    found.icon_width = 512
+    fixes = "\n".join(text for _, lines in _cli.doctor_report(project, found) for mark, text in lines if mark == "fix")
+    for expected in ["expired on 2020", "a development profile", "doesn't list the certificate", "512 pixels wide"]:
+        assert expected in fixes, expected
 
 @pytest.mark.skipif(not os.environ.get("FERROKIT_WHEEL"), reason="FERROKIT_WHEEL: a ferrokit wheel to bundle")
 def test_bundle_makes_a_signed_trimmed_app_that_checks_itself(tmp_path):

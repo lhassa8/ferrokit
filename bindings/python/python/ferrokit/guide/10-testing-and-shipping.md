@@ -168,3 +168,6 @@ container. `ferrokit bundle --app-store` makes a universal, sandboxed app
 with its provisioning profile, signed with `app-store-sign`, in a `.pkg`
 signed with `installer-sign`, for Transporter. `--dry-run` signs ad hoc, so
 `ferrokit check --bundled` runs the self-checks in the sandbox first.
+`ferrokit doctor --app-store` checks the setup before you build: the
+settings, the two certificates in your keychain and the provisioning
+profile, each missing piece with where to make it.

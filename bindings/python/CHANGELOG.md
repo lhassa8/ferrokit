@@ -1,5 +1,14 @@
 # Changelog: Ferrokit for Python
 
+## Unreleased
+
+- `ferrokit doctor --app-store`: checks everything the Mac App Store needs
+  before `ferrokit bundle --app-store`, and says how to set up each missing
+  piece: the settings, the two certificates in your keychain, the
+  provisioning profile (its kind, bundle id, expiry and certificate) and
+  Transporter. It fails until nothing is left to fix, as `cargo ferrokit
+  doctor --app-store` does for Rust apps.
+
 ## 0.1.0a2 (2026-12-11)
 
 - `fk.show`'s search works on Polars frames: Polars hands text over as

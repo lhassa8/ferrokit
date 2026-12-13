@@ -126,6 +126,7 @@ cargo ferrokit new my-app && cd my-app && cargo ferrokit run
 | `bundle` | A signed `.app` with the hardened runtime, universal on request |
 | `notarize` | Developer ID signing, Apple's notary service and stapling, then a zip ready to send |
 | `appcast` | Updates through Sparkle: the release zipped and the feed written; the app has Check for Updates… |
+| `doctor --app-store` | Checks what the Mac App Store needs (settings, certificates, provisioning profile) and says how to set up what's missing |
 | `bundle --app-store` | A universal, sandboxed app in a signed installer package for the Mac App Store |
 
 ## Bring your AI assistant

@@ -41,6 +41,12 @@ USAGE:
         one). --dry-run signs ad hoc, makes the package unsigned, and prints
         the signing commands.
 
+    cargo ferrokit doctor --app-store [--bin <name>]
+        Checks what the Mac App Store needs before you bundle for it: the
+        settings, the two certificates in your keychain, the provisioning
+        profile (its app, kind, expiry and certificate), the Rust targets
+        and Transporter. Says how to set up each thing that's missing.
+
     cargo ferrokit appcast [--key-file <file>] [--app <path>] [--out <dir>] [--bin <name>]
         For updates through Sparkle: zips the bundled app as \"<name>-<version>.zip\"
         in the updates folder (updates/ by default) and writes the feed there with
@@ -198,6 +204,7 @@ fn main() -> ExitCode {
         Some("check") => check(rest),
         Some("agents") => agents(rest),
         Some("notarize") => notarize(rest),
+        Some("doctor") => doctor(rest),
         Some("appcast") => appcast(rest),
         Some("-V" | "--version") => {
             println!("cargo-ferrokit {}", env!("CARGO_PKG_VERSION"));
@@ -786,13 +793,16 @@ struct BundleOptions {
     store: Option<Store>,
 }
 
+/// Entitlements as (key, value) strings.
+type Strings = Vec<(String, String)>;
+
 #[derive(Default)]
 struct Store {
     build: Option<String>,
     profile: Option<PathBuf>,
     entitlements: Vec<(String, String)>,
     /// Each extension's profile and the entitlements from it, by its id.
-    extensions: Vec<(String, Option<PathBuf>, Vec<(String, String)>)>,
+    extensions: Vec<(String, Option<PathBuf>, Strings)>,
 }
 
 fn bundle_command(args: &[String]) -> Result<()> {
@@ -1322,20 +1332,111 @@ fn profile_ids(entitlements_json: &str) -> Result<(String, String)> {
 /// Reads a provisioning profile's identifiers (decoding it doesn't need
 /// the keychain) and checks it's for this app.
 fn read_profile(path: &Path, bundle_id: &str) -> Result<(String, String)> {
-    let decoded = output("security", &["cms", "-D", "-i", &path.to_string_lossy()], None).map_err(|e| format!("{} isn't a provisioning profile: {e}", path.display()))?;
-    let tmp = std::env::temp_dir().join(format!("cargo-ferrokit-profile-{}.plist", std::process::id()));
-    std::fs::write(&tmp, decoded).map_err(|e| e.to_string())?;
-    let json = output("plutil", &["-extract", "Entitlements", "json", "-o", "-", &tmp.to_string_lossy()], None);
-    let platforms = output("plutil", &["-extract", "Platform", "json", "-o", "-", &tmp.to_string_lossy()], None).unwrap_or_default();
-    let _ = std::fs::remove_file(&tmp);
-    let (app, team) = profile_ids(&json?)?;
-    if !platforms.is_empty() && !platforms.contains("OSX") {
-        return Err(format!("{} is a profile for {}, not macOS: make a Mac App Store profile at developer.apple.com", path.display(), platforms.trim()));
+    let Profile { app, team, platforms, .. } = decode_profile(path)?;
+    if !platforms.is_empty() && !platforms.iter().any(|p| p == "OSX") {
+        return Err(format!("{} is a profile for {}, not macOS: make a Mac App Store profile at developer.apple.com", path.display(), platforms.join(", ")));
     }
     if app != format!("{team}.{bundle_id}") {
         return Err(format!("{} is for {app}, but this app is {team}.{bundle_id}: make a profile for this bundle id (or fix `id`)", path.display()));
     }
     Ok((app, team))
+}
+
+/// What kind of distribution a provisioning profile is for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum ProfileKind {
+    AppStore,
+    /// Lists the Macs it runs on.
+    Development,
+    /// Runs on every Mac (Developer ID).
+    DeveloperId,
+}
+
+/// A provisioning profile, as `doctor` and `bundle --app-store` read it.
+#[derive(Debug, Clone, PartialEq)]
+struct Profile {
+    name: String,
+    /// The application identifier, `TEAM.bundle.id`.
+    app: String,
+    team: String,
+    /// "OSX", "iOS"…
+    platforms: Vec<String>,
+    kind: ProfileKind,
+    /// When it expires, as `2027-11-08T18:03:49Z`.
+    expires: String,
+    /// The SHA-1 of each certificate it allows to sign (upper case, as the
+    /// keychain lists them).
+    certificates: Vec<String>,
+}
+
+/// Decodes a provisioning profile (doesn't need the keychain) and reads it.
+fn decode_profile(path: &Path) -> Result<Profile> {
+    let decoded = output("security", &["cms", "-D", "-i", &path.to_string_lossy()], None).map_err(|e| format!("{} isn't a provisioning profile: {e}", path.display()))?;
+    let tmp = temp_path("profile", "plist");
+    std::fs::write(&tmp, decoded).map_err(|e| e.to_string())?;
+    let profile = profile_from_plist(&tmp);
+    let _ = std::fs::remove_file(&tmp);
+    profile
+}
+
+/// A unique file in the temporary folder.
+fn temp_path(what: &str, extension: &str) -> PathBuf {
+    static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir().join(format!("cargo-ferrokit-{what}-{}-{n}.{extension}", std::process::id()))
+}
+
+/// Reads a decoded profile's plist.
+fn profile_from_plist(plist: &Path) -> Result<Profile> {
+    let file = plist.to_string_lossy();
+    let get = |key: &str, format: &str| output("plutil", &["-extract", key, format, "-o", "-", &file], None);
+    let (app, team) = profile_ids(&get("Entitlements", "json")?)?;
+    let platforms = serde_json::from_str(&get("Platform", "json").unwrap_or_default()).unwrap_or_default();
+    let kind = if get("ProvisionedDevices", "json").is_ok() {
+        ProfileKind::Development
+    } else if get("ProvisionsAllDevices", "raw").is_ok_and(|v| v.trim() == "true") {
+        ProfileKind::DeveloperId
+    } else {
+        ProfileKind::AppStore
+    };
+    let mut certificates = Vec::new();
+    while let Ok(encoded) = get(&format!("DeveloperCertificates.{}", certificates.len()), "raw") {
+        certificates.push(sha1(&base64_decode(encoded.trim())?)?);
+    }
+    let text = |key: &str| get(key, "raw").map(|v| v.trim().to_string()).unwrap_or_default();
+    Ok(Profile { name: text("Name"), app, team, platforms, kind, expires: text("ExpirationDate"), certificates })
+}
+
+/// Standard base64 (as plutil prints data).
+fn base64_decode(text: &str) -> Result<Vec<u8>> {
+    let value = |c: u8| match c {
+        b'A'..=b'Z' => Some(c - b'A'),
+        b'a'..=b'z' => Some(c - b'a' + 26),
+        b'0'..=b'9' => Some(c - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    };
+    let (mut bytes, mut bits, mut count) = (Vec::new(), 0u32, 0);
+    for c in text.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=') {
+        bits = bits << 6 | u32::from(value(c).ok_or("a certificate in the profile isn't base64")?);
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            bytes.push((bits >> count) as u8);
+            bits &= (1 << count) - 1;
+        }
+    }
+    Ok(bytes)
+}
+
+/// The SHA-1 of `bytes`, in upper-case hex (as `security find-identity` shows).
+fn sha1(bytes: &[u8]) -> Result<String> {
+    let tmp = temp_path("certificate", "der");
+    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    let out = output("shasum", &["-a", "1", &tmp.to_string_lossy()], None);
+    let _ = std::fs::remove_file(&tmp);
+    Ok(out?.split_whitespace().next().unwrap_or_default().to_ascii_uppercase())
 }
 
 /// `bundle --app-store`: a universal, sandboxed app with its profile, then
@@ -1350,7 +1451,7 @@ fn app_store(p: &Project, build: Option<&str>, dry_run: bool, out: Option<PathBu
     if let Some(b) = build.filter(|b| b.is_empty() || !b.split('.').all(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))) {
         return Err(format!("--build {b}: numbers and dots, as 42 or 1.2.42"));
     }
-    let missing = |what: &str, key: &str| format!("the Mac App Store needs {what}: set `{key}` in [package.metadata.ferrokit]");
+    let missing = |what: &str, key: &str| format!("the Mac App Store needs {what}: set `{key}` in [package.metadata.ferrokit] (`cargo ferrokit doctor --app-store` lists all that's missing, and how to set it up)");
     let mut notes = Vec::new();
     let sign = match (&p.app_store_sign, dry_run) {
         (Some(s), false) => s.clone(),
@@ -1415,6 +1516,356 @@ fn app_store(p: &Project, build: Option<&str>, dry_run: bool, out: Option<PathBu
     eprintln!("    upload it with Transporter (from the Mac App Store), or: xcrun altool --upload-package {pkg_s:?} …");
     println!("{}", pkg.display());
     Ok(())
+}
+
+// ---- doctor ----
+
+/// A signing identity in the keychain (`security find-identity`).
+#[derive(Debug, Clone, PartialEq)]
+struct Identity {
+    sha1: String,
+    name: String,
+    /// Not expired, revoked or untrusted.
+    valid: bool,
+}
+
+impl Identity {
+    /// The team in the name's last parentheses (`… (2L8KW7JVKW)`).
+    fn team(&self) -> Option<&str> {
+        let open = self.name.rfind('(')?;
+        self.name[open + 1..].strip_suffix(')')
+    }
+}
+
+/// The identities in `security find-identity`'s output, each once. Without
+/// `-v` it lists the invalid ones too, with the reason after the name.
+fn parse_identities(text: &str) -> Vec<Identity> {
+    let mut found: Vec<Identity> = Vec::new();
+    for line in text.lines() {
+        let Some((_, rest)) = line.trim_start().split_once(") ") else { continue };
+        let Some((sha1, rest)) = rest.split_once(' ') else { continue };
+        let Some((name, after)) = rest.strip_prefix('"').and_then(|r| r.rsplit_once('"')) else { continue };
+        if sha1.len() != 40 || !sha1.chars().all(|c| c.is_ascii_hexdigit()) {
+            continue;
+        }
+        let valid = after.trim().is_empty();
+        match found.iter_mut().find(|i| i.sha1 == sha1) {
+            Some(seen) => seen.valid &= valid,
+            None => found.push(Identity { sha1: sha1.to_ascii_uppercase(), name: name.into(), valid }),
+        }
+    }
+    found
+}
+
+/// The two certificates the Mac App Store needs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum CertKind {
+    /// Signs the app.
+    Distribution,
+    /// Signs the installer package.
+    Installer,
+}
+
+impl CertKind {
+    fn is(self, i: &Identity) -> bool {
+        let prefixes: &[&str] = match self {
+            CertKind::Distribution => &["Apple Distribution:", "3rd Party Mac Developer Application:"],
+            CertKind::Installer => &["3rd Party Mac Developer Installer:", "Mac Installer Distribution:"],
+        };
+        prefixes.iter().any(|p| i.name.starts_with(p))
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            CertKind::Distribution => "app-store-sign",
+            CertKind::Installer => "installer-sign",
+        }
+    }
+
+    /// Its name in Xcode's Manage Certificates and on developer.apple.com.
+    fn title(self) -> &'static str {
+        match self {
+            CertKind::Distribution => "Apple Distribution",
+            CertKind::Installer => "Mac Installer Distribution",
+        }
+    }
+
+    fn how_to_make(self) -> String {
+        format!(
+            "make one in Xcode ▸ Settings ▸ Accounts ▸ your team ▸ Manage Certificates ▸ + ▸ {}, or at https://developer.apple.com/account/resources/certificates/add (both need a paid Apple Developer Program membership: https://developer.apple.com/programs/)",
+            self.title()
+        )
+    }
+}
+
+/// One line of the report: fine, to fix, or for your information.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Mark {
+    Ok,
+    Fix,
+    Note,
+}
+
+/// What `doctor` found outside the project.
+struct Found {
+    identities: Vec<Identity>,
+    /// Each profile the project names, read (or why it couldn't be).
+    profiles: Vec<(PathBuf, std::result::Result<Profile, String>)>,
+    /// The width of the icon, when it's a PNG.
+    icon_width: Option<u32>,
+    /// The Rust targets a universal build needs that aren't installed.
+    missing_targets: Vec<String>,
+    transporter: bool,
+    /// Now, as profiles write dates (`2026-12-12T10:00:00Z`).
+    now: String,
+}
+
+type Section = (String, Vec<(Mark, String)>);
+
+/// The identity a setting names, the way codesign finds it (a SHA-1 or a
+/// part of the name), checked for its kind; or, with no setting, the one
+/// to set.
+fn certificate_line<'a>(kind: CertKind, wanted: Option<&str>, ids: &'a [Identity]) -> ((Mark, String), Option<&'a Identity>) {
+    let key = kind.key();
+    let Some(wanted) = wanted else {
+        let have: Vec<&Identity> = ids.iter().filter(|i| i.valid && kind.is(i)).collect();
+        let line = match have.as_slice() {
+            [] => {
+                // A first-timer's keychain often has the other kinds: say what they're for.
+                let mut others: Vec<&str> = ids.iter().filter(|i| i.valid).filter_map(|i| i.name.split_once(':').map(|(k, _)| k)).collect();
+                others.dedup();
+                let aside = match others.split_last() {
+                    None => String::new(),
+                    Some((last, [])) => format!(" (the {last} one you have doesn't work for the store)"),
+                    Some((last, rest)) => format!(" (the {} and {last} ones you have don't work for the store)", rest.join(", ")),
+                };
+                (Mark::Fix, format!("no {} certificate in your keychain{aside}: {}; then set `{key}` to its name", kind.title(), kind.how_to_make()))
+            }
+            [one] => (Mark::Fix, format!("`{key}` isn't set: your keychain has \"{}\", so set {key} = \"{}\"", one.name, one.name)),
+            more => (Mark::Fix, format!("`{key}` isn't set: set it to one of {}", more.iter().map(|i| format!("\"{}\"", i.name)).collect::<Vec<_>>().join(", "))),
+        };
+        return (line, None);
+    };
+    let matches: Vec<&Identity> = ids.iter().filter(|i| i.sha1.eq_ignore_ascii_case(wanted) || i.name.contains(wanted)).collect();
+    let valid: Vec<&Identity> = matches.iter().copied().filter(|i| i.valid).collect();
+    match (valid.as_slice(), matches.first()) {
+        ([one], _) if kind.is(one) => ((Mark::Ok, format!("{key}: \"{}\"", one.name)), Some(one)),
+        ([one], _) => (
+            (Mark::Fix, format!("{key} is \"{}\", which isn't a Mac App Store certificate: it needs an {} one; {}", one.name, kind.title(), kind.how_to_make())),
+            None,
+        ),
+        ([], Some(old)) => ((Mark::Fix, format!("{key}: \"{}\" is in your keychain but has expired or was revoked: {}", old.name, kind.how_to_make())), None),
+        ([], None) => {
+            let have: Vec<String> = ids.iter().filter(|i| i.valid && kind.is(i)).map(|i| format!("\"{}\"", i.name)).collect();
+            let instead = if have.is_empty() { kind.how_to_make() } else { format!("your keychain has {}", have.join(", ")) };
+            ((Mark::Fix, format!("{key}: no certificate \"{wanted}\" in your keychain; {instead}")), None)
+        }
+        (more, _) => ((Mark::Fix, format!("{key} \"{wanted}\" matches {} certificates: give one's full name", more.len())), None),
+    }
+}
+
+/// The lines about one provisioning profile: the app's or an extension's.
+/// `place` says where the setting goes when it isn't the main table.
+fn profile_lines(bundle_id: &str, place: &str, path: Option<&Path>, f: &Found, signer: Option<&Identity>) -> Vec<(Mark, String)> {
+    let Some(path) = path else {
+        return vec![(
+            Mark::Fix,
+            format!(
+                "`provisioning-profile` isn't set{place}: register the bundle id {bundle_id} (https://developer.apple.com/account/resources/identifiers/add/bundleId), make a profile for it (https://developer.apple.com/account/resources/profiles/add ▸ Distribution ▸ Mac App Store Connect), download it next to Cargo.toml and set provisioning-profile = \"<its file>.provisionprofile\""
+            ),
+        )];
+    };
+    let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let profile = match f.profiles.iter().find(|(p, _)| p == path).map(|(_, r)| r) {
+        Some(Ok(p)) => p,
+        Some(Err(e)) => return vec![(Mark::Fix, e.clone())],
+        None => return vec![(Mark::Fix, format!("{} isn't there", path.display()))],
+    };
+    let mut lines = Vec::new();
+    let expired = !profile.expires.is_empty() && profile.expires.as_str() <= f.now.as_str();
+    let day = profile.expires.get(..10).unwrap_or(&profile.expires);
+    if expired {
+        lines.push((Mark::Fix, format!("{file} (\"{}\") expired on {day}: make a new one at https://developer.apple.com/account/resources/profiles/list", profile.name)));
+    } else {
+        lines.push((Mark::Ok, format!("{file}: \"{}\", for {}, until {day}", profile.name, profile.app)));
+    }
+    if !profile.platforms.is_empty() && !profile.platforms.iter().any(|p| p == "OSX") {
+        lines.push((Mark::Fix, format!("it's a profile for {}, not macOS: make a Mac one", profile.platforms.join(", "))));
+    }
+    match profile.kind {
+        ProfileKind::AppStore => {}
+        ProfileKind::Development => lines.push((Mark::Fix, "it's a development profile: the store needs a Distribution ▸ Mac App Store Connect one".into())),
+        ProfileKind::DeveloperId => lines.push((Mark::Fix, "it's a Developer ID profile (for apps you share yourself): the store needs a Distribution ▸ Mac App Store Connect one".into())),
+    }
+    let expected = format!("{}.{bundle_id}", profile.team);
+    if profile.app != expected {
+        lines.push((Mark::Fix, format!("it's for {}, but this app is {expected}: make a profile for {bundle_id} (or fix `id`)", profile.app)));
+    }
+    match signer {
+        Some(s) if profile.certificates.contains(&s.sha1) => lines.push((Mark::Ok, format!("it lets \"{}\" sign", s.name))),
+        Some(s) => lines.push((
+            Mark::Fix,
+            format!("it doesn't list the certificate \"{}\": edit the profile at https://developer.apple.com/account/resources/profiles/list, tick that certificate, and download it again", s.name),
+        )),
+        None => lines.push((Mark::Note, "which certificate it allows is checked once app-store-sign is found".into())),
+    }
+    lines
+}
+
+/// The whole report, from the project's settings and what was found.
+fn doctor_report(p: &Project, f: &Found) -> Vec<Section> {
+    let mut settings = Vec::new();
+    settings.push(if p.sandbox {
+        (Mark::Ok, "the App Sandbox is on".into())
+    } else {
+        (Mark::Fix, "the App Sandbox is off: set `sandbox = true` (the store takes only sandboxed apps), then run the app and check that opening and saving files still works".into())
+    });
+    settings.push(match &p.category {
+        Some(c) => (Mark::Ok, format!("category {c}")),
+        None => (
+            Mark::Fix,
+            "no category: set `category = \"public.app-category.…\"` (the list: https://developer.apple.com/documentation/bundleresources/information-property-list/lsapplicationcategorytype)".into(),
+        ),
+    });
+    settings.push(if p.id.starts_with("com.example.") {
+        (Mark::Fix, format!("the bundle id {} is the template's: set `id` to your own (com.yourname.app); it can't change after the first upload", p.id))
+    } else {
+        (Mark::Ok, format!("bundle id {}", p.id))
+    });
+    let numbers = p.version.split('.').count() <= 3 && p.version.split('.').all(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+    settings.push(if numbers {
+        (Mark::Ok, format!("version {}", p.version))
+    } else {
+        (Mark::Fix, format!("version {}: the store takes one to three numbers (1.0 or 1.2.3), with no pre-release part: change `version` in [package]", p.version))
+    });
+    settings.push(match (&p.icon, f.icon_width) {
+        (None, _) => (Mark::Fix, "no icon: set `icon` (a 1024-pixel PNG, an .icns or an Icon Composer .icon); the store needs one".into()),
+        (Some(i), _) if !i.exists() => (Mark::Fix, format!("the icon {} isn't there", i.display())),
+        (Some(i), Some(w)) if w < 1024 => (Mark::Fix, format!("the icon {} is {w} pixels wide: the store needs 1024", i.display())),
+        (Some(i), _) => (Mark::Ok, format!("icon {}", i.file_name().unwrap_or_default().to_string_lossy())),
+    });
+    settings.push(match p.plist.iter().find(|(k, _)| k == "ITSAppUsesNonExemptEncryption") {
+        Some((_, v)) => (Mark::Ok, format!("ITSAppUsesNonExemptEncryption is {}", if *v == Extra::Bool(false) { "false" } else { "set" })),
+        None => (
+            Mark::Note,
+            "App Store Connect will ask about encryption for each build. If the app uses none beyond Apple's own (HTTPS included), answer it once: ITSAppUsesNonExemptEncryption = false under [package.metadata.ferrokit.plist]".into(),
+        ),
+    });
+
+    let (dist_line, signer) = certificate_line(CertKind::Distribution, p.app_store_sign.as_deref(), &f.identities);
+    let (installer_line, installer) = certificate_line(CertKind::Installer, p.installer_sign.as_deref(), &f.identities);
+    let mut certificates = vec![dist_line, installer_line];
+    if let (Some(a), Some(b)) = (signer.and_then(Identity::team), installer.and_then(Identity::team))
+        && a != b
+    {
+        certificates.push((Mark::Fix, format!("the two certificates are for different teams ({a} and {b}): use the same team's")));
+    }
+
+    let mut sections: Vec<Section> = vec![
+        ("Settings ([package.metadata.ferrokit] in Cargo.toml)".into(), settings),
+        ("Certificates (in your keychain)".into(), certificates),
+        ("Provisioning profile".into(), profile_lines(&p.id, "", p.provisioning_profile.as_deref(), f, signer)),
+    ];
+    for e in &p.extensions {
+        sections.push((
+            format!("The extension {} ({})", e.name, e.id),
+            profile_lines(&e.id, " in its [[package.metadata.ferrokit.extensions]]", e.provisioning_profile.as_deref(), f, signer),
+        ));
+    }
+    let mut tools: Vec<(Mark, String)> = f.missing_targets.iter().map(|t| (Mark::Fix, format!("the Rust target {t} isn't installed (the store's build is universal): rustup target add {t}"))).collect();
+    if f.missing_targets.is_empty() {
+        tools.push((Mark::Ok, "Rust targets for Apple silicon and Intel".into()));
+    }
+    tools.push(if f.transporter {
+        (Mark::Ok, "Transporter, to upload the package".into())
+    } else {
+        (Mark::Note, "Transporter uploads the package: get it from the Mac App Store (https://apps.apple.com/app/transporter/id1450874784)".into())
+    });
+    sections.push(("Tools".into(), tools));
+    sections.push((
+        "In App Store Connect (not checked from here)".into(),
+        vec![
+            (Mark::Note, format!("the app's record, with the bundle id {}: https://appstoreconnect.apple.com/apps ▸ + ▸ New App", p.id)),
+            (Mark::Note, "each upload needs a higher build number: cargo ferrokit bundle --app-store --build <number>".into()),
+        ],
+    ));
+    sections
+}
+
+/// `doctor --app-store`: checks what the Mac App Store needs, and says how
+/// to set up what's missing.
+fn doctor(args: &[String]) -> Result<()> {
+    let a = Args::parse(args, &["--bin"], &["--app-store"])?;
+    if !a.flag("--app-store") {
+        return Err("doctor checks one way of shipping so far: cargo ferrokit doctor --app-store".into());
+    }
+    let p = Project::load(a.value("--bin"))?;
+    let mut paths: Vec<&Path> = p.provisioning_profile.iter().map(PathBuf::as_path).collect();
+    paths.extend(p.extensions.iter().filter_map(|e| e.provisioning_profile.as_deref()));
+    let profiles = paths.into_iter().filter(|path| path.exists()).map(|path| (path.to_path_buf(), decode_profile(path))).collect();
+    let icon_width = p.icon.as_ref().filter(|i| i.extension().is_some_and(|e| e == "png")).and_then(|i| {
+        let out = output("sips", &["-g", "pixelWidth", &i.to_string_lossy()], None).ok()?;
+        out.split_whitespace().last()?.parse().ok()
+    });
+    let installed = output("rustup", &["target", "list", "--installed"], None).unwrap_or_default();
+    let found = Found {
+        identities: parse_identities(&output("security", &["find-identity", "-p", "basic"], None).unwrap_or_default()),
+        profiles,
+        icon_width,
+        missing_targets: ["aarch64-apple-darwin", "x86_64-apple-darwin"].iter().filter(|t| !installed.lines().any(|l| l.trim() == **t)).map(|t| t.to_string()).collect(),
+        transporter: Path::new("/Applications/Transporter.app").exists(),
+        now: output("date", &["-u", "+%Y-%m-%dT%H:%M:%SZ"], None).unwrap_or_default().trim().into(),
+    };
+    let sections = doctor_report(&p, &found);
+    print!("{}", report_text(&format!("The Mac App Store setup for {} ({})", p.display, p.id), &sections));
+    match sections.iter().flat_map(|(_, l)| l).filter(|(m, _)| *m == Mark::Fix).count() {
+        0 => {
+            println!("\nReady: cargo ferrokit bundle --app-store --build <number>");
+            Ok(())
+        }
+        n => Err(format!("{n} thing{} to fix before `cargo ferrokit bundle --app-store`", if n == 1 { "" } else { "s" })),
+    }
+}
+
+/// The report as text: a heading, then each section's lines marked
+/// ✓ (fine), ✗ (to fix) or · (to know).
+fn report_text(title: &str, sections: &[Section]) -> String {
+    let mut s = format!("{title}\n");
+    for (heading, lines) in sections {
+        s += &format!("\n{heading}\n");
+        for (mark, text) in lines {
+            let m = match mark {
+                Mark::Ok => "✓",
+                Mark::Fix => "✗",
+                Mark::Note => "·",
+            };
+            s += &wrap(&format!("  {m} "), text, 4, 92);
+        }
+    }
+    s
+}
+
+/// `lead` then `text`, wrapped at spaces to `width` columns, the later
+/// lines indented to `indent` (a long URL stays whole).
+fn wrap(lead: &str, text: &str, indent: usize, width: usize) -> String {
+    let mut out = String::new();
+    let mut line = lead.to_string();
+    let mut fresh = true;
+    for word in text.split_whitespace() {
+        let len = line.chars().count();
+        if !fresh && len + 1 + word.chars().count() > width {
+            out += &line;
+            out.push('\n');
+            line = " ".repeat(indent);
+            fresh = true;
+        }
+        if !fresh {
+            line.push(' ');
+        }
+        line += word;
+        fresh = false;
+    }
+    out + &line + "\n"
 }
 
 // ---- run ----
@@ -2060,5 +2511,161 @@ mod tests {
     fn update_zip_names() {
         assert_eq!(update_zip_name("My App", "1.1.0"), "My-App-1.1.0.zip");
         assert_eq!(update_zip_name("Rowboat", "1.2.0"), "Rowboat-1.2.0.zip");
+    }
+
+    const DIST: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1";
+    const INST: &str = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB2";
+
+    fn keychain() -> Vec<Identity> {
+        parse_identities(&format!(
+            "\nPolicy: Basic X.509\n  Matching identities\n  1) {DIST} \"Apple Distribution: Ann Lee (TEAM123456)\"\n  2) {INST} \"3rd Party Mac Developer Installer: Ann Lee (TEAM123456)\"\n  3) CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC3 \"Apple Distribution: Ann Lee (TEAM123456)\" (CSSMERR_TP_CERT_EXPIRED)\n  4) DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD4 \"Developer ID Application: Ann Lee (TEAM123456)\"\n     4 identities found\n\n  Valid identities only\n  1) {DIST} \"Apple Distribution: Ann Lee (TEAM123456)\"\n  2) {INST} \"3rd Party Mac Developer Installer: Ann Lee (TEAM123456)\"\n  3) DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD4 \"Developer ID Application: Ann Lee (TEAM123456)\"\n     3 valid identities found\n"
+        ))
+    }
+
+    fn store_profile() -> Profile {
+        Profile {
+            name: "Notes Mac App Store".into(),
+            app: "TEAM123456.com.ann.notes".into(),
+            team: "TEAM123456".into(),
+            platforms: vec!["OSX".into()],
+            kind: ProfileKind::AppStore,
+            expires: "2027-11-08T18:03:49Z".into(),
+            certificates: vec![DIST.into()],
+        }
+    }
+
+    /// A project set up for the store, and a keychain and profile that fit it.
+    fn ready() -> (Project, Found) {
+        let mut p = project();
+        p.id = "com.ann.notes".into();
+        p.sandbox = true;
+        p.category = Some("public.app-category.productivity".into());
+        p.icon = Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"));
+        p.app_store_sign = Some("Apple Distribution: Ann Lee".into());
+        p.installer_sign = Some(INST.into());
+        p.provisioning_profile = Some(PathBuf::from("/x/Notes.provisionprofile"));
+        let found = Found {
+            identities: keychain(),
+            profiles: vec![(PathBuf::from("/x/Notes.provisionprofile"), Ok(store_profile()))],
+            icon_width: None,
+            missing_targets: vec![],
+            transporter: true,
+            now: "2026-12-12T10:00:00Z".into(),
+        };
+        (p, found)
+    }
+
+    fn fixes(sections: &[Section]) -> Vec<String> {
+        sections.iter().flat_map(|(_, l)| l).filter(|(m, _)| *m == Mark::Fix).map(|(_, t)| t.clone()).collect()
+    }
+
+    #[test]
+    fn identities_from_the_keychain() {
+        let ids = keychain();
+        assert_eq!(ids.len(), 4, "{ids:?}");
+        assert!(ids[0].valid && ids[1].valid && !ids[2].valid && ids[3].valid, "{ids:?}");
+        assert_eq!(ids[0].team(), Some("TEAM123456"));
+        assert!(CertKind::Distribution.is(&ids[0]) && CertKind::Installer.is(&ids[1]) && !CertKind::Distribution.is(&ids[3]));
+    }
+
+    #[test]
+    fn certificates_named_found_or_explained() {
+        let ids = keychain();
+        let line = |kind, wanted: Option<&str>| certificate_line(kind, wanted, &ids).0;
+        assert_eq!(line(CertKind::Distribution, Some("Apple Distribution: Ann Lee")).0, Mark::Ok, "the expired twin doesn't count");
+        assert_eq!(line(CertKind::Installer, Some(INST)).0, Mark::Ok, "by SHA-1");
+        let wrong = line(CertKind::Distribution, Some("Developer ID Application"));
+        assert!(wrong.0 == Mark::Fix && wrong.1.contains("isn't a Mac App Store certificate"), "{wrong:?}");
+        let none = line(CertKind::Distribution, Some("Apple Distribution: Bob"));
+        assert!(none.1.contains("no certificate") && none.1.contains("your keychain has \"Apple Distribution: Ann Lee"), "{none:?}");
+        let unset = line(CertKind::Installer, None);
+        assert!(unset.0 == Mark::Fix && unset.1.contains("installer-sign = \"3rd Party Mac Developer Installer: Ann Lee (TEAM123456)\""), "{unset:?}");
+        let ambiguous = line(CertKind::Distribution, Some("Ann Lee"));
+        assert!(ambiguous.1.contains("matches 3 certificates"), "{ambiguous:?}");
+        // An expired one alone.
+        let old: Vec<Identity> = ids.iter().filter(|i| !i.valid).cloned().collect();
+        let expired = certificate_line(CertKind::Distribution, Some("Apple Distribution"), &old).0;
+        assert!(expired.1.contains("has expired or was revoked"), "{expired:?}");
+        // None of the store's kind: how to make one, and what the others are for.
+        let other: Vec<Identity> = ids.iter().filter(|i| i.name.starts_with("Developer ID")).cloned().collect();
+        let make = certificate_line(CertKind::Distribution, None, &other).0;
+        assert!(make.1.contains("Manage Certificates ▸ + ▸ Apple Distribution") && make.1.contains("the Developer ID Application one you have"), "{make:?}");
+    }
+
+    #[test]
+    fn doctor_passes_a_ready_project() {
+        let (p, f) = ready();
+        let sections = doctor_report(&p, &f);
+        assert!(fixes(&sections).is_empty(), "{:?}", fixes(&sections));
+        let text = report_text("T", &sections);
+        assert!(text.contains("✓ it lets \"Apple Distribution: Ann Lee (TEAM123456)\" sign"), "{text}");
+        assert!(text.contains("✓ ITSAppUsesNonExemptEncryption is false"), "{text}");
+        let (mut p, f) = ready();
+        p.plist.clear();
+        assert!(report_text("T", &doctor_report(&p, &f)).contains("· App Store Connect will ask about encryption"));
+    }
+
+    #[test]
+    fn doctor_names_what_to_fix() {
+        let (mut p, mut f) = ready();
+        p.sandbox = false;
+        p.category = None;
+        p.id = "com.example.notes".into();
+        p.version = "0.1.0-alpha.1".into();
+        f.icon_width = Some(512);
+        f.missing_targets = vec!["x86_64-apple-darwin".into()];
+        let all = fixes(&doctor_report(&p, &f)).join("\n");
+        for expected in ["App Sandbox is off", "no category", "the template's", "one to three numbers", "512 pixels wide", "rustup target add x86_64-apple-darwin", "it's for TEAM123456.com.ann.notes, but this app is TEAM123456.com.example.notes"] {
+            assert!(all.contains(expected), "{expected}: {all}");
+        }
+        // The profile: expired, a development one, without the certificate.
+        let (p, mut f) = ready();
+        let profile = Profile { kind: ProfileKind::Development, expires: "2026-01-01T00:00:00Z".into(), certificates: vec![], ..store_profile() };
+        f.profiles[0].1 = Ok(profile);
+        let all = fixes(&doctor_report(&p, &f)).join("\n");
+        for expected in ["expired on 2026-01-01", "a development profile", "doesn't list the certificate \"Apple Distribution: Ann Lee (TEAM123456)\""] {
+            assert!(all.contains(expected), "{expected}: {all}");
+        }
+        // No profile, and an extension without one.
+        let (mut p, f) = ready();
+        p.provisioning_profile = None;
+        p.extensions = vec![Extension { kind: ExtensionKind::QuickLookPreview, bin: "notes-preview".into(), features: None, name: "Notes Preview".into(), id: "com.ann.notes.preview".into(), content_types: vec![], provisioning_profile: None }];
+        let all = fixes(&doctor_report(&p, &f)).join("\n");
+        assert!(all.contains("`provisioning-profile` isn't set: register the bundle id com.ann.notes"), "{all}");
+        assert!(all.contains("isn't set in its [[package.metadata.ferrokit.extensions]]: register the bundle id com.ann.notes.preview"), "{all}");
+        // Certificates of two teams.
+        let (mut p, mut f) = ready();
+        f.identities.push(Identity { sha1: "E".repeat(40), name: "Mac Installer Distribution: Bo (OTHERTEAM1)".into(), valid: true });
+        p.installer_sign = Some("Bo".into());
+        assert!(fixes(&doctor_report(&p, &f)).join("\n").contains("different teams (TEAM123456 and OTHERTEAM1)"));
+    }
+
+    #[test]
+    fn profiles_read_from_their_plist() {
+        assert_eq!(base64_decode("aGVsbG8=").unwrap(), b"hello");
+        let plist = |extra: &str| {
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\n<key>Name</key><string>Notes Store</string>\n<key>ExpirationDate</key><date>2027-11-08T18:03:49Z</date>\n<key>Platform</key><array><string>OSX</string></array>\n<key>DeveloperCertificates</key><array><data>aGVsbG8=</data></array>\n<key>Entitlements</key><dict><key>com.apple.application-identifier</key><string>TEAM123456.com.ann.notes</string><key>com.apple.developer.team-identifier</key><string>TEAM123456</string></dict>\n{extra}</dict></plist>\n"
+            )
+        };
+        let read = |extra: &str| {
+            let file = temp_path("test-profile", "plist");
+            std::fs::write(&file, plist(extra)).unwrap();
+            let p = profile_from_plist(&file);
+            let _ = std::fs::remove_file(&file);
+            p.unwrap()
+        };
+        let p = read("");
+        assert_eq!(p, Profile { certificates: vec!["AAF4C61DDCC5E8A2DABEDE0F3B482CD9AEA9434D".into()], name: "Notes Store".into(), ..store_profile() });
+        assert_eq!(read("<key>ProvisionedDevices</key><array><string>X</string></array>").kind, ProfileKind::Development);
+        assert_eq!(read("<key>ProvisionsAllDevices</key><true/>").kind, ProfileKind::DeveloperId);
+    }
+
+    #[test]
+    fn report_lines_wrap() {
+        let text = wrap("  ✓ ", &"word ".repeat(30), 4, 40);
+        assert!(text.lines().all(|l| l.chars().count() <= 40), "{text}");
+        assert!(text.lines().skip(1).all(|l| l.starts_with("    word")), "{text}");
+        assert_eq!(wrap("  · ", "see https://example.com/a/very/long/path/that/is/longer/than/the/width", 4, 20), "  · see\n    https://example.com/a/very/long/path/that/is/longer/than/the/width\n");
     }
 }
