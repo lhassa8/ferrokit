@@ -26,12 +26,12 @@ Names starting with `_` are aliases for what an argument accepts:
 - `_Options` = `Sequence[tuple[str, _T]] | Mapping[str, _T] | Sequence[str]`
 - `_Children` = `View | list[View]`
 - `_ColumnKind` = `Literal['text', 'number', 'check', 'progress', 'date']`
-- `_CellStyle` = `dict[str, Any]` (color, background (colours), italic, strikethrough (bools))
+- `_CellStyle` = a dict with any of `color: _Color, background: _Color, italic: bool, strikethrough: bool` (A cell's look, from a column's `style(row)`: every key optional.)
 - `_FilterOp` = `Literal['contains', 'begins_with', 'ends_with', 'is', 'is_not', '==', '!=', '<', '>', '<=', '>=']`
 - `_FilterRule` = `tuple[str, _FilterOp, object]`
 - `_Run` = `tuple[int, int, TextStyle]`
 - `_Format` = `int | Literal['number', 'percent', 'date', 'datetime'] | str` (or "currency:USD")
-- `_Rule` = `dict[str, Any]` ({"y": 2} or {"x": 5}, with "label" and "color")
+- `_Rule` = a dict with any of `y: float, x: float, label: str, color: _Color` (A chart's reference line: "y" (across) or "x" (down), one of the two, with an optional "label" and "color".)
 - `_Points` = `Sequence[tuple[float, float]] | Mapping[float, float]`
 - `_Series` = `Mapping[str, _Points] | Sequence[tuple[str, _Points] | tuple[str, _Points, _Color]]`
 - `_SymbolEffect` = `Literal['bounce', 'pulse', 'variable_color', 'scale', 'wiggle', 'rotate', 'breathe']`
@@ -483,7 +483,7 @@ Names starting with `_` are aliases for what an argument accepts:
   - `.reload() -> None`
   - `.evaluate(script: str, on_done: Callable[[str | None, str | None], object] | None=None, *, then: Callable[[str | None, str | None], object] | None=None) -> None`: Runs JavaScript; `on_done(result, error)`. (`then=` is deprecated.)
 - `fk.web_view(page: WebPage, *, links_open_in_browser: bool=False) -> View`: Shows `page`.
-- `fk.column_browser(items: Callable[[], Sequence[Any]], *, title: Callable[[Any], str] | None=None, key: Callable[[Any], object] | None=None, icon: Callable[[Any], str | None] | None=None, selection: Signal[Any] | None=None, on_activate: Callable[[Any], object] | None=None, column_width: float | None=None) -> View`: Finder's column view over a tree (items with `children`).
+- `fk.column_browser(items: Callable[[], Sequence[_T]], *, title: Callable[[_T], str] | None=None, key: Callable[[_T], object] | None=None, icon: Callable[[_T], str | None] | None=None, selection: Signal[Any] | None=None, on_activate: Callable[[_T], object] | None=None, column_width: float | None=None) -> View`: Finder's column view over a tree (items with `children`).
 - `fk.notify(title: str, *, subtitle: str | None=None, body: str | None=None, sound: bool=False, id: str | None=None, daily_at: tuple[int, int] | None=None, on_click: _Action | None=None) -> None`: Posts a notification, now or every day at `daily_at` (hour, minute).
 - `fk.cancel_notification(id: str) -> None`
 - `fk.notifications_supported() -> bool`: Whether the app can post notifications (it must be a bundle).

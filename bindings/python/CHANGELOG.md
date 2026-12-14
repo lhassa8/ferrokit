@@ -33,6 +33,16 @@ works, with a `DeprecationWarning` naming its replacement; they go in
   seconds (a whole number of 100 or more is still read as milliseconds,
   with a warning); `click_view(starts_with=)` and `hover_view(starts_with=)`
   (were `prefix=`); `click_sheet_button` (was `press_sheet_button`).
+- Types: `mypy --strict` accepts `fk.<name>`. The package lists its
+  names in `__all__`; before, strict mode called every one "not
+  explicitly exported". A column's `style` returns a `TypedDict` (color,
+  background, italic, strikethrough), and a chart's `rules` are
+  `TypedDict`s (y or x, label, color), so a misspelt key is caught.
+  `column_browser`'s functions see the items' type. The app template
+  passes `--strict`, and `check.sh` keeps it that way.
+- STABILITY.md: what the beta promises (no breaking change without a
+  deprecation lasting a release, over the whole public API including
+  `ferrokit.testing`).
 
 ## 0.1.0a4 (2026-12-13)
 

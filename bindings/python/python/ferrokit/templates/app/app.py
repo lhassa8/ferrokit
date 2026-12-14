@@ -16,7 +16,7 @@ _ids = count(1)
 @dataclass
 class Task:
     title: str
-    done: fk.Signal = field(default_factory=lambda: fk.Signal(False))
+    done: fk.Signal[bool] = field(default_factory=lambda: fk.Signal(False))
     id: int = field(default_factory=lambda: next(_ids))
 
 

@@ -3,7 +3,7 @@
 import datetime
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Any, Generic, Literal, Protocol, TypeVar, final
+from typing import Any, Generic, Literal, Protocol, TypedDict, TypeVar, final
 
 _T = TypeVar("_T")
 _S = TypeVar("_S")
@@ -226,7 +226,12 @@ def watch(f: Callable[[], object]) -> View:
     """Runs `f()` now and whenever the signals it reads change; shows
     nothing."""
 _ColumnKind = Literal["text", "number", "check", "progress", "date"]
-_CellStyle = dict[str, Any]  # color, background (colours), italic, strikethrough (bools)
+class _CellStyle(TypedDict, total=False):
+    """A cell's look, from a column's `style(row)`: every key optional."""
+    color: _Color
+    background: _Color
+    italic: bool
+    strikethrough: bool
 
 
 @final
@@ -295,7 +300,8 @@ def outline(items: Callable[[], Sequence[object]], title: Callable[[Any], str] |
             columns: Sequence[tuple[str, float, Callable[[Any], object]]] | None = None,
             number_columns: Sequence[tuple[str, float, Callable[[Any], object]]] | None = None,
             expanded: bool = False, on_activate: Callable[[Any], object] | None = None,
-            has_children: Callable[[Any], bool] | None = None, load_children: Callable[[Any], object] | None = None,
+            has_children: Callable[[Any], bool] | None = None,
+            load_children: Callable[[Any], object] | None = None,
             transparent: bool = False) -> View:
     """A tree (`NSOutlineView`): `items()` returns items and `node`s.
     `selection` holds the selected item's key (the item itself by default)
@@ -462,7 +468,13 @@ class Clipboard:
 # ---- charts ----
 
 _Format = int | Literal["number", "percent", "date", "datetime"] | str  # or "currency:USD"
-_Rule = dict[str, Any]  # {"y": 2} or {"x": 5}, with "label" and "color"
+class _Rule(TypedDict, total=False):
+    """A chart's reference line: "y" (across) or "x" (down), one of the two,
+    with an optional "label" and "color"."""
+    y: float
+    x: float
+    label: str
+    color: _Color
 _Points = Sequence[tuple[float, float]] | Mapping[float, float]
 _Series = Mapping[str, _Points] | Sequence[tuple[str, _Points] | tuple[str, _Points, _Color]]
 
@@ -1319,9 +1331,9 @@ class WebPage:
 
 def web_view(page: WebPage, *, links_open_in_browser: bool = False) -> View:
     """Shows `page`."""
-def column_browser(items: Callable[[], Sequence[Any]], *, title: Callable[[Any], str] | None = None,
-                   key: Callable[[Any], object] | None = None, icon: Callable[[Any], str | None] | None = None,
-                   selection: Signal[Any] | None = None, on_activate: Callable[[Any], object] | None = None,
+def column_browser(items: Callable[[], Sequence[_T]], *, title: Callable[[_T], str] | None = None,
+                   key: Callable[[_T], object] | None = None, icon: Callable[[_T], str | None] | None = None,
+                   selection: Signal[Any] | None = None, on_activate: Callable[[_T], object] | None = None,
                    column_width: float | None = None) -> View:
     """Finder's column view over a tree (items with `children`)."""
 def notify(title: str, *, subtitle: str | None = None, body: str | None = None, sound: bool = False,

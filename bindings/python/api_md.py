@@ -114,6 +114,11 @@ def render() -> str:
                 comment = stub.read_text().splitlines()[node.end_lineno - 1].partition("  # ")[2]
                 lines.append(f"- `{name}` = `{' '.join(ast.unparse(node.value).split())}`" +
                              (f" ({comment})" if comment else ""))
+        elif isinstance(node, ast.ClassDef) and node.name.startswith("_") and \
+                any(ast.unparse(b) == "TypedDict" for b in node.bases):
+            keys = ", ".join(f"{item.target.id}: {ast.unparse(item.annotation)}" for item in node.body
+                             if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name))
+            lines.append(f"- `{node.name}` = a dict with any of `{keys}`" + (f" ({doc(node)})" if doc(node) else ""))
     for title, nodes in sections(stub, lambda n: n in names):
         title = title.split(": ", 1)[-1].split(" (")[0] or "basics"
         lines += ["", f"## {title[0].upper()}{title[1:]}", ""]
