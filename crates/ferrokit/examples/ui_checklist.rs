@@ -7079,12 +7079,14 @@ fn dialog_checks(events: Rc<RefCell<Vec<AppEvent>>>) {
     let destructive = delete.is_some_and(|b| b.hasDestructiveAction());
     // Waiting for work that finishes in its own time: done after ~150 ms of
     // background work, well before the timeout; a condition that stays false
-    // gives up at its timeout.
+    // gives up at its timeout. The timeout is long because a starved CI
+    // runner (Intel, 2026-12-12 and 12-13) delivered the 150 ms job only
+    // after more than 3 s; on a healthy Mac the wait still ends at ~150 ms.
     let started = std::time::Instant::now();
     let done = Rc::new(std::cell::Cell::new(false));
     let d = done.clone();
     ferrokit::spawn(|| std::thread::sleep(std::time::Duration::from_millis(150)), move |()| d.set(true));
-    ferrokit::testing::wait_until(3_000, move || done.get(), move |came| {
+    ferrokit::testing::wait_until(30_000, move || done.get(), move |came| {
         let ms = started.elapsed().as_millis();
         let gave_up = std::time::Instant::now();
         ferrokit::testing::wait_until(100, || false, move |never| {
