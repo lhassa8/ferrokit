@@ -1,6 +1,6 @@
 # Changelog: Ferrokit for Python
 
-## Unreleased
+## 0.1.0a5 (2026-12-14): the API review
 
 The API review before beta (one word per idea, `on_*` callbacks, questions
 that read as questions). Every old name and calling style below still
