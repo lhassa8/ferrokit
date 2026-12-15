@@ -136,11 +136,23 @@ fn show_alert(window: &NSWindow, alert: Alert, on_response: impl FnOnce(Option<u
     // as Cancel if there is one, and with `None` otherwise: never as the
     // first button, which may be the one that deletes.
     let (count, cancel) = (alert.buttons.len(), alert.buttons.iter().position(|b| b == "Cancel" || *b == crate::t("Cancel")));
+    let alert_window = a.window();
     let block = RcBlock::new(move |r: NSModalResponse| {
+        end_child_sheets(&alert_window);
         respond(usize::try_from(r - NSAlertFirstButtonReturn).ok().filter(|i| *i < count).or(cancel));
     });
     a.beginSheetModalForWindow_completionHandler(window, Some(&block));
     a
+}
+
+/// Ends the sheets attached to `window` (a sheet or an alert that is
+/// ending), so each one's completion runs: AppKit drops a sheet whose parent
+/// goes away without calling it, and its view tree and `on_close` would be
+/// left behind.
+fn end_child_sheets(window: &NSWindow) {
+    for child in window.sheets().iter() {
+        window.endSheet(&child);
+    }
 }
 
 /// A sheet showing a view tree (see [`sheet`]). Closing it tears the tree
@@ -172,6 +184,7 @@ pub fn sheet(parent: &crate::WindowRef, content: Window, on_close: impl FnOnce()
     let closed = once(move |()| on_close());
     let s = sheet.clone();
     let block = RcBlock::new(move |_r: NSModalResponse| {
+        end_child_sheets(&s);
         s.orderOut(None);
         // Views, undo history, delegates: as for a closed window.
         crate::teardown(&s);

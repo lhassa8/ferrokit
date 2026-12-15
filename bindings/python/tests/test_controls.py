@@ -117,6 +117,38 @@ testing.wait_until(5, lambda: "Delete" in testing.sheet_buttons(window=main), re
     assert r["answers"] == [0]
 
 
+def test_a_sheet_on_an_alert_closes_with_it():
+    # With an alert up the focused window is the alert, so a sheet may go on
+    # it. Ending the alert must end the sheet too: AppKit drops it silently
+    # otherwise, keeping its views (the habits soak leak, 2026-12-15).
+    r = run_app('''
+answers = []
+closed = []
+view = fk.text("x")
+''', '''
+main = fk.windows()[0]
+fk.alert("Delete it?", "", ["Delete", "Cancel"], answers.append)
+def ready(up):
+    if not up:
+        return done(up=False)
+    on = testing.sheet_window(window=main)
+    fk.sheet(lambda: fk.Window("Inner", size=(220, 90), view=fk.text("On the alert")), parent=on, on_close=lambda: closed.append(1))
+    def press():
+        if testing.click_sheet_button("Cancel", window=main):
+            fk.later(lambda: done(up=True, parent=on.title if on else None, answers=answers, closed=closed,
+                                  left=testing.sheet_window(window=main) is not None))
+        else:
+            fk.later(press)
+    fk.later(press)
+testing.wait_until(5, lambda: "Cancel" in testing.sheet_buttons(window=main), ready)
+''')
+    assert r["up"] is True
+    assert r["parent"] == ""  # the alert's window (untitled)
+    assert r["answers"] == [1]
+    assert r["closed"] == [1]
+    assert r["left"] is False
+
+
 def test_windows_open_close_and_rename():
     r = run_app('''
 view = fk.text("x")

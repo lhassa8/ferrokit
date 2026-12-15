@@ -7113,6 +7113,37 @@ fn dialog_checks(events: Rc<RefCell<Vec<AppEvent>>>) {
             destructive && chosen.get_untracked() == Some(1) && w.ns().attachedSheet().is_none(),
             format!("Delete shown destructive: {destructive}; Cancel → {:?}; sheet closed: {}", chosen.get_untracked(), w.ns().attachedSheet().is_none()),
         );
+        stacked_sheet_check(events.clone());
+    });
+}
+
+/// A sheet on an alert that ends first (found by the habits soak,
+/// 2026-12-15): AppKit drops such a sheet without its completion, so its
+/// views and `on_close` were left behind. Ending the alert ends it too.
+fn stacked_sheet_check(events: Rc<RefCell<Vec<AppEvent>>>) {
+    let w = dialogs_window();
+    let base = ferrokit::testing::live_nodes();
+    let answered = Signal::new(None::<usize>);
+    let a = answered;
+    alert(&w, Alert::new("Stacked", "").button("OK").button("Cancel"), move |i| a.set(Some(i)));
+    let alert_win = w.ns().attachedSheet().unwrap();
+    let inner_closed = Signal::new(false);
+    let ic = inner_closed;
+    let _inner = sheet(&ferrokit::WindowRef::from_ns(&alert_win), Window::new("Inner").size(220.0, 90.0).view(vstack((text("On the alert"), button("OK", || {}))).padding(16.0)), move || ic.set(true));
+    let with_inner = ferrokit::testing::live_nodes();
+    let pressed = ferrokit::testing::press_sheet_button(&w, "Cancel");
+    after_events(move || {
+        let w = dialogs_window();
+        let left = ferrokit::testing::live_nodes();
+        check(
+            "sheet-on-ending-alert",
+            pressed && answered.get_untracked() == Some(1) && inner_closed.get_untracked() && with_inner > base && left == base && w.ns().attachedSheet().is_none(),
+            format!(
+                "alert answered {:?}; the sheet on it closed: {}; nodes {base} → {with_inner} with it → {left} after",
+                answered.get_untracked(),
+                inner_closed.get_untracked()
+            ),
+        );
         view_sheet_check(events.clone());
     });
 }
