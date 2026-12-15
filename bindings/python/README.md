@@ -4,10 +4,23 @@ Native Mac apps from Python, made of real AppKit controls. Ferrokit's Rust
 engine is compiled into the wheel: people using the package install it
 with pip and never need Rust.
 
+```bash
+pip install --pre ferrokit
+```
+
+```python
+import polars as pl
+import ferrokit as fk
+
+fk.show(pl.read_parquet("trips.parquet"))   # any Polars, pandas or pyarrow frame
+```
+
 `fk.show(df)` on a million-row Polars frame: scrolling, a sort, a search
 and the inspector, all real AppKit controls (23 seconds, no sound):
 
 https://github.com/user-attachments/assets/86b1ed98-1b2c-4bef-8007-a2236a90c5eb
+
+A window of your own:
 
 ```python
 import ferrokit as fk
@@ -23,6 +36,27 @@ app = fk.App("Counter")
 app.window(fk.Window("Counter", size=(300, 120), view=view))
 app.run()
 ```
+
+## Limits
+
+- **macOS only**, macOS 15 or later (Apple silicon and Intel).
+- **Python 3.11 or later**, the free-threaded 3.14t too.
+- **No output inside a notebook.** In Jupyter, `fk.show(df)` opens a
+  native window beside the notebook (in its own process, so the kernel
+  stays free); nothing renders in a cell.
+- **One app per process.** `App.run()` takes the main thread until the app
+  quits; background work goes through `fk.spawn` or asyncio.
+- **Tables:** no header menus and no custom number formats yet (the Rust
+  engine has neither).
+- **Not bound yet:** per-frame callbacks (`on_frame`), Spotlight items,
+  real-input testing (`ferrokit.testing` drives AppKit's own entry points
+  instead); App Intents aren't planned. [PARITY.md](https://github.com/lhassa8/ferrokit/blob/main/bindings/python/PARITY.md)
+  lists every module and what's missing.
+- **Bundles are big:** the template app is 58 MB (18 MB zipped), as it
+  carries Python.
+- **An alpha:** nobody has shipped an app with it yet, and names may still
+  change; old names warn for one release first
+  ([STABILITY.md](https://github.com/lhassa8/ferrokit/blob/main/bindings/python/STABILITY.md)).
 
 ## The guide
 

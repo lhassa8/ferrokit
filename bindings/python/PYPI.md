@@ -22,6 +22,15 @@ pip install --pre ferrokit
 shows it moving.
 
 ```python
+import polars as pl
+import ferrokit as fk
+
+fk.show(pl.read_parquet("trips.parquet"))   # any Polars, pandas or pyarrow frame
+```
+
+A window of your own:
+
+```python
 import ferrokit as fk
 
 count = fk.Signal(0)
@@ -58,6 +67,27 @@ app.run()
 ferrokit new "My App"
 cd my-app && ferrokit run
 ```
+
+## Limits
+
+- **macOS only**, macOS 15 or later (Apple silicon and Intel).
+- **Python 3.11 or later**, the free-threaded 3.14t too.
+- **No output inside a notebook.** In Jupyter, `fk.show(df)` opens a
+  native window beside the notebook (in its own process, so the kernel
+  stays free); nothing renders in a cell.
+- **One app per process.** `App.run()` takes the main thread until the app
+  quits; background work goes through `fk.spawn` or asyncio.
+- **Tables:** no header menus and no custom number formats yet (the Rust
+  engine has neither).
+- **Not bound yet:** per-frame callbacks (`on_frame`), Spotlight items,
+  real-input testing (`ferrokit.testing` drives AppKit's own entry points
+  instead); App Intents aren't planned. [PARITY.md](https://github.com/lhassa8/ferrokit/blob/main/bindings/python/PARITY.md)
+  lists every module and what's missing.
+- **Bundles are big:** the template app is 58 MB (18 MB zipped), as it
+  carries Python.
+- **An alpha:** nobody has shipped an app with it yet, and names may still
+  change; old names warn for one release first
+  ([STABILITY.md](https://github.com/lhassa8/ferrokit/blob/main/bindings/python/STABILITY.md)).
 
 ## Learn more
 
