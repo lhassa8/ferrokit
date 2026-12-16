@@ -1,12 +1,15 @@
 # Changelog: Ferrokit for Python
 
-## Unreleased
+## 0.1.0a6 (2026-12-15): a sheet leak fixed
 
 - Fixed: a sheet on an alert (or on another sheet) that ends first is
   closed with it. Before, AppKit dropped it silently: its views stayed
   alive and its `on_close` never ran. With no `parent=` named, a sheet
   goes on the focused window, which is the alert while one is up. Found by
   a soak of the Habits example (hangs and steady growth over an hour).
+- The PyPI page and README start with `pip install --pre ferrokit` and
+  `fk.show(df)`, and state the limits plainly (macOS 15 or later, no
+  output in a notebook cell, one app per process, what isn't bound yet).
 
 ## 0.1.0a5 (2026-12-14): the API review
 
