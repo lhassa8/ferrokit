@@ -1,6 +1,6 @@
 # Changelog: Ferrokit for Python
 
-## Unreleased
+## 0.1.0a7 (2026-12-17): PNG icons bundled
 
 - Fixed: `ferrokit bundle` uses a PNG `icon`. Before, Briefcase looked only
   for an `.icns` of the same name and quietly gave the app its own icon,
