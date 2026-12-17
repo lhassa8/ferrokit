@@ -1,0 +1,20 @@
+# Dependency updates as pull requests, grouped so each ecosystem gets one a
+# month: every pull request runs about 30 macOS CI jobs, and hosted macOS
+# runners are few.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: cargo
+    directories: ["/", "/bindings/python"]
+    schedule:
+      interval: monthly
+    groups:
+      cargo:
+        patterns: ["*"]
+    open-pull-requests-limit: 2

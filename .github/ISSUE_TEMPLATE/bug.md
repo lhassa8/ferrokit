@@ -8,6 +8,6 @@ labels: bug
 
 **What happened, and what you expected:**
 
-**macOS version and Ferrokit version** (`cargo tree -i ferrokit`):
+**macOS version, and Rust or Python with Ferrokit's version** (`cargo tree -i ferrokit`, or `pip show ferrokit`):
 
 **A screenshot or the panic message**, if there is one:

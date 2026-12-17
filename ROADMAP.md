@@ -13,6 +13,10 @@ Ferrokit is at 0.17.2, with the API proposed for 1.0 (settled in 0.15; later rel
 - **What agents found building apps in trials:** a toolbar button that shows an on/off state, a collapsed split pane that comes back at its old width.
 - **Contributors:** starter issues are labelled `good first issue`; the guide has a chapter for people coming from egui, Iced or Slint ([chapter 15](https://lhassa8.github.io/ferrokit/guide/15-coming-from-egui-iced-slint.html)).
 
+## Ferrokit for Python
+
+The Python package is alpha (`pip install --pre ferrokit`, 0.1.0a7): `fk.show(df)` opens any Polars, pandas or pyarrow frame in a native table, and the same signals and views as Rust build whole apps; `ferrokit new`, `check` and `bundle` make a Mac app. Beta comes when its API is frozen, its docs and soak pass, and shipping is proven end to end; the [package's CHANGELOG](bindings/python/CHANGELOG.md) tracks it. Not yet bound: `on_frame`, Spotlight and real-input testing.
+
 ## Next
 
 - **Preview that keeps state:** `cargo ferrokit preview` restarts the app today, keeping its windows and `stored` values; keeping the rest of its state across a rebuild is next.

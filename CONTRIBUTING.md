@@ -1,6 +1,6 @@
 # Contributing to Ferrokit
 
-Thanks for looking. Ferrokit is young and mostly one person's work so far, so every issue, question and pull request helps, small ones included.
+Thanks for looking. Ferrokit is native Mac apps in Rust or Python: the Rust crates in `crates/`, and the Python package (`pip install --pre ferrokit`) in `bindings/python`, built on them. It's young and mostly one person's work so far, so every issue, question and pull request helps, small ones included.
 
 ## Ways to help
 
@@ -24,14 +24,29 @@ scripts/check-all.sh                         # everything, as CI runs it
 
 For a quicker loop while you work on one area, run the example that covers it, for instance `CHECK=all cargo run -p ferrokit --example ui_checklist`.
 
+### The Python package
+
+You also need Python 3.11 or later. In `bindings/python`:
+
+```sh
+python3 -m venv .venv && . .venv/bin/activate
+pip install maturin mypy pytest polars pyarrow pandas numpy
+maturin develop --release                   # builds the Rust core into the venv
+python python/ferrokit/examples/habits.py   # try an app
+./check.sh                                  # everything, as CI runs it
+```
+
+`check.sh` runs the parity and API.md checks, clippy, the build, `stubtest` and `mypy` (the templates strictly), then the pytest suite, which opens real windows like the Rust self-checks. A change to the Python API also updates `python/ferrokit/_ferrokit.pyi` (its types), `API.md` (`python api_md.py`) and `bindings/python/CHANGELOG.md`.
+
 ## What a pull request needs
 
 - **A check for new behaviour.** Most changes get one in `crates/ferrokit/examples/ui_checklist.rs`; look at the checks near your change for the pattern. A bug fix gets a check that failed before it.
 - **Docs in the same pull request.** Public items have doc comments (both crates use `#![warn(missing_docs)]`). If you change public API, run `scripts/api-md.sh` to regenerate `crates/ferrokit/API.md`, and update the guide chapter and the CHANGELOG's *Unreleased* section.
 - **Clean checks:** `cargo clippy --release --workspace --examples -- -D warnings`, `cargo test --workspace`, and `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`.
+- **For the Python package:** `bindings/python/check.sh` passes, a test in `bindings/python/tests/` covers the change, and the stubs and `API.md` match.
 - **No new `unsafe` in the public API.** If an app would need `unsafe` to do something ordinary, that's a missing Ferrokit feature, so add it.
 
-CI runs on macOS 15 and the current macOS for every pull request. The self-check suites are allowed to fail there while hosted runners are unreliable for GUI timing, so read their summary, not only the job's colour.
+CI runs on macOS 15, the current macOS and an Intel Mac for every pull request, and the Python suite on Python 3.11, 3.14 and free-threaded 3.14t. The self-check suites are allowed to fail there while hosted runners are unreliable for GUI timing, so read their summary, not only the job's colour.
 
 ## How Ferrokit is made
 
