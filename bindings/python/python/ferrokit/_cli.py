@@ -475,6 +475,47 @@ def read_profile(path: Path, bundle_id: str) -> tuple[str, str]:
     return app, team
 
 
+def app_icon(icon: Path, folder: Path) -> Path:
+    """The icon as Briefcase takes it: the path of an .icns without its
+    extension. A PNG is made into one (Briefcase looks only for `<name>.icns`
+    and would quietly use its own); either is copied into `folder` under a
+    name from its contents, so a changed icon changes the settings and the
+    app is made afresh (Briefcase installs the icon only when it creates it)."""
+    if not icon.is_file():
+        fail(f"the icon {icon} isn't there (`icon` in [tool.ferrokit])")
+    data = icon.read_bytes()
+    stem = folder / f"icon-{hashlib.sha256(data).hexdigest()[:12]}"
+    made = stem.with_suffix(".icns")
+    if made.exists():
+        return stem
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("icon-*.icns"):
+        old.unlink()
+    suffix = icon.suffix.lower()
+    if suffix == ".icns":
+        shutil.copyfile(icon, made)
+    elif suffix == ".png":
+        iconset = folder / "icon.iconset"
+        shutil.rmtree(iconset, ignore_errors=True)
+        iconset.mkdir()
+        try:
+            for size in (16, 32, 128, 256, 512):
+                for scale, name in ((1, f"icon_{size}x{size}.png"), (2, f"icon_{size}x{size}@2x.png")):
+                    px = str(size * scale)
+                    out = subprocess.run(["sips", "-s", "format", "png", "-z", px, px, str(icon), "--out", str(iconset / name)],
+                                         capture_output=True, text=True)
+                    if out.returncode != 0:
+                        fail(f"the icon {icon} couldn't be resized: {out.stderr.strip() or out.stdout.strip()}")
+            out = subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(made)], capture_output=True, text=True)
+            if out.returncode != 0:
+                fail(f"the icon {icon} couldn't be made into an .icns: {out.stderr.strip()}")
+        finally:
+            shutil.rmtree(iconset, ignore_errors=True)
+    else:
+        fail(f"the icon {icon} is neither a PNG nor an .icns")
+    return stem
+
+
 def briefcase_project(project: Project, wheel: str | None, store: Store | None = None) -> Path:
     """Writes the Briefcase project for the app under build/ferrokit (its
     sources copied in) and returns its folder."""
@@ -506,8 +547,7 @@ def briefcase_project(project: Project, wheel: str | None, store: Store | None =
         f"requires = {_toml(_requires(project, wheel, universal))}",
     ]
     if s.get("icon"):
-        icon = (project.root / s["icon"]).resolve()
-        lines.append(f"icon = {_toml(str(icon.with_suffix('')))}")
+        lines.append(f"icon = {_toml(str(app_icon(project.root / s['icon'], folder)))}")
     lines += [
         "",
         f"[tool.briefcase.app.{app_key}.macOS]",

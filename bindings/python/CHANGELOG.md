@@ -1,5 +1,15 @@
 # Changelog: Ferrokit for Python
 
+## Unreleased
+
+- Fixed: `ferrokit bundle` uses a PNG `icon`. Before, Briefcase looked only
+  for an `.icns` of the same name and quietly gave the app its own icon,
+  although the template and `doctor --app-store` ask for a PNG. A PNG is now
+  made into an `.icns` (with `sips` and `iconutil`), an `.icns` is taken as
+  it is, and anything else, or a missing file, stops the bundle with a
+  message. A changed icon now makes the app afresh, because Briefcase
+  installs the icon only when it creates the app.
+
 ## 0.1.0a6 (2026-12-15): a sheet leak fixed
 
 - Fixed: a sheet on an alert (or on another sheet) that ends first is

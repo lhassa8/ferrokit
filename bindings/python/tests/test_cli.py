@@ -113,6 +113,55 @@ def test_the_briefcase_project_carries_the_settings(tmp_path):
                              "info": {"CFBundleIdentifier": "dev.example.todo"}}
 
 
+def _png(path, colour):
+    """A 64-pixel square PNG of one colour, written without Pillow."""
+    import struct
+    import zlib
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\0" + bytes(colour) * 64 for _ in range(64))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def test_a_png_icon_is_made_into_an_icns(tmp_path):
+    # Briefcase looks only for `<icon>.icns`: a PNG was passed on as is, and
+    # the app quietly got Briefcase's own icon.
+    cli("new", "Todo", cwd=tmp_path)
+    app = tmp_path / "todo"
+    config = app / "pyproject.toml"
+    config.write_text(config.read_text().replace('# icon = "icon.png"', 'icon = "icon.png"'))
+    wheel = tmp_path / "ferrokit.whl"
+    wheel.write_bytes(b"")
+    with pytest.raises(_cli.Fail, match="isn't there"):
+        _cli.briefcase_project(_cli.Project(app), str(wheel))
+    _png(app / "icon.png", (40, 110, 200))
+    folder = _cli.briefcase_project(_cli.Project(app), str(wheel))
+    icon = Path(tomllib.loads((folder / "pyproject.toml").read_text())["tool"]["briefcase"]["app"]["todo"]["icon"])
+    icns = icon.with_suffix(".icns")
+    assert icns.read_bytes()[:4] == b"icns" and icon.parent == folder
+    assert not (folder / "icon.iconset").exists()
+    # A changed icon is a changed setting, so the app is made afresh.
+    built = folder / "build/todo/macos/app"
+    built.mkdir(parents=True)
+    _cli.briefcase_project(_cli.Project(app), str(wheel))
+    assert built.exists(), "the same icon keeps the built app"
+    _png(app / "icon.png", (90, 170, 120))
+    _cli.briefcase_project(_cli.Project(app), str(wheel))
+    assert not built.exists() and not icns.exists(), "a new icon makes the app afresh and drops the old .icns"
+    # An .icns is taken as it is.
+    (app / "icon.icns").write_bytes(icns.read_bytes() if icns.exists() else b"icns")
+    config.write_text(config.read_text().replace('icon = "icon.png"', 'icon = "icon.icns"'))
+    folder = _cli.briefcase_project(_cli.Project(app), str(wheel))
+    icon = Path(tomllib.loads((folder / "pyproject.toml").read_text())["tool"]["briefcase"]["app"]["todo"]["icon"])
+    assert icon.with_suffix(".icns").read_bytes() == (app / "icon.icns").read_bytes()
+    config.write_text(config.read_text().replace('icon = "icon.icns"', 'icon = "icon.txt"'))
+    (app / "icon.txt").write_text("no")
+    with pytest.raises(_cli.Fail, match="neither a PNG nor an .icns"):
+        _cli.briefcase_project(_cli.Project(app), str(wheel))
+
+
 def test_new_document_makes_a_document_app_whose_self_checks_pass(tmp_path):
     made = cli("new", "Plain Notes", "--document", cwd=tmp_path)
     assert made.returncode == 0 and "a document app" in made.stdout, made.stderr
