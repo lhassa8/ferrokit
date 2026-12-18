@@ -13,11 +13,11 @@ jobs:
   build:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - name: The tag names the package's version
         working-directory: bindings/python
         run: |
@@ -48,7 +48,7 @@ jobs:
           done
           cd /tmp && /tmp/try-3.11/bin/ferrokit new "Try It" && cd try-it && /tmp/try-3.11/bin/ferrokit check
         timeout-minutes: 15
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pypi-wheels
           path: bindings/python/dist/*.whl
@@ -62,7 +62,7 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: pypi-wheels
           path: dist
