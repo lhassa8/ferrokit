@@ -540,6 +540,10 @@ class Item:
     symbol: str | None = None
     tint: str | None = None
 
+    def __str__(self) -> str:
+        # A sidebar's headings show their own text, not `title`'s.
+        return self.title
+
 
 def row(symbol: str, tint: str, title: str, action: Callable[[], object]) -> fk.View:
     """A clickable row with a symbol (New Habit…)."""
@@ -806,6 +810,9 @@ def checks() -> None:
     shown = t.labels(window=w)
     date = long_date(dt.date.today())
     t.check("today-header", date in shown and "2 of 5 done" in shown, f"{date!r} and '2 of 5 done' in {shown[:12]}")
+    names = [e["name"] for e in t.ax_elements(window=w)]
+    t.check("sidebar-headings", "Overview" in names and "Habits" in names and not any("Item(" in n for n in names),
+            f"{[n for n in names if 'Overview' in n or 'Item(' in n][:3]}")
     a = arc("40%")
     t.check("progress-ring", a is not None and " 0-144 " in a, f"{a!r} (0-144 degrees: 2 of 5)")
     walk, best, read = fk.untrack(lambda: (tr.streak(1), tr.best_streak(1), tr.streak(2)))

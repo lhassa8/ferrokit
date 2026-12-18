@@ -1,5 +1,13 @@
 # Changelog: Ferrokit for Python
 
+## Unreleased
+
+- Fixed: the Habits example's sidebar headings read
+  `Item(key='overview', …)` and not "Overview" and "Habits". A sidebar's
+  headings show their own text (`str()` of them) since 0.1.0a3, and the
+  example's headings are dataclasses; they now print as their titles. Its
+  self-checks read the headings too.
+
 ## 0.1.0a7 (2026-12-17): PNG icons bundled
 
 - Fixed: `ferrokit bundle` uses a PNG `icon`. Before, Briefcase looked only

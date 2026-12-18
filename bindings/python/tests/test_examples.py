@@ -59,7 +59,7 @@ def test_sql_browser():
 def test_habits():
     out = run_example("python/ferrokit/examples/habits.py", {"CHECK": "all"})
     assert "done, 0 failed" in out
-    assert out.count(" PASS ") == 22, out
+    assert out.count(" PASS ") == 23, out
 
 
 def test_components():
