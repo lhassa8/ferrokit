@@ -831,6 +831,8 @@ define_class!(
 thread_local! {
     static ROOTS: UiCell<Vec<(Retained<RootView>, Node)>> = const { UiCell::new(Vec::new()) };
     static IN_LAYOUT: Cell<bool> = const { Cell::new(false) };
+    /// Roots resized during another root's layout pass, to lay out after it.
+    static PENDING: UiCell<Vec<Retained<RootView>>> = const { UiCell::new(Vec::new()) };
     /// Objects windows need for the app's lifetime (toolbar delegates).
     static EXTRAS: UiCell<Vec<Retained<NSObject>>> = const { UiCell::new(Vec::new()) };
     /// Objects a window needs while it's open (its delegate, its toolbar's
@@ -843,10 +845,17 @@ thread_local! {
 fn relayout(root: &RootView) {
     // At exit the thread's storage is torn down, and dropping the windows'
     // views resizes them: there's nothing to lay out then.
-    if ROOTS.try_with(|_| ()).is_err() || IN_LAYOUT.try_with(|_| ()).is_err() || LAYOUT_US.try_with(|_| ()).is_err() || LAYOUT_PASSES.try_with(|_| ()).is_err() {
+    if ROOTS.try_with(|_| ()).is_err() || IN_LAYOUT.try_with(|_| ()).is_err() || LAYOUT_US.try_with(|_| ()).is_err() || LAYOUT_PASSES.try_with(|_| ()).is_err() || PENDING.try_with(|_| ()).is_err() {
         return;
     }
     if IN_LAYOUT.with(Cell::get) {
+        // Another root's pass resized this one (a tab view's pane, as the
+        // window grew): it's laid out once that pass is over.
+        PENDING.with_borrow_mut(|p| {
+            if !p.iter().any(|r| std::ptr::eq(&**r, root)) {
+                p.push(objc2::Message::retain(root));
+            }
+        });
         return;
     }
     let t = std::time::Instant::now();
@@ -883,6 +892,17 @@ fn relayout(root: &RootView) {
         v.push(t.elapsed().as_secs_f64() * 1e6);
     });
     LAYOUT_PASSES.with(|n| n.set(n.get() + 1));
+    // The roots resized during the pass, in this turn of the run loop (a
+    // few rounds at most: their own passes can resize roots inside them).
+    for _ in 0..8 {
+        let pending = PENDING.with_borrow_mut(std::mem::take);
+        if pending.is_empty() {
+            break;
+        }
+        for r in pending {
+            relayout(&r);
+        }
+    }
 }
 
 /// How far a window with full-size content has its title bar and toolbar

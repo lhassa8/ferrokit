@@ -310,6 +310,22 @@ mod self_checks {
             tv.tabViewType() == NSTabViewType::NoTabsNoBorder && seg.as_ref().is_some_and(|s| s.segmentCount() == 5) && shown == Some(3) && back == 1 && radio_w > 20.0,
             format!("tabless {:?}; segments {:?}; page 3 shows {shown:?}; choosing tab 1 sets the page to {back}; settings laid out ({radio_w} wide)", tv.tabViewType(), seg.map(|s| s.segmentCount())),
         );
+        // The shown pane's views follow the window when it's resized, not
+        // only when a tab is chosen: the Rides pane is a chart that fills it.
+        tv.selectTabViewItemAtIndex(2);
+        let chart_w = || {
+            fn widest(v: &NSView) -> f64 {
+                v.subviews().iter().map(|s| s.frame().size.width.max(widest(&s))).fold(0.0, f64::max)
+            }
+            tv.selectedTabViewItem().and_then(|t| t.view(objc2::MainThreadMarker::new().unwrap())).map_or(0.0, |p| widest(&p))
+        };
+        let size = w.ns().contentLayoutRect().size;
+        let before_w = chart_w();
+        w.ns().setContentSize(objc2_foundation::NSSize::new(size.width + 120.0, size.height));
+        let after_w = chart_w();
+        w.ns().setContentSize(size);
+        tv.selectTabViewItemAtIndex(1);
+        check("tabs-resize", (after_w - before_w - 120.0).abs() <= 1.0, format!("chart {before_w:.0} wide; {after_w:.0} after the window grew by 120"));
         let ptv = all(prefs.ns()).into_iter().find_map(|v| v.downcast::<NSTabView>().ok()).unwrap();
         ptv.selectTabViewItemAtIndex(1);
         let sync = all(prefs.ns()).into_iter().filter_map(|v| v.downcast::<NSTextField>().ok()).find(|f| f.stringValue().to_string() == "Sync is off").is_some_and(|f| f.window().is_some() && f.frame().size.width > 0.0);

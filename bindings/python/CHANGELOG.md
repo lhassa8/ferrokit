@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed: a tab's contents follow the window when it's resized; before,
+  the views in the shown pane kept their old size until another tab was
+  chosen (Ferrokit's layout, in Rust).
 - Fixed: the Habits example's sidebar headings read
   `Item(key='overview', …)` and not "Overview" and "Habits". A sidebar's
   headings show their own text (`str()` of them) since 0.1.0a3, and the
