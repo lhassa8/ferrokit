@@ -22,7 +22,7 @@ jobs:
         os: [macos-15, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -61,7 +61,7 @@ jobs:
           CHECK_ALL_WATCHDOG: ${{ matrix.os == 'macos-15-intel' && 1500 || 600 }}
       - name: Upload suite logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: suite-logs-${{ matrix.os }}
           path: |

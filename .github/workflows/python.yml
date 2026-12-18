@@ -20,11 +20,11 @@ jobs:
         python: ["3.11", "3.14", "3.14t"]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - name: A venv with the test tools and data libraries
         run: |
           uv venv -p ${{ matrix.python }} .venv
@@ -38,11 +38,11 @@ jobs:
   wheels:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - name: Universal wheels (abi3 3.11+, and free-threaded 3.14t)
         working-directory: bindings/python
         env:
@@ -54,7 +54,7 @@ jobs:
             /tmp/w-$py/bin/maturin build --release --target universal2-apple-darwin -i /tmp/w-$py/bin/python -o dist
           done
           ls -la dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ferrokit-wheels
           path: bindings/python/dist/*.whl
@@ -72,9 +72,9 @@ jobs:
         os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/download-artifact@v8
         with:
           name: ferrokit-wheels
           path: wheels
