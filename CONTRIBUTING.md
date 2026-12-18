@@ -46,7 +46,7 @@ python python/ferrokit/examples/habits.py   # try an app
 - **For the Python package:** `bindings/python/check.sh` passes, a test in `bindings/python/tests/` covers the change, and the stubs and `API.md` match.
 - **No new `unsafe` in the public API.** If an app would need `unsafe` to do something ordinary, that's a missing Ferrokit feature, so add it.
 
-CI runs on macOS 15, the current macOS and an Intel Mac for every pull request, and the Python suite on Python 3.11, 3.14 and free-threaded 3.14t. The self-check suites are allowed to fail there while hosted runners are unreliable for GUI timing, so read their summary, not only the job's colour.
+CI runs on macOS 15 for every pull request, and the Python suite there on Python 3.11 and 3.14; before a release the maintainer runs both on macOS 15, the current macOS and an Intel Mac, with free-threaded 3.14t too. The self-check suites are allowed to fail there while hosted runners are unreliable for GUI timing, so read their summary, not only the job's colour.
 
 ## How Ferrokit is made
 

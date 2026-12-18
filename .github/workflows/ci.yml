@@ -1,15 +1,35 @@
-# Runs on GitHub's macOS runners for every push and pull request.
+# Runs on GitHub's macOS runners for pushes to main and pull requests.
 # The suites drive real windows; hosted runners have a logged-in GUI
 # session, but posted-event and timing checks are unverified there, so they
 # don't fail the build yet.
+#
+# macOS minutes cost money, so a push runs one Mac and the release-build
+# suites only (about 60 minutes). The full run (three Macs, the debug-build
+# suites too) is for releases: it runs for `v*` tags, and by hand (Actions ›
+# CI › Run workflow, "full"), before publishing.
 name: CI
 
 on:
   push:
+    branches: [main]
+    tags: ["v*"]
+    # Docs, the website and images don't change what the suites check.
+    paths-ignore: ["**.md", "site/**", "assets/**", ".github/ISSUE_TEMPLATE/**", ".github/*.md", "LICENSE*"]
   pull_request:
-  # Run it again by hand (Actions › CI › Run workflow), for a check that
-  # failed for a reason outside the code.
+    paths-ignore: ["**.md", "site/**", "assets/**", ".github/ISSUE_TEMPLATE/**", ".github/*.md", "LICENSE*"]
+  # By hand: the full run before a release, or again for a check that failed
+  # for a reason outside the code.
   workflow_dispatch:
+    inputs:
+      full:
+        description: "Every Mac (macOS 15, the latest, Intel) and the debug-build suites"
+        type: boolean
+        default: true
+
+# A newer push to the same branch or pull request replaces a run in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
@@ -19,8 +39,11 @@ jobs:
         # macos-15 is the supported minimum; macos-latest tracks the current release;
         # macos-15-intel is the only Intel Mac the suites run on (store builds are
         # universal). Its runners are slower, so its suites get longer timeouts.
-        os: [macos-15, macos-latest, macos-15-intel]
+        # (Pushes and pull requests: macos-15 only.)
+        os: ${{ fromJSON((startsWith(github.ref, 'refs/tags/v') || inputs.full) && '["macos-15", "macos-latest", "macos-15-intel"]' || '["macos-15"]') }}
     runs-on: ${{ matrix.os }}
+    env:
+      FULL: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.full) && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -52,6 +75,7 @@ jobs:
           # One suite's limit, in seconds: cargo_ferrokit builds a dozen apps.
           CHECK_ALL_WATCHDOG: ${{ matrix.os == 'macos-15-intel' && 1500 || 600 }}
       - name: Suites as debug builds (objc2 checks every message's types)
+        if: env.FULL == 'true'
         continue-on-error: true
         run: scripts/check-all.sh --no-lint --debug
         timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 75 || 45 }}

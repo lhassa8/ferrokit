@@ -1,23 +1,39 @@
-# The Python package (bindings/python): its checks on every Mac CI covers,
-# with the oldest supported Python, the newest, and the free-threaded build;
-# then the wheels (universal2: abi3 for 3.11+, and 3.14t), kept as a run
-# artifact. Releases to PyPI: python-release.yml.
+# The Python package (bindings/python): its checks, then the wheels
+# (universal2: abi3 for 3.11+, and 3.14t), kept as a run artifact, then
+# shipping. Releases to PyPI: python-release.yml.
+#
+# macOS minutes cost money, so a push runs macOS 15 with the oldest and the
+# newest Python, and shipping on macOS 15 (about 70 minutes). The full run
+# (every Mac CI covers, the free-threaded build too, shipping on Intel) is
+# by hand (Actions › Python › Run workflow, "full"), before a release.
 name: Python
 
 on:
   push:
-    paths: ["bindings/python/**", "crates/**", ".github/workflows/python.yml"]
+    branches: [main]
+    paths: ["bindings/python/**", "crates/ferrokit/src/**", "crates/ferrokit-core/src/**", "crates/*/Cargo.toml", "Cargo.lock", ".github/workflows/python.yml"]
   pull_request:
-    paths: ["bindings/python/**", "crates/**", ".github/workflows/python.yml"]
+    paths: ["bindings/python/**", "crates/ferrokit/src/**", "crates/ferrokit-core/src/**", "crates/*/Cargo.toml", "Cargo.lock", ".github/workflows/python.yml"]
   workflow_dispatch:
+    inputs:
+      full:
+        description: "Every Mac (macOS 15, the latest, Intel), with Python 3.11, 3.14 and 3.14t"
+        type: boolean
+        default: true
+
+# A newer push to the same branch or pull request replaces a run in progress.
+concurrency:
+  group: python-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-latest, macos-15-intel]
-        python: ["3.11", "3.14", "3.14t"]
+        # (Pushes and pull requests: macos-15 with 3.11 and 3.14.)
+        os: ${{ fromJSON(inputs.full && '["macos-15", "macos-latest", "macos-15-intel"]' || '["macos-15"]') }}
+        python: ${{ fromJSON(inputs.full && '["3.11", "3.14", "3.14t"]' || '["3.11", "3.14"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -69,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel]
+        os: ${{ fromJSON(inputs.full && '["macos-15", "macos-15-intel"]' || '["macos-15"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
