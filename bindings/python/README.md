@@ -8,6 +8,14 @@ with pip and never need Rust.
 pip install --pre ferrokit
 ```
 
+Two of the example apps that come with the package, Habits and a trip
+budget, in light and dark mode, then a million rows (57 seconds, no
+sound). Every control is AppKit's own; the progress ring is drawn in
+Python. Run them with `python -m ferrokit.examples.habits` and
+`python -m ferrokit.examples.components`.
+
+https://github.com/user-attachments/assets/53375410-0442-4c16-b04f-7429cd9f02bf
+
 ```python
 import polars as pl
 import ferrokit as fk
@@ -16,9 +24,10 @@ fk.show(pl.read_parquet("trips.parquet"))   # any Polars, pandas or pyarrow fram
 ```
 
 `fk.show(df)` on a million-row Polars frame: scrolling, a sort, a search
-and the inspector, all real AppKit controls (23 seconds, no sound):
+and the inspector, all real AppKit controls; then `ferrokit bundle` makes
+a Mac app of it (29 seconds, no sound):
 
-https://github.com/user-attachments/assets/86b1ed98-1b2c-4bef-8007-a2236a90c5eb
+https://github.com/user-attachments/assets/127714ad-d9a7-4d50-8c60-c361f1d37ecf
 
 A window of your own:
 
