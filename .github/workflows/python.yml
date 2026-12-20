@@ -6,14 +6,16 @@
 # newest Python, and shipping on macOS 15 (about 70 minutes). The full run
 # (every Mac CI covers, the free-threaded build too, shipping on Intel) is
 # by hand (Actions › Python › Run workflow, "full"), before a release.
+# The package's own Markdown files (README, CHANGELOG, PYPI…) start no run;
+# API.md and the guide's chapters (in python/ferrokit), which the checks read, still do.
 name: Python
 
 on:
   push:
     branches: [main]
-    paths: ["bindings/python/**", "crates/ferrokit/src/**", "crates/ferrokit-core/src/**", "crates/*/Cargo.toml", "Cargo.lock", ".github/workflows/python.yml"]
+    paths: ["bindings/python/**", "crates/ferrokit/src/**", "crates/ferrokit-core/src/**", "crates/*/Cargo.toml", "Cargo.lock", ".github/workflows/python.yml", "!bindings/python/*.md"]
   pull_request:
-    paths: ["bindings/python/**", "crates/ferrokit/src/**", "crates/ferrokit-core/src/**", "crates/*/Cargo.toml", "Cargo.lock", ".github/workflows/python.yml"]
+    paths: ["bindings/python/**", "crates/ferrokit/src/**", "crates/ferrokit-core/src/**", "crates/*/Cargo.toml", "Cargo.lock", ".github/workflows/python.yml", "!bindings/python/*.md"]
   workflow_dispatch:
     inputs:
       full:
