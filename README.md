@@ -2,19 +2,46 @@
 
 # Ferrokit
 
-**Mac apps in Rust that are actually Mac apps.**
+**Mac apps in Rust or Python that are actually Mac apps.**
 
-Ferrokit is a native macOS GUI framework for Rust. It puts a real Mac app on top of your Rust code: every view is a real AppKit control, built once and updated in place by fine-grained signals.
+Ferrokit is a native macOS GUI framework for Rust and Python. Every view is a real AppKit control, built once and updated in place by fine-grained signals. The Python package has Ferrokit's Rust engine compiled into the wheel, so a Python app installs with pip and never needs a Rust toolchain.
 
-- **Your Rust code, a real Mac app on top.** The UI calls your crates directly, in one language and one `cargo` build. There's no Swift layer, no FFI bridge to generate, no types written twice and no Xcode project beside your `Cargo.toml`.
+```bash
+pip install --pre ferrokit          # Python (an alpha, so --pre)
+```
+
+```bash
+cargo install cargo-ferrokit        # Rust
+```
+
+- **Your code, a real Mac app on top.** In Rust, the UI calls your crates directly, in one `cargo` build: no Swift layer, no FFI bridge to generate, no Xcode project. In Python, it's plain Python: tables read your Polars, pandas or pyarrow frames, millions of rows, and `fk.show(df)` opens one in a window.
 - **The real controls, without the ceremony.** Tables are `NSTableView`, text is `NSTextView`, splits are `NSSplitView`: not a web view, and not a GPU renderer doing an impression of AppKit. So the details Mac users notice are Apple's own (scrolling, keyboard navigation, spell check, Dark Mode, VoiceOver), and you declare views and signals instead of writing data sources and delegates.
 - **Apps that check themselves.** A Ferrokit app can run its own checks through its real controls, unattended, and every project ships an `AGENTS.md`, so you or your AI assistant can build a change and know it works without clicking through it.
 
 **Built with it:** [Rowboat](https://apps.apple.com/us/app/rowboat-sqlite-editor/id6832358629), a SQLite editor [in the Mac App Store](https://apps.apple.com/us/app/rowboat-sqlite-editor/id6832358629) (free): about 17,000 lines of Rust, with a million rows on screen in a fifth of a second.
 
-It's built on [objc2](https://github.com/madsmtm/objc2) and `objc2-app-kit`, the Rust bindings generated from Apple's SDK headers, so when you need an AppKit class Ferrokit doesn't wrap, you can still reach it. SwiftUI-only views, such as Swift Charts and MapKit's `Map`, go in too: `ferrokit-build` compiles your Swift into the app. It's Mac only, and an alpha.
+## From Python
 
-There's also an early [Python package](bindings/python) with the same native views: `pip install --pre ferrokit` (it's an alpha, so plain `pip install` finds nothing yet).
+[Ferrokit for Python](bindings/python) has the same native views. Two of the example apps that come with the package, Habits and a trip budget, then a million rows (57 seconds, no sound):
+
+https://github.com/user-attachments/assets/53375410-0442-4c16-b04f-7429cd9f02bf
+
+```python
+import polars as pl
+import ferrokit as fk
+
+fk.show(pl.read_parquet("trips.parquet"))   # any Polars, pandas or pyarrow frame
+```
+
+```bash
+pip install --pre ferrokit && python -m ferrokit.examples.habits
+```
+
+The `ferrokit` command makes, runs, checks, bundles and notarises a Python app as a real `.app`, with Sparkle updates and a check of what the Mac App Store needs, and [the Python guide](https://lhassa8.github.io/ferrokit/python.html) has the rest. It's an alpha (0.1), heading for a beta.
+
+## From Rust
+
+It's built on [objc2](https://github.com/madsmtm/objc2) and `objc2-app-kit`, the Rust bindings generated from Apple's SDK headers, so when you need an AppKit class Ferrokit doesn't wrap, you can still reach it. SwiftUI-only views, such as Swift Charts and MapKit's `Map`, go in too: `ferrokit-build` compiles your Swift into the app. It's Mac only, and an alpha (0.17).
 
 ![The SQL browser example: a schema sidebar, a highlighted query, its results table, a bar chart of them and an inspector](assets/sql-browser.png)
 
@@ -25,7 +52,7 @@ https://github.com/user-attachments/assets/40fd1903-21ef-4d26-966c-8a7a9015fe5a
   <img src="assets/charts-dark.png" width="49%" alt="The components example in Dark Mode: a donut chart and stacked bars against a budget line">
 </p>
 
-## See it in one command
+### See it in one command
 
 ```bash
 git clone https://github.com/lhassa8/ferrokit && cd ferrokit && cargo run --release -p ferrokit --example sql_browser
@@ -50,7 +77,7 @@ When a view is the real AppKit control, a long list of features comes with it:
 - **The new look:** Dark Mode, accent colours, sidebar materials, and Liquid Glass on macOS 26.
 - **The system's services:** the Share menu (AirDrop, Mail, Messages), Quick Look, Spotlight, Shortcuts actions, printing, notifications, and drag and drop with Finder.
 
-## What the code looks like
+## What the Rust code looks like
 
 Views are built once. When a signal changes, only the views that read it update, in place: there's no virtual DOM and no diffing.
 
@@ -87,7 +114,7 @@ The [guide](crates/ferrokit/guide/README.md) has the rest in 15 chapters, and ev
 
 ## The example apps
 
-Ferrokit comes with complete apps rather than toy demos. Each one also runs as a self-check suite (`CHECK=all`):
+Ferrokit comes with complete apps rather than toy demos. Each one also runs as a self-check suite (`CHECK=all`). Most are in the Python package too, as `python -m ferrokit.examples.<name>`: `sql_browser`, `habits`, `components`, `notes`, `native_csv`, `settings` and `chat`.
 
 | Run it with `--example` | What it is | Look at |
 | --- | --- | --- |
@@ -142,15 +169,16 @@ If Claude Code, Cursor or Codex writes most of your code, it can learn Ferrokit 
 ## Is it for me?
 
 **Yes, if:**
+- you write Python and want a real Mac app, made of AppKit's own controls, for your data, scripts or models;
 - you have Rust code (a CLI, a library, an engine) and want a Mac app on top of it without a Swift bridge;
 - you want a Mac app that feels like it came from Apple;
 - your app is heavy on data: tables, editors, outlines, logs, charts;
-- you'd rather write Rust than Swift.
+- you'd rather write Rust or Python than Swift.
 
 **Not yet, if:**
 - you need Windows or Linux. Ferrokit is Mac only for now; Windows is a possible second platform later, not planned yet. Cross-platform toolkits such as Tauri, egui, Iced, Slint and GPUI are the tools for that today; they draw their own widgets or use a web view.
 - you need a stable API. It's an alpha (0.17), and the API will still change.
-- you're happy in Swift and have no Rust code to reuse, or you want iOS too. Then Swift with AppKit or SwiftUI is the better choice: Apple's own tools, documentation and sample code, and a stable API.
+- you're happy in Swift and have no Rust or Python code to reuse, or you want iOS too. Then Swift with AppKit or SwiftUI is the better choice: Apple's own tools, documentation and sample code, and a stable API.
 
 ## Testing it like you mean it
 
