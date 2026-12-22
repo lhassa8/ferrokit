@@ -5,6 +5,9 @@ actual `NSTableView`, `NSTextView`, `NSOutlineView` or `NSSplitView`, built
 once and updated in place by signals. The engine is
 [Ferrokit](https://github.com/lhassa8/ferrokit), written in Rust and
 compiled into this package; apps are plain Python, and you never need Rust.
+The same package [ships them](#ship-it-signed-notarised-or-in-the-mac-app-store):
+it bundles a `.app`, signs and notarises it, adds Sparkle updates, and
+builds for the Mac App Store.
 
 **An alpha.** It works and is tested on every change, but nobody has
 shipped an app with it yet, and the API may still change between alphas
@@ -45,6 +48,37 @@ app.window(fk.Window("Counter", size=(300, 120), view=view))
 app.run()
 ```
 
+## Ship it: signed, notarised, or in the Mac App Store
+
+The package's `ferrokit` command takes an app from an empty folder to a
+`.app` you can give to other people. Bundling needs `pip install briefcase`;
+Ferrokit configures it for you.
+
+```bash
+ferrokit new "My App" && cd my-app
+ferrokit run                  # from the sources
+ferrokit bundle               # dist/My App.app, Python included
+ferrokit bundle --notarize    # signed with your Developer ID, checked, notarised by Apple
+ferrokit appcast              # adds the release to your Sparkle update feed
+ferrokit doctor --app-store   # what the Mac App Store still needs, and how to get it
+ferrokit bundle --app-store   # a sandboxed, signed .pkg to upload with Transporter
+```
+
+- **Outside the App Store:** set `sign` and `notary-profile` in the app's
+  `pyproject.toml`; `--notarize` then signs with the hardened runtime,
+  runs the app's self-checks inside the bundle, and only then sends it to
+  Apple and staples the ticket. A notarised test app has updated itself
+  through Sparkle from a GitHub release.
+- **The Mac App Store:** the package is universal and in the App Sandbox,
+  with your provisioning profile. `--dry-run` builds it without
+  certificates, to test in the sandbox first. No app made with this package
+  has passed App Review yet.
+- **You need** an Apple Developer Program membership to notarise or to use
+  the App Store, not to build and run apps on your own Mac.
+
+[Testing and shipping](https://github.com/lhassa8/ferrokit/blob/main/bindings/python/python/ferrokit/guide/10-testing-and-shipping.md)
+in the guide has the settings and each step.
+
 ## What's in it
 
 - **Tables of millions of rows** from Polars, pandas or pyarrow: cells are
@@ -59,14 +93,8 @@ app.run()
   background threads hands results back to the main thread.
 - **Self-checks:** `ferrokit.testing` drives the real windows, in your
   tests and inside the bundled app.
-- **Shipping:** the `ferrokit` command makes an app (`ferrokit new`), runs
-  and checks it, bundles it as a `.app` (through Briefcase), signs and
-  notarises it, adds Sparkle updates, and builds for the Mac App Store.
-
-```bash
-ferrokit new "My App"
-cd my-app && ferrokit run
-```
+- **Shipping:** a signed, notarised `.app`, Sparkle updates and a Mac App
+  Store package, from [the `ferrokit` command](#ship-it-signed-notarised-or-in-the-mac-app-store).
 
 ## Limits
 

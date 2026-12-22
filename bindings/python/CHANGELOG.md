@@ -10,6 +10,8 @@
   headings show their own text (`str()` of them) since 0.1.0a3, and the
   example's headings are dataclasses; they now print as their titles. Its
   self-checks read the headings too.
+- The PyPI page has a section on shipping: bundling, signing, notarising,
+  Sparkle updates and the Mac App Store, with the commands and what's needed.
 
 ## 0.1.0a7 (2026-12-17): PNG icons bundled
 
