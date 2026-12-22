@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.17.3 (2026-12-22): tabs that resize, sheets that close
 
-- **Fixed: a tab's contents follow the window when it's resized.** The tab view resized its pane, but the views in the pane kept their old frames (a chart or a table stayed at its old width) until another tab was chosen: a root resized during another root's layout pass skipped its own pass. Such roots are now laid out right after that pass, in the same turn of the run loop. Found while recording the Python showcase video.
-- **Fixed: a sheet on an alert or another sheet that ends first.** AppKit drops such a sheet without calling its completion, so its views, its signals and `on_close` were left behind until the app quit. Ending a sheet or an alert now ends the sheets on it first. Found by a soak of the Python Habits example, where a New Habit sheet opened over a Delete alert leaked about 50 views each time.
+Two fixes, no API changes. Update with `cargo update -p ferrokit`.
+
+- **Fixed: a tab's contents follow the window when it's resized.** The tab view resized its pane, but the views in it (a chart, a table) kept their old size until another tab was chosen. They are now laid out in the same turn of the run loop.
+- **Fixed: a sheet on an alert or another sheet that ends first.** AppKit drops such a sheet without telling anyone, so its views and signals stayed in memory and its `on_close` never ran. Ending a sheet or an alert now ends the sheets on it first.
 
 ## 0.17.2 (2026-12-13): grouped digits in tables
 

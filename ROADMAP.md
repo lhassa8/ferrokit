@@ -4,8 +4,9 @@ Where Ferrokit is going, roughly in order. It changes as people tell us what the
 
 ## Now
 
-Ferrokit is at 0.17.2, with the API proposed for 1.0 (settled in 0.15; later releases mostly add to it). What each release brought is in the [CHANGELOG](CHANGELOG.md). What's being worked on:
+Ferrokit is at 0.17.3, with the API proposed for 1.0 (settled in 0.15; later releases mostly add to it). What each release brought is in the [CHANGELOG](CHANGELOG.md). What's being worked on:
 
+- **Released in 0.17.3:** two fixes: a tab's contents follow the window when it's resized, and a sheet on an alert or another sheet closes when that one ends first.
 - **Released in 0.17.2:** `Column::grouped`, digits grouped as the user's region writes them (1,234,567) in number columns.
 - **Released in 0.17.1:** `cargo ferrokit doctor --app-store`, which checks the Mac App Store setup and says how to fix each gap.
 - **Released in 0.17.0:** Shortcuts actions described in Rust (App Intents) and Spotlight (the `spotlight` feature).
