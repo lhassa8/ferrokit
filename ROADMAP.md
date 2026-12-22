@@ -16,7 +16,7 @@ Ferrokit is at 0.17.3, with the API proposed for 1.0 (settled in 0.15; later rel
 
 ## Ferrokit for Python
 
-The Python package is alpha (`pip install --pre ferrokit`, 0.1.0a7): `fk.show(df)` opens any Polars, pandas or pyarrow frame in a native table, and the same signals and views as Rust build whole apps; `ferrokit new`, `check` and `bundle` make a Mac app. Beta comes when its API is frozen, its docs and soak pass, and shipping is proven end to end; the [package's CHANGELOG](bindings/python/CHANGELOG.md) tracks it. Not yet bound: `on_frame`, Spotlight and real-input testing.
+The Python package is alpha (`pip install --pre ferrokit`, 0.1.0a8): `fk.show(df)` opens any Polars, pandas or pyarrow frame in a native table, and the same signals and views as Rust build whole apps; `ferrokit new`, `check` and `bundle` make a Mac app. Beta comes when its API is frozen, its docs and soak pass, and shipping is proven end to end; the [package's CHANGELOG](bindings/python/CHANGELOG.md) tracks it. Not yet bound: `on_frame`, Spotlight and real-input testing.
 
 ## Next
 

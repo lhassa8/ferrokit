@@ -1,6 +1,6 @@
 # Changelog: Ferrokit for Python
 
-## Unreleased
+## 0.1.0a8 (2026-12-22): tabs that resize
 
 - Fixed: a tab's contents follow the window when it's resized; before,
   the views in the shown pane kept their old size until another tab was
