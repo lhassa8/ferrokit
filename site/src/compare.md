@@ -5,6 +5,8 @@ Which Rust GUI should you use for a **Mac app**? It depends mostly on one questi
 - **Also Windows, Linux, mobile or the web:** use a cross-platform toolkit: egui, Iced, Slint, Tauri, GPUI or NSH. Ferrokit is Mac only.
 - **Mac only, and it should look and behave like a Mac app:** that's what Ferrokit is for, especially when the app's core is Rust. NSH and raw `objc2` are the other ways to get AppKit views from Rust, and Swift itself is the other way to a Mac app ([Or just Swift?](#or-just-swift)).
 
+Writing the app in Python? See [Ferrokit, PyObjC, Toga, PySide, Tkinter: which for a Mac app in Python?](python-compare.md)
+
 Ferrokit is written by the same person as this page, so read it with that in mind. Facts about the other projects come from their own repositories and docs, checked **2026-11-11** (GPUI **2026-11-16**), with links. If something here is wrong or out of date, please [open an issue](https://github.com/lhassa8/ferrokit/issues).
 
 ## At a glance

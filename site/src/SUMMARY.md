@@ -54,6 +54,10 @@
   - [Web, PDF, video and services](python/guide/09-web-pdf-video-and-services.md)
   - [Testing and shipping: self-checks, Briefcase, Sparkle, the App Store](python/guide/10-testing-and-shipping.md)
   - [Coming from Tkinter, PyQt or Toga](python/guide/11-coming-from-tkinter-pyqt-toga.md)
+- [A native Mac app in Python, without Qt, Tkinter or a web view](python-native-mac-app.md)
+- [A pandas or Polars data frame with a million rows in a Mac window](python-dataframe-window.md)
+- [Shipping a Python app to the Mac App Store](python-mac-app-store.md)
+- [Ferrokit, PyObjC, Toga, PySide, Tkinter: which for a Mac app in Python?](python-compare.md)
 
 ---
 

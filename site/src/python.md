@@ -47,6 +47,13 @@ app.run()
 Mac only, macOS 15 or later, Python 3.11 or later (one abi3 wheel; the
 free-threaded build works too).
 
+## How to
+
+- [A native Mac app in Python, without Qt, Tkinter or a web view](python-native-mac-app.md)
+- [A pandas or Polars data frame with a million rows in a Mac window](python-dataframe-window.md)
+- [Shipping a Python app to the Mac App Store](python-mac-app-store.md)
+- [Ferrokit, PyObjC, Toga, PySide, Tkinter: which for a Mac app in Python?](python-compare.md)
+
 ## The guide
 
 Every example in the guide runs as a test and passes mypy, so it can't
