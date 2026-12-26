@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: a right-click menu reaches what's built in later.** `.context_menu` gave its menu only to the views there when it was built; a branch a `dynamic` or a keyed list builds afterwards now gets it too, unless it has a menu of its own.
+- **Fixed: a view with both `.on_click` and `.context_menu` shows its menu.** The layer that takes the view's clicks had no menu, so a right-click did nothing. The same goes for a clickable view inside a view with a menu.
+
 ## 0.17.3 (2026-12-22): tabs that resize, sheets that close
 
 Two fixes, no API changes. Update with `cargo update -p ferrokit`.

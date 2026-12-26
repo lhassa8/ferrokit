@@ -589,7 +589,8 @@ pub trait ViewExt: View + Sized {
         Modified::new(self).popover_on(edge, shown, content)
     }
 
-    /// A right-click menu on this view's native views.
+    /// A right-click menu on this view's native views, and those built into
+    /// it later (one with a menu of its own keeps it).
     fn context_menu(self, items: Vec<crate::chrome::MenuItem>) -> Modified<Self> {
         Modified::new(self).context_menu(items)
     }
@@ -827,7 +828,8 @@ impl<V: View> Modified<V> {
         self
     }
 
-    /// A right-click menu on this view's native views.
+    /// A right-click menu on this view's native views, and those built into
+    /// it later (one with a menu of its own keeps it).
     pub fn context_menu(mut self, items: Vec<crate::chrome::MenuItem>) -> Self {
         self.menu = Some(items);
         self
@@ -1240,11 +1242,29 @@ impl<V: View> View for Modified<V> {
             }
         }
         if let Some(items) = self.menu {
+            let (menu, targets) = crate::chrome::build_menu(cx.mtm, items);
+            targets.into_iter().for_each(|t| node.keep(t));
+            // SAFETY (each `setMenu`): the node keeps the menu's targets
+            // alive, and its branches go with it.
             let mut leaves = Vec::new();
             node.leaf_views(&mut leaves);
-            for t in Native::set_context_menu(cx.mtm, &leaves, items) {
-                node.keep(t);
-            }
+            leaves.iter().for_each(|v| unsafe { crate::chrome::menu_host(v).setMenu(Some(&menu)) });
+            // Clickable views' own layers, which take the clicks on them, and
+            // branches built in later. What has a menu of its own keeps it.
+            let add = move |views: Vec<NativeView>| {
+                for v in views.iter().map(|v| crate::chrome::menu_host(v)) {
+                    if v.menu().is_none() {
+                        unsafe { v.setMenu(Some(&menu)) };
+                    }
+                }
+            };
+            let layers = |n: &Node| n.all_views().into_iter().filter(|v| v.class().name().to_string_lossy() == "FerrokitInteraction").collect::<Vec<_>>();
+            add(layers(&node));
+            node.meta.on_new_branch(Rc::new(move |n| {
+                let mut views = layers(n);
+                n.leaf_views(&mut views);
+                add(views);
+            }));
         }
         // A clickable view's label names its button (the interaction view),
         // not each view inside it.

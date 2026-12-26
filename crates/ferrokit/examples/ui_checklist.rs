@@ -6934,6 +6934,55 @@ fn chrome_window() -> Window {
         )
 }
 
+/// A right-click reaches the menu on what's built in later, and on a
+/// clickable view, whose own layer takes the click.
+fn context_menu_checks() {
+    let (more, ran) = (Signal::new(false), Signal::new(0));
+    let menu = move |title: &str, add: i32| vec![menu_item(title, move || ran.update(|n| *n += add))];
+    let view = ferrokit::embed(vstack((
+        vstack((
+            text("Now"),
+            dynamic(move || match more.get() {
+                true => ferrokit::AnyView::new(vstack((text("Later"), text("Own menu").context_menu(menu("Own", 100)), text("Later click").on_click(|| {})))),
+                false => ferrokit::AnyView::new(text("Before")),
+            }),
+        ))
+        .context_menu(menu("Outer", 1)),
+        text("Click me").on_click(|| {}).context_menu(menu("Clickable", 10)),
+        hstack((text("Inner click").on_click(|| {}), text("Beside"))).context_menu(menu("Row", 1000)),
+    )));
+    let root = view.ns_view();
+    root.setFrameSize(objc2_foundation::NSSize::new(300.0, 300.0));
+    // The title of the menu a right-click on a label opens: that of the view
+    // the click lands on.
+    let opens = |label: &str| {
+        let field = all_views(&root).into_iter().filter_map(|v| v.downcast::<NSTextField>().ok()).find(|f| f.stringValue().to_string() == label)?;
+        let b = field.bounds();
+        let at = field.convertPoint_toView(objc2_foundation::NSPoint::new(b.size.width / 2.0, b.size.height / 2.0), Some(&root));
+        let parent = unsafe { root.superview() };
+        let menu = root.hitTest(root.convertPoint_toView(at, parent.as_deref()))?.menu()?;
+        Some((menu.itemAtIndex(0)?.title().to_string(), menu))
+    };
+    let title = |label: &str| opens(label).map(|m| m.0).unwrap_or_default();
+    let before = [title("Now"), title("Before")];
+    batch(|| more.set(true));
+    root.layoutSubtreeIfNeeded();
+    let after = [title("Later"), title("Own menu"), title("Later click")];
+    if let Some((_, menu)) = opens("Later") {
+        menu.performActionForItemAtIndex(0);
+    }
+    check(
+        "context-menu-later",
+        before == ["Outer", "Outer"] && after == ["Outer", "Own", "Outer"] && ran.get_untracked() == 1,
+        format!("before {before:?}; built in later, with its own menu, clickable: {after:?}; its action ran: {}", ran.get_untracked()),
+    );
+    let clickable = [title("Click me"), title("Inner click"), title("Beside")];
+    if let Some((_, menu)) = opens("Click me") {
+        menu.performActionForItemAtIndex(0);
+    }
+    check("context-menu-clickable", clickable == ["Clickable", "Row", "Row"] && ran.get_untracked() == 11, format!("{clickable:?}; actions so far: {}", ran.get_untracked()));
+}
+
 fn chrome_checks(events: Rc<RefCell<Vec<AppEvent>>>) {
     use objc2_app_kit::{NSSearchToolbarItem, NSSplitView};
     let c = CHROME.with(Clone::clone);
@@ -7031,6 +7080,8 @@ fn chrome_checks(events: Rc<RefCell<Vec<AppEvent>>>) {
         titles == ["Rename", "", "Archive"] && c.renames.get_untracked() == 1 && archive_off && archive_on,
         format!("{titles:?}; Rename ran: {}; Archive disabled then enabled: {archive_off}/{archive_on}", c.renames.get_untracked() == 1),
     );
+
+    context_menu_checks();
 
     // Table row menu: acts on the clicked row, or the selected one.
     let tv = c.model.table_view();

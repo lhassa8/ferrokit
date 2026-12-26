@@ -232,7 +232,7 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 - `pub fn on_command_when(mut self, command: crate::Command, enabled: impl Fn() -> bool + 'static, action: impl Fn() + 'static) -> Self`: Handles `command` like `on_command`, enabled only while `enabled` returns true (a disabled handler still answers: the menu item is greyed out, and handlers further out aren't asked).
 - `pub fn focused_value<T: Clone + 'static>(mut self, name: &'static str, value: T) -> Self`: Publishes `value` under `name` while the focus is in this view, for `focused_value` (a signal, typically: the list's selection, the editor's document).
 - `pub fn accessibility_label(mut self, label: impl crate::IntoValue<String>) -> Self`: The name VoiceOver reads for this view's native views.
-- `pub fn context_menu(mut self, items: Vec<crate::chrome::MenuItem>) -> Self`: A right-click menu on this view's native views.
+- `pub fn context_menu(mut self, items: Vec<crate::chrome::MenuItem>) -> Self`: A right-click menu on this view's native views, and those built into it later (one with a menu of its own keeps it).
 - `pub fn fill_width(mut self) -> Self`: Takes all the width its container offers.
 - `pub fn fill_height(mut self) -> Self`: Takes all the height its container offers.
 - `pub fn padding(mut self, points: f64) -> Self`: Inset on all sides, in points.
@@ -302,7 +302,7 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 - `fn fill_height(self) -> Modified<Self>`: Takes all the height its container offers.
 - `fn popover<P: View>(self, shown: &Signal<bool>, content: impl Fn() -> P + 'static) -> Modified<Self>`: Shows `content` in a popover pointing at this view while `shown` is true (see `Modified::popover`).
 - `fn popover_on<P: View>(self, edge: crate::Edge, shown: &Signal<bool>, content: impl Fn() -> P + 'static) -> Modified<Self>`: `popover` on a given side of the view.
-- `fn context_menu(self, items: Vec<crate::chrome::MenuItem>) -> Modified<Self>`: A right-click menu on this view's native views.
+- `fn context_menu(self, items: Vec<crate::chrome::MenuItem>) -> Modified<Self>`: A right-click menu on this view's native views, and those built into it later (one with a menu of its own keeps it).
 - `fn accessibility_label(self, label: impl crate::IntoValue<String>) -> Modified<Self>`: The name VoiceOver reads for this view's native views ("Name", "Volume"), for controls whose visible label is a separate view or that have none (a field after a `text("Name:")`, an icon button). A closure keeps it current (`move || format!("{} unread", n.get())`).
 - `fn background(self, color: impl crate::IntoValue<crate::Color>) -> Modified<Self>`: A background behind the view, its padding included: with `corner_radius` and `shadow`, a card. `Color::QuaternaryFill` is the system's grouped-card colour. A closure computes it from signals (a selected row, a status); it changes smoothly inside `animated`.
 - `fn corner_radius(self, points: f64) -> Modified<Self>`: Rounds the corners of the view's background and border, in points.
