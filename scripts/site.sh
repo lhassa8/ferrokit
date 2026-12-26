@@ -93,6 +93,10 @@ echo "site: writing llms.txt, llms-full.txt"
   print -r -- "- [AGENTS.md for Python apps]($site/python/AGENTS.md): read first for a Python app."
   print -r -- "- [API.md for Python]($site/python/API.md): every public function and class."
   print -r -- "- [llms-python-full.txt]($site/llms-python-full.txt): both in one file."
+  for p in python-native-mac-app python-dataframe-window python-mac-app-store python-compare; do
+    title=$(grep -m1 '^# ' site/src/$p.md | sed 's/^# //')
+    print -r -- "- [$title]($site/$p.md)"
+  done
   for f in site/src/python/guide/[0-9][0-9]-*.md; do
     title=$(grep -m1 '^# ' $f | sed 's/^# //')
     print -r -- "- [Python guide: $title]($site/python/guide/${f:t:r}.md)"
