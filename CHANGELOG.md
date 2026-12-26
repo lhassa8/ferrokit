@@ -4,6 +4,7 @@
 
 - **Fixed: a right-click menu reaches what's built in later.** `.context_menu` gave its menu only to the views there when it was built; a branch a `dynamic` or a keyed list builds afterwards now gets it too, unless it has a menu of its own.
 - **Fixed: a view with both `.on_click` and `.context_menu` shows its menu.** The layer that takes the view's clicks had no menu, so a right-click did nothing. The same goes for a clickable view inside a view with a menu.
+- **Fixed: what was being typed in a table cell (or a field with `on_commit`) was lost** when the document was closed or the app quit before the edit ended: a document with no other changes went without asking. Save, Save As, closing and quitting now end the edit first, so the text is saved or asked about, and the keyboard stays where it was. The new `inventory` example checks it.
 
 ## 0.17.3 (2026-12-22): tabs that resize, sheets that close
 

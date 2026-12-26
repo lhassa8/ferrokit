@@ -225,7 +225,8 @@ impl<T: Clone + PartialEq + 'static> AnyDoc for Document<T> {
         self.0.path.get_untracked()
     }
     fn edited(&self) -> bool {
-        self.0.edited.get_untracked()
+        // (The signal follows in an effect: not yet, inside a batch.)
+        self.0.edited.get_untracked() || self.0.content.with_untracked(|c| *c != *self.0.saved.borrow())
     }
     fn writable(&self) -> bool {
         self.0.kind.write.is_some()
@@ -768,6 +769,7 @@ pub(crate) fn file_items() -> (Vec<MenuItem>, Vec<MenuItem>) {
     let after = vec![
         menu_item(t("Save"), || {
             if let Some(d) = current() {
+                finish_edits(d.window().as_deref());
                 save_flow(d, |_| {});
             }
         })
@@ -775,6 +777,7 @@ pub(crate) fn file_items() -> (Vec<MenuItem>, Vec<MenuItem>) {
         .disabled(move || !writable()),
         menu_item(t("Save As…"), || {
             if let Some(d) = current() {
+                finish_edits(d.window().as_deref());
                 save_as_flow(d, |_| {});
             }
         })
@@ -816,6 +819,35 @@ fn report(window: Option<&NSWindow>, title: &str, message: &str) {
     }
 }
 
+/// Ends the edit in `window`, if a cell or a field is being typed in, and
+/// lets the app hear of it: what the user sees typed is part of the document
+/// when it's saved, closed or the app quits. The field then has the keyboard
+/// again, its selection kept (after a cell's edit, the table has it).
+fn finish_edits(window: Option<&NSWindow>) {
+    let editor = |w: &NSWindow| w.firstResponder().and_then(|r| r.downcast::<objc2_app_kit::NSTextView>().ok()).filter(|e| e.isFieldEditor());
+    let Some((window, typing)) = window.and_then(|w| Some((w, editor(w)?))) else { return };
+    let selection = typing.selectedRange();
+    // SAFETY: a field editor's delegate is the control it edits for.
+    let field: Option<Retained<AnyObject>> = unsafe { msg_send![&*typing, delegate] };
+    let field = field.and_then(|f| f.downcast::<objc2_app_kit::NSView>().ok());
+    // (A field may refuse what's typed, and keep it.)
+    if !window.makeFirstResponder(None) {
+        return;
+    }
+    crate::models::flush();
+    let Some(field) = field.filter(|f| f.window().is_some_and(|w| std::ptr::eq(&*w, window))) else { return };
+    // SAFETY: a view's superview, on the main thread.
+    let table = std::iter::successors(Some(field.clone()), |v| unsafe { v.superview() }).find(|v| v.downcast_ref::<objc2_app_kit::NSTableView>().is_some());
+    if let Some(table) = table {
+        window.makeFirstResponder(Some(&table));
+    } else if window.makeFirstResponder(Some(&field))
+        && let Some(editor) = editor(window)
+        && selection.location + selection.length <= editor.string().length()
+    {
+        editor.setSelectedRange(selection);
+    }
+}
+
 /// Saves `doc`: to its file, or through the Save panel if it has none.
 /// `done(true)` once saved.
 fn save_flow(doc: Rc<dyn AnyDoc>, done: impl FnOnce(bool) + 'static) {
@@ -848,6 +880,7 @@ fn save_as_flow(doc: Rc<dyn AnyDoc>, done: impl FnOnce(bool) + 'static) {
 fn confirm_revert() {
     let Some(doc) = current() else { return };
     let Some(window) = doc.window() else { return };
+    finish_edits(Some(&window));
     let question = Alert::new(&t_with("Revert to the saved version of “{name}”?", &[("name", &doc.title())]), &t("Your current changes will be lost."))
         .button(&t("Revert"))
         .button(&t("Cancel"));
@@ -865,6 +898,7 @@ fn confirm_revert() {
 /// Asked by the window delegate before a window closes: an edited
 /// document asks to save first (and closes itself afterwards).
 pub(crate) fn window_should_close(window: &NSWindow) -> bool {
+    finish_edits(Some(window));
     let Some(doc) = document_of(window) else { return true };
     if !doc.edited() || doc.closing().get() {
         return true;
@@ -1011,6 +1045,9 @@ define_class!(
             crate::failure::guard("the app delegate (should_terminate)", NSApplicationTerminateReply::TerminateCancel, || {
                 // What's open now comes back next time (if the user keeps windows).
                 remember_open();
+                for window in &NSApplication::sharedApplication(mtm()).windows() {
+                    finish_edits(Some(&window));
+                }
                 if !DOCS.with_borrow(|docs| docs.iter().any(|d| d.edited())) {
                     return NSApplicationTerminateReply::TerminateNow;
                 }
