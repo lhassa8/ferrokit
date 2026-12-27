@@ -900,7 +900,7 @@ fn bars(data: Box<dyn Fn() -> Vec<(String, f64)>>, o: Rc<Options>) -> Canvas {
         let zero = to_y(0.0);
         let hovered = hover.get().filter(|&(x, y)| x >= plot.x && x < plot.x + plot.w && y >= 0.0).map(|(x, _)| ((x - plot.x) / slot) as usize);
         let (px, py, ph, count) = (plot.x, plot.y, plot.h, bars.len());
-        *h2.borrow_mut() = Some(Rc::new(move |x, y| (x >= px && y >= py && y <= py + ph).then(|| ((x - px) / slot) as usize).filter(|i| *i < count)));
+        *h2.borrow_mut() = Some(Rc::new(move |x, y| (x >= px && y >= py && y <= py + ph).then_some(((x - px) / slot) as usize).filter(|i| *i < count)));
         let base = o.colors.first().copied();
         for (i, (_, v)) in bars.iter().enumerate() {
             let x = plot.x + i as f64 * slot + (slot - bar_w) / 2.0;
@@ -980,7 +980,7 @@ fn stacked(data: Box<dyn Fn() -> Vec<(String, Vec<f64>)>>, o: Rc<Options>) -> Ca
         let zero = to_y(0.0);
         let hovered = hover.get().filter(|&(x, y)| x >= plot.x && x < plot.x + plot.w && y >= plot.y).map(|(x, _)| ((x - plot.x) / slot) as usize);
         let (px, py, ph, count) = (plot.x, plot.y, plot.h, rows.len());
-        *h2.borrow_mut() = Some(Rc::new(move |x, y| (x >= px && y >= py && y <= py + ph).then(|| ((x - px) / slot) as usize).filter(|i| *i < count)));
+        *h2.borrow_mut() = Some(Rc::new(move |x, y| (x >= px && y >= py && y <= py + ph).then_some(((x - px) / slot) as usize).filter(|i| *i < count)));
         for (i, (_, vs)) in rows.iter().enumerate() {
             let x = plot.x + i as f64 * slot + (slot - bar_w) / 2.0;
             if hovered == Some(i) {

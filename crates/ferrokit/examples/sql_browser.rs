@@ -1913,7 +1913,7 @@ mod self_checks {
             // Darker than just above and below at most points across (text
             // crossing the line is darker anyway).
             let darker = here.iter().zip(&above).zip(&below).filter(|((h, a), b)| **h < **a - 0.05 && **h < **b - 0.05).count();
-            (darker * 10 >= here.len() * 7).then(|| py as f64 / scale)
+            (darker * 10 >= here.len() * 7).then_some(py as f64 / scale)
         })
     }
 
