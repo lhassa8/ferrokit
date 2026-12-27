@@ -27,6 +27,9 @@ pub(crate) struct PySignal {
     /// Typed signals kept equal to this one (a checkbox's bool), made once
     /// per type (`values::PySignal::typed`).
     pub(crate) bridges: crate::values::Bridges,
+    /// For a signal of Ferrokit's own ([`wrap`](Self::wrap): a document's
+    /// content), gives it this one's value now.
+    pub(crate) push: Option<Box<dyn Fn()>>,
 }
 
 #[pymethods]
@@ -57,14 +60,14 @@ impl PySignal {
 
     /// Sets the value; views reading it update.
     pub(crate) fn set(&self, value: Py<PyAny>) {
-        self.s.set(Val(value));
+        self.put(Val(value));
     }
 
     /// Sets it to `f(value)`.
     pub(crate) fn update(&self, py: Python<'_>, f: Py<PyAny>) -> PyResult<()> {
         let old = self.s.with_untracked(|v| v.0.clone_ref(py));
         let new = f.call1(py, (old,))?;
-        self.s.set(Val(new));
+        self.put(Val(new));
         Ok(())
     }
 
@@ -125,7 +128,19 @@ pub(crate) fn computed(f: Py<PyAny>) -> PyComputed {
 
 impl PySignal {
     pub(crate) fn from_val(v: Val) -> Self {
-        PySignal { s: fk::Signal::new(v), bridges: Default::default() }
+        PySignal { s: fk::Signal::new(v), bridges: Default::default(), push: None }
+    }
+
+    /// Sets the value, and Ferrokit's own signal with it. (Their link is an
+    /// effect, which inside a batch runs at its end: too late for an action
+    /// that sets a document's content and saves it.)
+    fn put(&self, v: Val) {
+        fk::batch(|| {
+            self.s.set(v);
+            if let Some(push) = &self.push {
+                push();
+            }
+        });
     }
 }
 

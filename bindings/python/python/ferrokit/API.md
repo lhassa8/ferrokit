@@ -583,7 +583,7 @@ Names starting with `_` are aliases for what an argument accepts:
 - `testing.table_sort(column: str, ascending: bool=True, *, index: int=0, window: WindowRef | None=None) -> None`: Sorts by `column`, as a header click does.
 - `testing.table_select(positions: list[int], *, index: int=0, window: WindowRef | None=None) -> None`: Selects the rows shown at `positions`, as clicks do.
 - `testing.table_key(name: str, *, index: int=0, window: WindowRef | None=None) -> None`: Presses "return", "delete", "space", "left" or "right" in the table (left and right move the focused cell, with `cell_focus`).
-- `testing.table_edit(position: int, column: str, text: str, *, index: int=0, window: WindowRef | None=None) -> bool`: Edits a cell as the user does: double-click, type, Return.
+- `testing.table_edit(position: int, column: str, text: str, *, finish: bool=True, index: int=0, window: WindowRef | None=None) -> bool`: Edits a cell as the user does: double-click, type, Return. `finish=False` leaves out the Return: the text is still being typed, to check what saving, closing or quitting then does.
 - `testing.table_menu(position: int, title: str, *, index: int=0, window: WindowRef | None=None) -> bool`: Chooses `title` in the row's right-click menu.
 - `testing.table_icon_click(position: int, column: str, *, index: int=0, window: WindowRef | None=None) -> bool`: Clicks the icon button of a column made with `icon_action`, in the row shown at `position`. False if that cell shows no icon.
 - `testing.table_drop_urls(urls: list[str], position: int, *, index: int=0, window: WindowRef | None=None) -> bool`: Drops web addresses above the row shown at `position`, as a link dragged from a browser. Returns whether the table took them.

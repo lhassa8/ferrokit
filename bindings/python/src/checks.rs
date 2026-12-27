@@ -608,10 +608,11 @@ fn table_key(name: &str, index: usize, window: Option<PyRef<'_, PyWindowRef>>) -
 }
 
 /// Edits the cell of the row shown at `position` in column `column` (its
-/// name) as the user does: starts editing, types `text`, presses Return.
+/// name) as the user does: starts editing, types `text`, presses Return
+/// (without `finish`, the text stays being typed).
 #[pyfunction]
-#[pyo3(signature = (position, column, text, *, index=0, window=None))]
-fn table_edit(position: usize, column: &str, text: &str, index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<bool> {
+#[pyo3(signature = (position, column, text, *, finish=true, index=0, window=None))]
+fn table_edit(position: usize, column: &str, text: &str, finish: bool, index: usize, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<bool> {
     let w = self::window(window)?;
     let tv = table_at(&w, index)?;
     let col = tv.columnWithIdentifier(&NSString::from_str(column));
@@ -621,6 +622,14 @@ fn table_edit(position: usize, column: &str, text: &str, index: usize, window: O
     tv.selectRowIndexes_byExtendingSelection(&objc2_foundation::NSIndexSet::indexSetWithIndex(position), false);
     tv.editColumn_row_withEvent_select(col, position as isize, None, true);
     let Some(editor) = w.ns().firstResponder().and_then(|r| r.downcast::<objc2_app_kit::NSTextView>().ok()) else { return Ok(false) };
+    if !finish {
+        // SAFETY: selectAll: and insertText: (an NSString) on the main thread.
+        unsafe {
+            editor.selectAll(None);
+            let _: () = objc2::msg_send![&*editor, insertText: &*NSString::from_str(text)];
+        }
+        return Ok(true);
+    }
     editor.setString(&NSString::from_str(text));
     // SAFETY: insertNewline: on the field editor, main thread.
     let _: () = unsafe { objc2::msg_send![&*editor, insertNewline: Option::<&objc2::runtime::AnyObject>::None] };

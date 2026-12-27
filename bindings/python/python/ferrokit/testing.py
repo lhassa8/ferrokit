@@ -307,9 +307,12 @@ def table_key(name: str, *, index: int = 0, window: WindowRef | None = None) -> 
     _t_table_key(name, index=index, window=window)
 
 
-def table_edit(position: int, column: str, text: str, *, index: int = 0, window: WindowRef | None = None) -> bool:
-    """Edits a cell as the user does: double-click, type, Return."""
-    return _t_table_edit(position, column, text, index=index, window=window)
+def table_edit(position: int, column: str, text: str, *, finish: bool = True, index: int = 0,
+               window: WindowRef | None = None) -> bool:
+    """Edits a cell as the user does: double-click, type, Return.
+    `finish=False` leaves out the Return: the text is still being typed, to
+    check what saving, closing or quitting then does."""
+    return _t_table_edit(position, column, text, finish=finish, index=index, window=window)
 
 
 def table_menu(position: int, title: str, *, index: int = 0, window: WindowRef | None = None) -> bool:

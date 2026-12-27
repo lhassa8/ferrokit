@@ -269,9 +269,18 @@ impl PySignal {
     /// both ways.
     pub(crate) fn wrap<T: Bridge>(t: fk::Signal<T>) -> PyResult<PySignal> {
         let first = Python::attach(|py| fk::untrack(|| t.get()).to_py(py))?;
-        let p = PySignal::from_val(Val(first));
+        let mut p = PySignal::from_val(Val(first));
         link(p.s, t, "a stored value", |v| T::from_py(v), |py, x| x.to_py(py));
         p.bridges.borrow_mut().insert(TypeId::of::<T>(), Box::new(t));
+        let s = p.s;
+        // (A value of the wrong type is reported by the link.)
+        p.push = Some(Box::new(move || {
+            if t.is_alive()
+                && let Some(now) = Python::attach(|py| s.with_untracked(|v| T::from_py(v.0.bind(py)).ok()))
+            {
+                t.set_if_changed(now);
+            }
+        }));
         Ok(p)
     }
 

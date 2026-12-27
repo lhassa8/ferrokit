@@ -1,5 +1,19 @@
 # Changelog: Ferrokit for Python
 
+## 0.1.0a9 (2026-12-27): typing that isn't lost
+
+- Fixed: text still being typed in a table's cell, or in a field with
+  `on_commit`, is part of the document when it's saved, closed or the app
+  quits. Before, a document with no other changes closed without asking,
+  and Save left the text out of the file (Ferrokit 0.17.4, in Rust).
+- Fixed: an action that sets a document's content and then saves it
+  (`fk.save_document`) saves what it set. Before, the file got the content
+  from before the action, and the document stayed marked as edited.
+- Fixed: a right-click menu (`View.context_menu`) reaches views built
+  later, and shows on a view that also has a click action (Ferrokit 0.17.4).
+- Added: `testing.table_edit(…, finish=False)` leaves a cell being typed
+  in, to check what your app does when it's saved or closed then.
+
 ## 0.1.0a8 (2026-12-22): tabs that resize
 
 - Fixed: a tab's contents follow the window when it's resized; before,

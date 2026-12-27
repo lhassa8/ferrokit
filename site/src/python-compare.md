@@ -13,7 +13,7 @@ Ferrokit is written by the same person as this page, so read it with that in min
 
 | | How it draws on the Mac | Platforms | Latest release (2026-12-22) | Licence |
 | --- | --- | --- | --- | --- |
-| **Ferrokit** | AppKit's own controls (`NSTableView`, `NSTextView`…), with layout, signals and an app shell | macOS 15+ | 0.1.0a8, an alpha; started Dec 2026; one maintainer; no outside users yet | MIT or Apache-2.0 |
+| **Ferrokit** | AppKit's own controls (`NSTableView`, `NSTextView`…), with layout, signals and an app shell | macOS 15+ | 0.1.0a9, an alpha; started Dec 2026; one maintainer; no outside users yet | MIT or Apache-2.0 |
 | **[PyObjC](https://pyobjc.readthedocs.io/en/latest/)** | Whatever Cocoa you call yourself: "bindings to most Objective-C frameworks on macOS" | macOS 10.9+ | [13.1](https://pypi.org/project/pyobjc/) (Nov 2026) | MIT |
 | **[Toga](https://toga.beeware.org/en/stable/)** (BeeWare) | The platform's widgets through one API; on macOS its Cocoa backend (`toga-cocoa`) | macOS, Windows, Linux (GTK or Qt), Android, iOS, web, console | [0.6.0](https://pypi.org/project/toga/) (Dec 2026), "Beta" on PyPI | BSD-3-Clause |
 | **[PySide6](https://doc.qt.io/qtforpython-6/)** (Qt for Python) | Qt's own widgets; Qt's macOS style gives them a native look "by integrating to the platform theme" ([Qt](https://doc.qt.io/qt-6/gallery.html)) | macOS (wheels for 14+), Windows, Linux; deploy tools for Android and iOS | [6.12.1](https://pypi.org/project/PySide6/) (Dec 2026) | LGPLv3, GPL or commercial |
