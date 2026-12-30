@@ -121,6 +121,15 @@ MB zipped.
 In a bundled app, Python's `print` goes to the system log (Console.app),
 not the terminal; the self-checks' lines still come through.
 
+A bundled app can't start more Python processes: it has no interpreter of
+its own to run (`sys.executable` is empty). A `multiprocessing.Process` ends
+at once without doing its work or raising an error (its `exitcode` is 255),
+and a `ProcessPoolExecutor` raises `BrokenProcessPool`. Both work under
+`ferrokit run`, so try such code with `ferrokit check --bundled`. Use
+`fk.spawn` for work in the background; Polars, NumPy and pyarrow use several
+cores from a thread. `fk.show` opens its window in the app, and with
+`process=True` raises an error.
+
 ## Distribution
 
 With `sign = "Developer ID Application: …"` and `notary-profile` (made once

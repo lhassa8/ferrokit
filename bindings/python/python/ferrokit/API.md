@@ -502,7 +502,7 @@ Names starting with `_` are aliases for what an argument accepts:
 
 ## DataFrames at a glance
 
-- `fk.show(data, title='Data', *, process=None)`: Shows a data frame (anything with __arrow_c_stream__: Polars, pandas, pyarrow) in a native window: every row, sortable by any column, a toolbar search over the text columns, a filter editor over every column (the toolbar's Filter), and the selected row in an inspector. Returns when the app quits; called while an app is running, it opens a window and returns at once. With `process=True` (the default in a Jupyter notebook, whose kernel can't run an app) the window opens in a separate Python process, which gets a copy of the data, and `show` returns the process (a `subprocess.Popen`).
+- `fk.show(data, title='Data', *, process=None)`: Shows a data frame (anything with __arrow_c_stream__: Polars, pandas, pyarrow) in a native window: every row, sortable by any column, a toolbar search over the text columns, a filter editor over every column (the toolbar's Filter), and the selected row in an inspector. Returns when the app quits; called while an app is running, it opens a window and returns at once. With `process=True` (the default in a Jupyter notebook, whose kernel can't run an app) the window opens in a separate Python process, which gets a copy of the data, and `show` returns the process (a `subprocess.Popen`). An app made with `ferrokit bundle` has no interpreter to start, so there it's a RuntimeError.
 
 ## asyncio in the app
 

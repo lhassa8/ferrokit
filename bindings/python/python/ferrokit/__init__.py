@@ -241,6 +241,9 @@ def _show_in_process(tbl, title):
 
     import pyarrow as pa
 
+    if not sys.executable:  # empty in an app made with `ferrokit bundle`, which has no interpreter to start
+        raise RuntimeError("fk.show(..., process=True) needs a Python interpreter to start, and a bundled app has none: "
+                           "call fk.show(data) without it, which opens the window in this app")
     fd, path = tempfile.mkstemp(prefix="ferrokit-show-", suffix=".arrow")
     with os.fdopen(fd, "wb") as f, pa.ipc.new_file(f, tbl.schema) as writer:
         writer.write_table(tbl)
@@ -321,7 +324,8 @@ def show(data, title="Data", *, process=None):
     window and returns at once. With `process=True` (the default in a
     Jupyter notebook, whose kernel can't run an app) the window opens in a
     separate Python process, which gets a copy of the data, and `show`
-    returns the process (a `subprocess.Popen`)."""
+    returns the process (a `subprocess.Popen`). An app made with `ferrokit
+    bundle` has no interpreter to start, so there it's a RuntimeError."""
     import sys
 
     import pyarrow as pa

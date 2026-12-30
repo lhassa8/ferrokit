@@ -1,5 +1,14 @@
 # Changelog: Ferrokit for Python
 
+## Unreleased
+
+- Fixed: `fk.show(..., process=True)` in an app made with `ferrokit bundle`
+  says that a bundled app can't start a second Python process, and what to
+  do instead. Before, it raised `PermissionError: [Errno 13] Permission
+  denied: ''` and left the data in the temporary folder.
+- The guide says that `multiprocessing` doesn't work in a bundled app (a
+  `Process` ends at once, without an error), and what to use.
+
 ## 0.1.0a9 (2026-12-27): typing that isn't lost
 
 - Fixed: text still being typed in a table's cell, or in a field with

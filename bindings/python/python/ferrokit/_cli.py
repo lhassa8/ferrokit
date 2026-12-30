@@ -598,8 +598,9 @@ def briefcase_project(project: Project, wheel: str | None, store: Store | None =
 # Parts of Python's library an app doesn't run: its own tests, the IDLE
 # and Tk GUI, pip's installer. `keep-stdlib` in [tool.ferrokit] keeps any.
 # Also left out: the framework's own interpreters (bin/python3.*) and the
-# Python.app they launch. A bundled app runs Python in its own executable
-# (sys.executable is the app, for multiprocessing and fk.show too).
+# Python.app they launch. A bundled app runs Python in its own executable,
+# and Briefcase's launcher leaves sys.executable empty, so it can't start
+# Python processes (multiprocessing; fk.show with process=True says so).
 # Briefcase signs them with the app's entitlements, application identifier
 # included, and App Store Connect then keeps the build out of TestFlight
 # (a nested executable with an application identifier and no provisioning

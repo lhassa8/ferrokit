@@ -371,6 +371,28 @@ fk.later(lambda: done())
     assert "ferrokit:" not in r["stderr"], r["stderr"]
 
 
+def test_show_in_a_separate_process_says_a_bundled_app_cannot(tmp_path):
+    # sys.executable is empty in a bundled app (Briefcase 0.4.8's launcher).
+    # Before, this raised "Permission denied: ''" and left the data behind.
+    import os
+    import subprocess
+    import sys
+
+    code = '''
+import sys
+import pyarrow as pa, ferrokit as fk
+sys.executable = ""
+try:
+    fk.show(pa.table({"n": [1]}), "Rows", process=True)
+except RuntimeError as e:
+    print("SAID", e, flush=True)
+'''
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=90,
+                         env={**os.environ, "TMPDIR": str(tmp_path)})
+    assert "SAID" in out.stdout and "a bundled app has none" in out.stdout, out.stdout + out.stderr
+    assert not list(tmp_path.glob("ferrokit-show-*"))
+
+
 def test_show_in_a_separate_process_as_a_notebook_does(tmp_path):
     import os
     import subprocess

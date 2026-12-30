@@ -109,6 +109,10 @@ elif pkg=$(cd e2e-app && cargo ferrokit bundle --app-store --dry-run --build 7 2
     failed=$((failed + 1))
   fi
   # macOS takes it as a Quick Look extension (registered, then removed).
+  # pluginkit lists it only while macOS knows the app it's in. It learns of
+  # some apps by itself, but not in every folder, so the app is registered.
+  lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  "$lsregister" -f "$app" || true
   # Right after the bundle is made again, pluginkit drops the first add:
   # it's added again each second until listed.
   listed=no
@@ -124,6 +128,7 @@ elif pkg=$(cd e2e-app && cargo ferrokit bundle --app-store --dry-run --build 7 2
     failed=$((failed + 1))
   fi
   pluginkit -r "$appex" 2>/dev/null || true
+  "$lsregister" -u "$app" 2>/dev/null || true
   # Each half is built for the app's min-macos (15.0), not Rust's Intel
   # default (10.12), which loads Swift's libraries by @rpath and stops the
   # Intel half at launch (scripts/check-universal.sh starts one).
