@@ -37,14 +37,19 @@ def _write(dir: Path, header: str, when: int, pid: int, body: str) -> None:
     path, n = dir / f"{when}-{pid}.crash.txt", 1
     while path.exists():
         path, n = dir / f"{when}-{pid}-{n}.crash.txt", n + 1
-    path.write_text(f"{header}Crashed at: {when} (seconds since 1970)\n{body}")
+    # (A message can hold half a surrogate pair, which UTF-8 can't.)
+    path.write_text(f"{header}Crashed at: {when} (seconds since 1970)\n{body}", encoding="utf-8",
+                    errors="backslashreplace")
 
 
 def _exception(dir: Path, header: str, thread: str, kind: type[BaseException], value: BaseException | None,
                tb: TracebackType | None) -> None:
-    trace = "".join(traceback.format_exception(kind, value, tb))
-    _write(dir, header, int(time.time()), os.getpid(),
-           f"Thread: {thread}\nException: {kind.__name__}: {value}\n\nTraceback:\n{trace}")
+    try:
+        trace = "".join(traceback.format_exception(kind, value, tb))
+        _write(dir, header, int(time.time()), os.getpid(),
+               f"Thread: {thread}\nException: {kind.__name__}: {value}\n\nTraceback:\n{trace}")
+    except Exception as e:  # a full disk: the exception itself is still printed
+        print(f"[ferrokit] the crash report couldn't be written: {e}", file=sys.stderr)
 
 
 def _alive(pid: int) -> bool:

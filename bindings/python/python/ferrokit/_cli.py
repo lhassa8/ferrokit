@@ -19,6 +19,8 @@ from __future__ import annotations
 import argparse
 import datetime
 import hashlib
+import json
+import keyword
 import os
 import re
 import shutil
@@ -31,6 +33,7 @@ from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 from typing import Any, NoReturn
+from urllib.parse import unquote, urlparse
 
 CHECK_DONE = re.compile(r"^\[check\] done, (\d+) failed", re.M)
 
@@ -62,8 +65,16 @@ def new(name: str, app_id: str | None, path: str | None, document: bool = False)
     words = _words(name)
     if not words or not words[0][0].isalpha():
         fail(f"{name!r}: a name starts with a letter (\"todo\", \"My Notes\")")
+    if any(c in name for c in '"\\') or not name.isprintable():
+        fail(f"{name!r}: a name has no quotes, backslashes or line breaks (it goes into the app's files)")
+    if app_id is not None and not re.fullmatch(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", app_id):
+        fail(f"--id {app_id!r}: reverse DNS, like com.example.app (letters, digits, - and .)")
     package = "-".join(w.lower() for w in words)
     module = package.replace("-", "_")
+    if module in sys.stdlib_module_names or keyword.iskeyword(module) or module == "ferrokit":
+        # `calendar` would hide Python's own module of that name, and `class`
+        # can't be imported.
+        module += "_app"
     display = name if " " in name or name[:1].isupper() else " ".join(w.capitalize() for w in words)
     target = Path(path or package)
     if target.exists():
@@ -106,7 +117,10 @@ class Project:
         file = root / "pyproject.toml"
         if not file.exists():
             fail(f"no pyproject.toml in {root}: run this in an app's folder (`ferrokit new` makes one)")
-        data = tomllib.loads(file.read_text())
+        try:
+            data = tomllib.loads(file.read_text(encoding="utf-8"))
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+            fail(f"{file} can't be read: {e}")
         self.root = root
         self.project: dict[str, Any] = data.get("project", {})
         self.settings: dict[str, Any] = data.get("tool", {}).get("ferrokit", {})
@@ -115,9 +129,21 @@ class Project:
         for key in ("name", "id", "module"):
             if not self.settings.get(key):
                 fail(f"[tool.ferrokit] needs `{key}`")
+            if not isinstance(self.settings[key], str):
+                fail(f"[tool.ferrokit] `{key}` is text in quotes")
+        for key in ("sandbox", "network", "universal"):
+            if not isinstance(self.settings.get(key, False), bool):
+                fail(f"[tool.ferrokit] `{key}` is true or false, without quotes")
+        for key in ("icon", "category", "sign", "notary-profile", "ferrokit-wheel", "app-store-sign", "installer-sign",
+                    "provisioning-profile"):
+            if not isinstance(self.settings.get(key, ""), str):
+                fail(f"[tool.ferrokit] `{key}` is text in quotes")
+        _strings("[tool.ferrokit]", "keep-stdlib", self.settings.get("keep-stdlib", []))
         self.name: str = self.settings["name"]
         self.id: str = self.settings["id"]
         self.module: str = self.settings["module"]
+        if "/" in self.name or self.name.startswith("."):
+            fail(f"[tool.ferrokit] name {self.name!r}: it names the app's file, so no / and no . at the start")
         if "." not in self.id:
             fail(f"[tool.ferrokit] id {self.id!r}: reverse DNS, like com.example.app")
         self.documents = [_document_type(d) for d in self.settings.get("documents", [])]
@@ -137,6 +163,14 @@ class Project:
         if not binary.exists():
             fail(f"no {self.app.relative_to(self.root)}: run `ferrokit bundle` first")
         return binary
+
+
+def _strings(where: str, key: str, value: Any) -> list[str]:
+    """A setting that is a list of texts (one text alone would be read letter
+    by letter)."""
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        fail(f'{where}: `{key}` is a list of texts, such as ["…"]')
+    return list(value)
 
 
 def _url_schemes(schemes: Any) -> list[str]:
@@ -183,14 +217,15 @@ def _document_type(d: Any) -> dict[str, Any]:
     if unknown:
         fail(f"{where}: unknown {', '.join(sorted(unknown))} (known: {', '.join(sorted(DOCUMENT_KEYS))})")
     extensions = d.get("extensions")
-    if not extensions or not all(isinstance(e, str) and e and not e.startswith(".") for e in extensions):
+    if not isinstance(extensions, list) or not extensions or not all(
+            isinstance(e, str) and e and not e.startswith(".") for e in extensions):
         fail(f"{where} needs `extensions`, without dots: [\"txt\", \"md\"]")
     role = d.get("role", "editor")
     if role not in ("editor", "viewer"):
         fail(f"{where}: role is \"editor\" (the default) or \"viewer\" (only reads these files)")
     return {"name": str(d.get("name", "Document")), "extensions": list(extensions), "role": role.capitalize(),
-            "uti": d.get("uti"), "conforms-to": list(d.get("conforms-to", ["public.data"])),
-            "related": list(d.get("related", []))}
+            "uti": d.get("uti"), "conforms-to": _strings(where, "conforms-to", d.get("conforms-to", ["public.data"])),
+            "related": _strings(where, "related", d.get("related", []))}
 
 
 class Updates:
@@ -241,6 +276,8 @@ def _updates(u: Any, root: Path) -> Updates | None:
     if not key:
         fail(f"{where} needs `public-key`: run Sparkle's bin/generate_keys once and copy the key it prints")
     sparkle = u.get("sparkle")
+    if sparkle is not None and not isinstance(sparkle, str):
+        fail(f"{where}: `sparkle` is a folder's path in quotes")
     folder = (Path(sparkle).expanduser() if sparkle.startswith("~") else root / sparkle) if sparkle else None
     return Updates(feed, key, folder)
 
@@ -264,7 +301,7 @@ def check(project: Project, bundled: bool, timeout: float = 300) -> int:
     # The app's output is passed through as it comes (the checks report on
     # stderr, beside anything the app prints), so a stuck check shows where.
     proc = subprocess.Popen(command, env=env, cwd=project.root, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, bufsize=1)
+                            stderr=subprocess.PIPE, text=True, errors="replace", bufsize=1)
     seen: list[str] = []
 
     def relay(pipe: Any, stream: Any) -> None:
@@ -303,7 +340,8 @@ def _toml(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, str):
-        return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        # JSON's escapes are TOML's (line breaks and control characters too).
+        return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
     if isinstance(value, list):
         return "[" + ", ".join(_toml(v) for v in value) + "]"
     if isinstance(value, dict):
@@ -350,7 +388,6 @@ def document_info(documents: list[dict[str, Any]]) -> dict[str, Any]:
 def _installed_ferrokit() -> str:
     """What the bundle installs for `ferrokit` when no wheel is given: the
     wheel file this ferrokit was installed from, or its release on PyPI."""
-    import json
     from importlib.metadata import PackageNotFoundError, distribution
     try:
         dist = distribution("ferrokit")
@@ -358,8 +395,10 @@ def _installed_ferrokit() -> str:
         dist = None
     origin = json.loads(dist.read_text("direct_url.json") or "{}") if dist else {}
     url = str(origin.get("url", ""))
-    if url.startswith("file://") and url.endswith(".whl") and Path(url[7:]).exists():
-        return url[7:]
+    if url.startswith("file://") and url.endswith(".whl"):
+        file = unquote(urlparse(url).path)
+        if Path(file).exists():
+            return file
     if dist is None or origin:
         # Not installed, or from a source tree (maturin develop, pip install -e).
         fail("this ferrokit wasn't installed from PyPI or a wheel file: give the wheel to bundle "
@@ -371,7 +410,7 @@ def _requires(project: Project, wheel: str | None, universal: bool = False) -> l
     wheel = wheel or project.settings.get("ferrokit-wheel") or os.environ.get("FERROKIT_WHEEL")
     out = []
     for dep in project.project.get("dependencies", []):
-        name = re.split(r"[\s<>=!~;\[]", dep, maxsplit=1)[0].lower()
+        name = re.split(r"[\s<>=!~;\[(@]", dep, maxsplit=1)[0].lower()
         if name == "ferrokit" and not wheel:
             # The ferrokit this command belongs to: the bundle runs what
             # `ferrokit run` ran.
@@ -530,6 +569,9 @@ def briefcase_project(project: Project, wheel: str | None, store: Store | None =
     shutil.copytree(project.source, sources, ignore=shutil.ignore_patterns("__pycache__"))
     lines = [
         "# Written by `ferrokit bundle` from pyproject.toml's [tool.ferrokit]; don't edit.",
+        # Not Briefcase's, but the parts of Python's library left out are gone
+        # from an app already made: a change here makes it afresh.
+        f"# keep-stdlib: {_toml(sorted(s.get('keep-stdlib', [])))}",
         "[tool.briefcase]",
         # A PEP 621 name (Briefcase warns at "My App"); formal_name names the app.
         f"project_name = {_toml(project.project.get('name') or project.module.replace('_', '-'))}",
@@ -827,7 +869,12 @@ def appcast(project: Project, key_file: str | None, out: str | None) -> Path:
     feed = folder / u.feed_name
     command = [str(sparkle / "bin" / "generate_appcast"), *(["--ed-key-file", key_file] if key_file else []),
                "--download-url-prefix", u.url_prefix, "-o", str(feed), str(folder)]
-    if subprocess.call(command) != 0:
+    try:
+        failed = subprocess.call(command) != 0
+    except OSError as e:
+        print(f"· {command[0]}: {e.strerror}", file=sys.stderr)
+        failed = True
+    if failed:
         # A zip without a feed entry would be skipped next time: take it back.
         archive.unlink()
         fail("Sparkle's generate_appcast failed")
@@ -1165,3 +1212,9 @@ def main(argv: list[str] | None = None) -> None:
     except Fail as e:
         print(f"ferrokit: {e}", file=sys.stderr)
         sys.exit(2)
+    except subprocess.CalledProcessError as e:
+        # The tool has said why; which one it was is ours to say.
+        print(f"ferrokit: {' '.join(map(str, e.cmd))} failed (exit {e.returncode})", file=sys.stderr)
+        sys.exit(2)
+    except KeyboardInterrupt:
+        sys.exit(130)

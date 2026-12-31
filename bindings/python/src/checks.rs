@@ -152,7 +152,7 @@ fn soak(py: Python<'_>, actions: Vec<(String, u32, Py<PyAny>)>, minutes: Option<
     use fk::testing::soak::{Settings, action, run};
     let mut settings = Settings::from_env();
     if let Some(m) = minutes {
-        settings.duration = std::time::Duration::from_secs_f64(m * 60.0);
+        settings.duration = std::time::Duration::try_from_secs_f64(m * 60.0).map_err(|e| PyValueError::new_err(format!("minutes={m}: {e}")))?;
     }
     if let Some(ms) = interval_ms {
         settings.interval = std::time::Duration::from_millis(ms);

@@ -95,7 +95,9 @@ class _GuestLoop(asyncio.SelectorEventLoop):
         finally:
             self._passing = False
             events._set_running_loop(previous)
-        self._wait()
+            # Also when a callback raised SystemExit through the loop: the
+            # other tasks go on.
+            self._wait()
 
     def _wait(self) -> None:
         if self._waiting or self._queued:

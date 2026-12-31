@@ -1,8 +1,14 @@
 """What can be checked without a window: these run without taking the screen."""
 import json
+import os
 import subprocess
 import sys
 import textwrap
+import tomllib
+
+import pytest
+
+from ferrokit import _cli
 
 
 def run(code: str, timeout=20) -> dict:
@@ -94,3 +100,91 @@ def test_a_painter_kept_after_drawing_refuses():
         done(said=said)
     ''')
     assert "only inside" in r["said"]
+
+
+# ---- the `ferrokit` command, without running an app ----
+
+def _made(tmp_path, *names, extra="", swap=("", "")):
+    app = _cli.new(names[0], None, str(tmp_path / "made"))
+    file = app / "pyproject.toml"
+    file.write_text(file.read_text().replace(*swap) + extra)
+    return app
+
+
+@pytest.mark.parametrize("name, module", [("Calendar", "calendar_app"), ("Class", "class_app"), ("Ferrokit", "ferrokit_app"),
+                                          ("Todo", "todo")])
+def test_a_new_apps_module_hides_none_of_pythons(tmp_path, name, module):
+    app = _made(tmp_path, name)
+    assert _cli.Project(app).module == module
+    assert f"python -m {module}" in (app / "AGENTS.md").read_text()
+
+
+@pytest.mark.parametrize("args", [('My "Best" App', None), ("Back\\slash", None), ("Two\nlines", None), ("Todo", 'com."x"')])
+def test_names_that_would_break_the_apps_files_are_refused(tmp_path, args):
+    with pytest.raises(_cli.Fail):
+        _cli.new(args[0], args[1], str(tmp_path / "made"))
+    assert not (tmp_path / "made").exists()
+
+
+@pytest.mark.parametrize("extra, says", [
+    ('[[tool.ferrokit.documents]]\nextensions = "txt"\n', "`extensions`"),
+    ('[[tool.ferrokit.documents]]\nextensions = ["db"]\nrelated = "-wal"\n', "`related`"),
+    ("[tool\n", "can't be read"),
+])
+def test_settings_of_the_wrong_shape_are_named(tmp_path, extra, says):
+    with pytest.raises(_cli.Fail, match=says):
+        _cli.Project(_made(tmp_path, "Todo", extra=extra))
+
+
+@pytest.mark.parametrize("line, says", [('sandbox = "false"', "`sandbox`"), ('keep-stdlib = "tkinter"', "`keep-stdlib`"),
+                                        ("icon = 3", "`icon`")])
+def test_settings_of_the_wrong_kind_are_named(tmp_path, line, says):
+    with pytest.raises(_cli.Fail, match=says):
+        _cli.Project(_made(tmp_path, "Todo", swap=("[tool.ferrokit]\n", f"[tool.ferrokit]\n{line}\n")))
+
+
+def test_keeping_more_of_pythons_library_makes_the_app_afresh(tmp_path):
+    app = _made(tmp_path, "Todo", swap=('description = "', 'description = "Tabs\\tand\\nlines '))
+    wheel = tmp_path / "ferrokit-0.0.1-cp311-abi3-macosx_15_0_arm64.whl"
+    wheel.write_bytes(b"")
+    folder = _cli.briefcase_project(_cli.Project(app), str(wheel))
+    config = tomllib.loads((folder / "pyproject.toml").read_text())
+    assert config["tool"]["briefcase"]["app"]["todo"]["description"].startswith("Tabs\tand\nlines")
+    built = folder / "build/todo/macos/app"
+    built.mkdir(parents=True)
+    file = app / "pyproject.toml"
+    file.write_text(file.read_text().replace("[tool.ferrokit]\n", '[tool.ferrokit]\nkeep-stdlib = ["tkinter"]\n'))
+    _cli.briefcase_project(_cli.Project(app), str(wheel))
+    assert not built.exists(), "tkinter was left out of the app already made"
+
+
+def test_checks_go_on_past_output_that_isnt_text(tmp_path, capfd):
+    app = _made(tmp_path, "Todo")
+    (app / "src/todo/__main__.py").write_text(
+        "import sys\nsys.stdout.buffer.write(b'\\xff\\xfe' * 60000 + b'\\n')\nprint('[check] done, 0 failed', file=sys.stderr)\n")
+    assert _cli.check(_cli.Project(app), bundled=False, timeout=15) == 0
+
+
+def test_a_crash_report_holds_any_message(tmp_path):
+    hook = 'import sys; from pathlib import Path; from ferrokit import _crash; _crash.install("T", "App: T\\n"); '
+    proc = subprocess.run([sys.executable, "-c", hook + 'raise ValueError("half \\ud83d")'], capture_output=True, text=True,
+                          env={**os.environ, "FERROKIT_CRASH_DIR": str(tmp_path)})
+    report = next(tmp_path.glob("*.crash.txt")).read_text()
+    assert "Exception: ValueError: half \\ud83d" in report and "ValueError" in proc.stderr
+
+
+def test_a_task_that_exits_doesnt_stop_the_others():
+    r = run('''
+        from ferrokit import _aio
+        waits = []
+        _aio._fk.spawn = lambda work, then: waits.append(then)
+        _aio._fk.later = lambda f: None
+        l = _aio.loop()
+        async def bye():
+            raise SystemExit(3)
+        l.create_task(bye())
+        try: l._pass(None)
+        except SystemExit: pass
+        done(waiting=l._waiting or l._queued)
+    ''')
+    assert r["waiting"]
