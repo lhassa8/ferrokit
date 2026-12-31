@@ -149,7 +149,8 @@ pub enum DragItem {
 impl DragItem {
     /// A promised file named `name`, written by `write` when dropped.
     pub fn promise(name: &str, write: impl Fn(&Path) -> std::io::Result<()> + Send + Sync + 'static) -> Self {
-        DragItem::Promise { name: name.into(), write: Arc::new(write) }
+        // A slash in a title isn't a folder: the Finder shows ":" as "/".
+        DragItem::Promise { name: name.replace('/', ":"), write: Arc::new(write) }
     }
 
     /// The pasteboard writer AppKit's drag takes.

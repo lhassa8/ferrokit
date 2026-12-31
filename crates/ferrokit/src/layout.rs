@@ -208,6 +208,9 @@ fn cross_width(c: &Node, w: f64, parent: Option<Axis>) -> f64 {
 
 /// Whether `node` holds wrapping text whose height follows its width.
 fn wraps(node: &Node) -> bool {
+    if node.meta.hidden.get() {
+        return false;
+    }
     match &node.kind {
         Kind::Leaf(l) => l.height_at.is_some(),
         Kind::Stack { children, .. } | Kind::Layers { children, .. } => {
@@ -240,6 +243,10 @@ fn grid_tracks(rows: &[Vec<Node>]) -> (Vec<f64>, Vec<f64>) {
 
 /// Whether the node grows along `axis` (spacers only along their stack's).
 pub(crate) fn flexible(node: &Node, axis: Axis, parent: Option<Axis>) -> bool {
+    // (Hidden, it takes no room: a grid's column doesn't grow for it.)
+    if node.meta.hidden.get() {
+        return false;
+    }
     let (fixed, fill) =
         if axis == Axis::Horizontal { (node.fixed.0, node.fill.0) } else { (node.fixed.1, node.fill.1) };
     if fixed.is_some() {
@@ -621,6 +628,12 @@ fn floor_along(node: &Node, axis: Axis) -> f64 {
             each_child(children, false, &mut |c| most = most.max(floor_along(c, axis)));
             most
         }
+        // (A dynamic's views, or a list's rows: one above another.)
+        Kind::Group(g) => {
+            let mut floors = Vec::new();
+            each_child(&g.borrow(), false, &mut |c| floors.push(floor_along(c, axis)));
+            if axis == Axis::Vertical { floors.iter().sum() } else { floors.into_iter().fold(0.0, f64::max) }
+        }
         _ => 0.0,
     };
     own.max(inner + padding)
@@ -630,6 +643,9 @@ fn floor_along(node: &Node, axis: Axis) -> f64 {
 /// truncating or wrapping text, or a stack or box holding one, with no fixed length that
 /// way. A minimum length doesn't stop it; it shrinks down to it.
 fn shrinkable(node: &Node, axis: Axis) -> bool {
+    if node.meta.hidden.get() {
+        return false;
+    }
     let fixed = if axis == Axis::Horizontal { node.fixed.0 } else { node.fixed.1 };
     if fixed.is_some() {
         return false;

@@ -55,7 +55,13 @@ impl State {
     /// signal: the popover closed (Escape, a click outside, or the signal).
     fn closed(&self) {
         self.closing();
-        if let Some(root) = self.root.borrow_mut().take() {
+        self.drop_content();
+    }
+
+    /// Drops the content (outside the borrow: its clean-up is the app's).
+    fn drop_content(&self) {
+        let root = self.root.borrow_mut().take();
+        if let Some(root) = root {
             crate::drop_hosted(&root);
         }
     }
@@ -67,6 +73,13 @@ impl State {
             p.setDelegate(None);
         }
         self.shown.set_if_changed(false);
+    }
+}
+
+impl Drop for State {
+    /// A toolbar popover open as its window closes: its content goes too.
+    fn drop(&mut self) {
+        self.drop_content();
     }
 }
 
@@ -127,9 +140,7 @@ impl Drop for Popover {
             p.setDelegate(None);
             p.close();
         }
-        if let Some(root) = state.root.borrow_mut().take() {
-            crate::drop_hosted(&root);
-        }
+        state.drop_content();
         // The signal reads false again, on the next pass: not now, as this
         // can run while the app's state is being dropped at exit (when the
         // next pass never comes). Freed signals ignore the set.
@@ -190,6 +201,9 @@ fn show(p: &Rc<Popover>, anchor: &Retained<NSView>, content: &dyn Fn() -> AnyVie
     let side = match (edge, flipped) {
         (Edge::Below, false) | (Edge::Above, true) => NSRectEdge::MinY,
         (Edge::Below, true) | (Edge::Above, false) => NSRectEdge::MaxY,
+        // AppKit's edges are left and right: leading is right, right to left.
+        (Edge::Leading, _) if crate::right_to_left() => NSRectEdge::MaxX,
+        (Edge::Trailing, _) if crate::right_to_left() => NSRectEdge::MinX,
         (Edge::Leading, _) => NSRectEdge::MinX,
         (Edge::Trailing, _) => NSRectEdge::MaxX,
     };
@@ -199,9 +213,7 @@ fn show(p: &Rc<Popover>, anchor: &Retained<NSView>, content: &dyn Fn() -> AnyVie
 /// A new popover holding `content`, its delegate `delegate`, not shown yet.
 fn present(delegate: &Retained<Delegate>, content: &dyn Fn() -> AnyView) -> Retained<NSPopover> {
     // The last opening's content, if it's still animating out.
-    if let Some(old) = delegate.ivars().root.borrow_mut().take() {
-        crate::drop_hosted(&old);
-    }
+    delegate.ivars().drop_content();
     let (root, size) = crate::host_view(content());
     let mtm = crate::mtm();
     let popover = NSPopover::new(mtm);

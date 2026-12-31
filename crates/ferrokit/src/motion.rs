@@ -340,30 +340,29 @@ fn fly(view: &NSView, from: NSRect, to: NSRect, spring: Animation) {
     FRAMES.with_borrow_mut(|f| f.insert(key(view), job));
     every_frame(FRAMES_KEY, Box::new(|_| {
         let t = now();
-        let mut done = Vec::new();
-        without_animation(|| {
-            FRAMES.with_borrow(|frames| {
-                for (k, j) in frames {
-                    let Some(v) = j.view.load() else {
-                        done.push(*k);
-                        continue;
-                    };
-                    let elapsed = t - j.start;
-                    if elapsed >= j.animation.duration {
-                        v.setFrame(j.to);
-                        done.push(*k);
-                    } else {
-                        v.setFrame(lerp(j.from, j.to, j.animation.progress(elapsed)));
-                    }
-                }
+        // Where each goes this frame, worked out first: resizing a split
+        // view's pane lays out what's in it, which looks at (and changes)
+        // the frames on their way.
+        let mut moves = Vec::new();
+        FRAMES.with_borrow_mut(|frames| {
+            frames.retain(|_, j| {
+                let Some(v) = j.view.load() else { return false };
+                let elapsed = t - j.start;
+                let flying = elapsed < j.animation.duration;
+                moves.push((v, j.to, if flying { lerp(j.from, j.to, j.animation.progress(elapsed)) } else { j.to }));
+                flying
             });
         });
-        FRAMES.with_borrow_mut(|f| {
-            for k in done {
-                f.remove(&k);
+        without_animation(|| {
+            for (v, to, frame) in moves {
+                // (Unless a view moved before it sent it somewhere else.)
+                let now_to = FRAMES.with_borrow(|f| f.get(&key(&v)).map(|j| j.to));
+                if now_to.is_none_or(|n| n == to) && (now_to.is_some() || frame == to) {
+                    v.setFrame(frame);
+                }
             }
-            !f.is_empty()
-        })
+        });
+        FRAMES.with_borrow(|f| !f.is_empty())
     }));
 }
 
@@ -513,7 +512,8 @@ fn tick() {
     let mut kept = Vec::new();
     crate::failure::entry("an animation frame", (), || {
         for (key, start, mut step) in running {
-            if step(t - start) {
+            // A step that fails ends there; the others go on.
+            if crate::failure::guard("an animation frame", false, || step(t - start)) {
                 kept.push((key, start, step));
             }
         }
@@ -712,6 +712,17 @@ pub(crate) fn run_layout(layout: impl FnOnce()) {
         }
     };
     cx.setTimingFunction(Some(&objc2_quartz_core::CAMediaTimingFunction::functionWithName(name)));
+    // Ended even if a change unwinds (a failure caught further out):
+    // otherwise everything later would animate.
+    struct End;
+    impl Drop for End {
+        fn drop(&mut self) {
+            let _ = RUNNING.try_with(|r| r.set(false));
+            let _ = SPRING.try_with(|s| s.set(None));
+            NSAnimationContext::endGrouping();
+        }
+    }
+    let _end = End;
     RUNNING.with(|r| r.set(true));
     SPRING.with(|s| s.set(if reduce { None } else { spring }));
     if let Some(l) = layout.take() {
@@ -762,9 +773,6 @@ pub(crate) fn run_layout(layout: impl FnOnce()) {
             v.setAlphaValue(0.0);
         }
     }
-    RUNNING.with(|r| r.set(false));
-    SPRING.with(|s| s.set(None));
-    NSAnimationContext::endGrouping();
 }
 
 /// `frame` moved toward `edge` (the views' containers are flipped: down is
