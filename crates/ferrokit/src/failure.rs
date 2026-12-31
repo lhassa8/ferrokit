@@ -87,7 +87,7 @@ pub(crate) fn report(failure: Failure) {
     let hook = HOOK.try_with(|h| h.borrow().clone()).ok().flatten();
     if let Some(hook) = hook {
         // A hook that fails itself is only printed.
-        let _ = std::panic::catch_unwind(AssertUnwindSafe(|| hook(&failure)));
+        let _ = crate::crash::catching(|| std::panic::catch_unwind(AssertUnwindSafe(|| objc2::exception::catch(AssertUnwindSafe(|| hook(&failure))))));
     }
 }
 

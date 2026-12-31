@@ -88,7 +88,11 @@ pub(crate) fn install(name: &str) {
             std::backtrace::Backtrace::force_capture()
         );
         let _ = std::fs::create_dir_all(&dir);
-        let _ = std::fs::write(dir.join(format!("{when}-{}.crash.txt", std::process::id())), text);
+        // (Added to, if there is one: a second panic in the same second, on
+        // the way out, mustn't replace the one that started it.)
+        use std::io::Write;
+        let file = std::fs::OpenOptions::new().create(true).append(true).open(dir.join(format!("{when}-{}.crash.txt", std::process::id())));
+        let _ = file.and_then(|mut f| f.write_all(text.as_bytes()));
     }));
 }
 

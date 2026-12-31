@@ -324,10 +324,10 @@ impl<T: PartialEq + Clone + 'static> View for Picker<T> {
         let value = self.value;
         node.own(Effect::new(move || {
             let current = value.get();
-            if let Some(i) = options.iter().position(|(_, v)| *v == current)
-                && popup.indexOfSelectedItem() != i as isize
-            {
-                popup.selectItemAtIndex(i as isize);
+            // (None of them: blank, not an option that isn't the value.)
+            let i = options.iter().position(|(_, v)| *v == current).map_or(-1, |i| i as isize);
+            if popup.indexOfSelectedItem() != i {
+                popup.selectItemAtIndex(i);
             }
         }));
         node.keep(target);
@@ -335,7 +335,8 @@ impl<T: PartialEq + Clone + 'static> View for Picker<T> {
     }
 }
 
-/// A pop-up menu bound two ways to `value`, offering `options` (title, value).
+/// A pop-up menu bound two ways to `value`, offering `options` (title,
+/// value). It shows none of them while `value` matches none.
 pub fn picker<T: PartialEq + Clone + 'static>(value: &Signal<T>, options: Vec<(&str, T)>) -> Picker<T> {
     Picker { value: *value, options: options.into_iter().map(|(t, v)| (t.to_string(), v)).collect() }
 }
@@ -960,9 +961,10 @@ impl View for TimePicker {
         let picker = objc2_app_kit::NSDatePicker::new(cx.mtm);
         picker.setDatePickerElements(NSDatePickerElementFlags::HourMinute);
         picker.setDatePickerStyle(NSDatePickerStyle::TextFieldAndStepper);
-        // Today at that time: only the hour and minute are read back.
+        // A day at that time: only the hour and minute are read back. (Not
+        // today, which may have no 2:30 when the clocks change.)
         let date_at = |(hour, minute): (u32, u32)| {
-            NSCalendar::currentCalendar().dateBySettingHour_minute_second_ofDate_options(hour as isize, minute as isize, 0, &objc2_foundation::NSDate::now(), NSCalendarOptions::empty())
+            NSCalendar::currentCalendar().dateBySettingHour_minute_second_ofDate_options(hour as isize, minute as isize, 0, &objc2_foundation::NSDate::dateWithTimeIntervalSinceReferenceDate(14.5 * 86_400.0), NSCalendarOptions::empty())
         };
         let time_of = |d: &objc2_foundation::NSDate| {
             let c = NSCalendar::currentCalendar();
