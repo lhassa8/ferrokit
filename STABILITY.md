@@ -29,7 +29,7 @@ Not covered:
 - **Supported:** macOS 15 or later, which today means macOS 15 and 26. At least the current macOS and the one before are always supported.
 - **The minimum rises only in a minor release**, announced in the CHANGELOG one release ahead, and only past versions Apple no longer updates.
 - **New macOS versions:** the self-checks run on each beta from the first. What a release breaks (macOS 27 turned column browser cells into text cells, for instance) is fixed in a patch release: before the public release where possible, and within two weeks of it otherwise.
-- **Checked on:** macOS 15 and the current release in CI on every change, in release and debug builds, and the newest beta locally. Apple silicon and Intel are both checked ([#6](https://github.com/lhassa8/ferrokit/issues/6)).
+- **Checked on:** macOS 15 in CI on every change, and before every release macOS 15, the current release and an Intel Mac in CI, in release and debug builds; the newest beta locally. Apple silicon and Intel are both checked ([#6](https://github.com/lhassa8/ferrokit/issues/6)).
 
 ## Rust
 

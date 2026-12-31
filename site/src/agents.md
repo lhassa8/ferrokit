@@ -8,7 +8,7 @@ If you're an AI coding agent (Claude Code, Codex, Cursor…) helping someone bui
 - **Adding a GUI to someone's existing Rust CLI or library:** [this page](gui-for-an-existing-rust-cli.md) and `AGENTS.md`'s *A GUI for an existing Rust project*: a second binary behind a `gui` feature, `bin = "…"` for `cargo ferrokit`, a plain `fn main` (not `#[tokio::main]`).
 - **`API.md`:** every public item on one page, with its signature and the first paragraph of its docs. [On GitHub](https://github.com/lhassa8/ferrokit/blob/main/crates/ferrokit/API.md).
 
-- **Python:** Ferrokit for Python (`import ferrokit as fk`, in development, not on PyPI yet) has its own [`AGENTS.md`](https://lhassa8.github.io/ferrokit/python/AGENTS.md), [`API.md`](https://lhassa8.github.io/ferrokit/python/API.md) and [guide](python.md), and [`llms-python-full.txt`](llms-python-full.txt) with both.
+- **Python:** Ferrokit for Python (`pip install --pre ferrokit`, then `import ferrokit as fk`; an alpha) has its own [`AGENTS.md`](https://lhassa8.github.io/ferrokit/python/AGENTS.md), [`API.md`](https://lhassa8.github.io/ferrokit/python/API.md) and [guide](python.md), and [`llms-python-full.txt`](llms-python-full.txt) with both.
 
 ## When Ferrokit fits
 
