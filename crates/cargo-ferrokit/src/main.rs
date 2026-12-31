@@ -267,6 +267,16 @@ impl Args {
         Ok(parsed)
     }
 
+    /// The same for a command that takes only options: a stray word (an app's
+    /// name, say) is an error rather than ignored.
+    fn options(args: &[String], valued: &[&str], allowed: &[&str]) -> Result<Args> {
+        let parsed = Args::parse(args, valued, allowed)?;
+        match parsed.positional.first() {
+            Some(word) => Err(format!("unexpected `{word}`: this command takes only options (see cargo ferrokit --help); the app's own arguments go after `--`")),
+            None => Ok(parsed),
+        }
+    }
+
     fn flag(&self, name: &str) -> bool {
         self.flags.iter().any(|f| f == name)
     }
@@ -431,7 +441,10 @@ impl Extra {
 /// Fails on a setting `cargo ferrokit` doesn't know or one of the wrong
 /// type: a misspelt `sandbox` would otherwise ship an app without it.
 fn check_settings(m: &serde_json::Value) -> Result<()> {
-    let Some(table) = m.as_object() else { return Ok(()) };
+    if m.is_null() {
+        return Ok(());
+    }
+    let Some(table) = m.as_object() else { return Err("[package.metadata.ferrokit] must be a table of settings".into()) };
     const TEXT: [&str; 12] = ["bin", "name", "id", "icon", "min-macos", "category", "sign", "notary-profile", "app-store-sign", "installer-sign", "provisioning-profile", "strings"];
     const BOOL: [&str; 2] = ["sandbox", "network"];
     const OTHER: [&str; 7] = ["documents", "extensions", "languages", "url-schemes", "updates", "entitlements", "plist"];
@@ -460,16 +473,49 @@ fn check_settings(m: &serde_json::Value) -> Result<()> {
             return Err(format!("[package.metadata.ferrokit] `url-schemes`: \"{bad}\" isn't a URL scheme (a letter, then letters, digits, +, - or .; without \"://\")"));
         }
     }
+    // The app's name is its folder's too.
+    if let Some(name) = m["name"].as_str()
+        && !is_file_name(name)
+    {
+        return Err(format!("[package.metadata.ferrokit] `name` \"{name}\" can't be a file's name (no / or :, no dot at the start, and not empty)"));
+    }
+    if !m["languages"].is_null() && !strings(&m["languages"]) {
+        return Err("[package.metadata.ferrokit] `languages` must be a list of language codes in quotes, such as [\"de\", \"fr\"]".into());
+    }
+    for section in ["documents", "extensions"] {
+        if !m[section].is_null() && !m[section].as_array().is_some_and(|l| l.iter().all(serde_json::Value::is_object)) {
+            return Err(format!("[package.metadata.ferrokit] `{section}` is a list of tables: write [[package.metadata.ferrokit.{section}]], with two brackets"));
+        }
+    }
+    if !m["updates"].is_null() && !m["updates"].is_object() {
+        return Err("[package.metadata.ferrokit] `updates` is a table: write [package.metadata.ferrokit.updates]".into());
+    }
     for d in m["documents"].as_array().into_iter().flatten() {
         const KEYS: [&str; 6] = ["name", "extensions", "related", "role", "uti", "conforms-to"];
         if let Some(key) = d.as_object().into_iter().flat_map(|o| o.keys()).find(|k| !KEYS.contains(&k.as_str())) {
             return Err(unknown(".documents", key, &KEYS));
+        }
+        let table = "[[package.metadata.ferrokit.documents]]";
+        if let Some(key) = ["name", "role", "uti"].iter().find(|k| !d[**k].is_null() && !d[**k].is_string()) {
+            return Err(format!("{table} `{key}` must be a string, in quotes"));
+        }
+        if let Some(key) = ["extensions", "related", "conforms-to"].iter().find(|k| !d[**k].is_null() && !strings(&d[**k])) {
+            return Err(format!("{table} `{key}` must be a list of strings, such as [\"txt\"]"));
+        }
+        if let Some(role) = d["role"].as_str().filter(|r| !["viewer", "editor"].contains(&r.to_ascii_lowercase().as_str())) {
+            return Err(format!("{table} role \"{role}\" isn't one: \"editor\" (the default) or \"viewer\""));
         }
     }
     for e in m["extensions"].as_array().into_iter().flatten() {
         const KEYS: [&str; 6] = ["kind", "bin", "name", "id", "content-types", "provisioning-profile"];
         if let Some(key) = e.as_object().into_iter().flat_map(|o| o.keys()).find(|k| !KEYS.contains(&k.as_str())) {
             return Err(unknown(".extensions", key, &KEYS));
+        }
+        if let Some(key) = ["name", "id", "provisioning-profile"].iter().find(|k| !e[**k].is_null() && !e[**k].is_string()) {
+            return Err(format!("[[package.metadata.ferrokit.extensions]] `{key}` must be a string, in quotes"));
+        }
+        if let Some(name) = e["name"].as_str().filter(|n| !is_file_name(n)) {
+            return Err(format!("[[package.metadata.ferrokit.extensions]] name \"{name}\" can't be a file's name (no / or :, no dot at the start, and not empty)"));
         }
         match e["kind"].as_str() {
             Some(k) if ExtensionKind::parse(k).is_some() => {}
@@ -487,7 +533,20 @@ fn check_settings(m: &serde_json::Value) -> Result<()> {
     if let Some(key) = m["updates"].as_object().into_iter().flat_map(|o| o.keys()).find(|k| !UPDATES.contains(&k.as_str())) {
         return Err(unknown(".updates", key, &UPDATES));
     }
+    if let Some(key) = UPDATES.iter().find(|k| !m["updates"][**k].is_null() && !m["updates"][**k].is_string()) {
+        return Err(format!("[package.metadata.ferrokit.updates] `{key}` must be a string, in quotes"));
+    }
     Ok(())
+}
+
+/// Whether `v` is a list of strings.
+fn strings(v: &serde_json::Value) -> bool {
+    v.as_array().is_some_and(|l| l.iter().all(serde_json::Value::is_string))
+}
+
+/// Whether `name` can name a file (Finder's `:` is the `/` of paths).
+fn is_file_name(name: &str) -> bool {
+    !name.trim().is_empty() && !name.starts_with('.') && !name.contains(['/', ':'])
 }
 
 /// Where the app's updates come from and the key that checks them.
@@ -637,10 +696,15 @@ impl Project {
             if !ext_id.starts_with(&format!("{id}.")) {
                 return Err(format!("[[package.metadata.ferrokit.extensions]] id \"{ext_id}\" must start with the app's, \"{id}.\" (macOS requires it)"));
             }
+            let ext_name = e["name"].as_str().map_or_else(|| format!("{display} Preview"), String::from);
+            // Each is a folder of its own in the app, and macOS knows it by its id.
+            if extensions.iter().any(|x: &Extension| x.id == ext_id || x.name.eq_ignore_ascii_case(&ext_name)) {
+                return Err(format!("[[package.metadata.ferrokit.extensions]] two extensions are called \"{ext_name}\" or have the id \"{ext_id}\": give each its own `name` and `id`"));
+            }
             extensions.push(Extension {
                 kind: ExtensionKind::parse(e["kind"].as_str().unwrap_or_default()).ok_or("an extension's kind")?,
                 features: targets.iter().find(|(n, _)| *n == ext_bin).map(|(_, f)| f.join(",")).filter(|f| !f.is_empty()),
-                name: e["name"].as_str().map_or_else(|| format!("{display} Preview"), String::from),
+                name: ext_name,
                 id: ext_id,
                 content_types: e["content-types"].as_array().into_iter().flatten().filter_map(|t| t.as_str().map(String::from)).collect(),
                 provisioning_profile: e["provisioning-profile"].as_str().map(|p| dir.join(p)),
@@ -753,7 +817,7 @@ fn agents_md(display: &str) -> String {
 /// `cargo ferrokit agents`: the `AGENTS.md` a new app gets, for a project
 /// that wasn't made with `new` (or was made by an older version).
 fn agents(args: &[String]) -> Result<()> {
-    let a = Args::parse(args, &["--bin"], &["--force"])?;
+    let a = Args::options(args, &["--bin"], &["--force"])?;
     // It needs only the folder and the app's name, so it works before the
     // app exists: in a library, or beside a CLI before `bin` is set.
     let (dir, display) = match Project::load(a.value("--bin")) {
@@ -813,7 +877,7 @@ struct Store {
 }
 
 fn bundle_command(args: &[String]) -> Result<()> {
-    let a = Args::parse(args, &["--bin", "--sign", "--out", "--build"], &["--debug", "--universal", "--zip", "--app-store", "--dry-run"])?;
+    let a = Args::options(args, &["--bin", "--sign", "--out", "--build"], &["--debug", "--universal", "--zip", "--app-store", "--dry-run"])?;
     let project = Project::load(a.value("--bin"))?;
     if a.flag("--app-store") {
         return app_store(&project, a.value("--build"), a.flag("--dry-run"), a.value("--out").map(PathBuf::from));
@@ -835,7 +899,6 @@ fn native_triple() -> &'static str {
     if cfg!(target_arch = "x86_64") { "x86_64-apple-darwin" } else { "aarch64-apple-darwin" }
 }
 
-/// Builds the binary and makes the signed .app; its path.
 /// The `.strings` file of language `lang` (`strings` with `{lang}`
 /// filled in), for every language but English (whose text is the keys).
 fn strings_file(p: &Project, lang: &str) -> Option<PathBuf> {
@@ -850,6 +913,7 @@ fn intents_metadata(binary: &Path, package: &str) -> Option<PathBuf> {
     metadata.join("extract.actionsdata").exists().then_some(metadata)
 }
 
+/// Builds the binary and makes the signed .app; its path.
 fn bundle(p: &Project, o: &BundleOptions) -> Result<PathBuf> {
     let profile = if o.release { "release" } else { "debug" };
     // Sparkle, unless the App Store does the updating.
@@ -1277,14 +1341,17 @@ fn make_icon(icon: &Path, resources: &Path) -> Result<Icon> {
             let set = std::env::temp_dir().join(format!("cargo-ferrokit-{}", std::process::id())).join("AppIcon.iconset");
             std::fs::create_dir_all(&set).map_err(|e| e.to_string())?;
             let src = icon.to_string_lossy().into_owned();
-            for size in [16, 32, 128, 256, 512] {
-                for (scale, suffix) in [(1, ""), (2, "@2x")] {
-                    let px = (size * scale).to_string();
-                    let dst = set.join(format!("icon_{size}x{size}{suffix}.png"));
-                    output("sips", &["-z", &px, &px, &src, "--out", &dst.to_string_lossy()], None)?;
+            let sizes = || -> Result<()> {
+                for size in [16, 32, 128, 256, 512] {
+                    for (scale, suffix) in [(1, ""), (2, "@2x")] {
+                        let px = (size * scale).to_string();
+                        let dst = set.join(format!("icon_{size}x{size}{suffix}.png"));
+                        output("sips", &["-z", &px, &px, &src, "--out", &dst.to_string_lossy()], None)?;
+                    }
                 }
-            }
-            let result = sh("iconutil", &["-c", "icns", &set.to_string_lossy(), "-o", &out.to_string_lossy()], None);
+                sh("iconutil", &["-c", "icns", &set.to_string_lossy(), "-o", &out.to_string_lossy()], None)
+            };
+            let result = sizes();
             let _ = std::fs::remove_dir_all(set.parent().unwrap());
             result.map(|_| Icon::File)
         }
@@ -1797,7 +1864,7 @@ fn doctor_report(p: &Project, f: &Found) -> Vec<Section> {
 /// `doctor --app-store`: checks what the Mac App Store needs, and says how
 /// to set up what's missing.
 fn doctor(args: &[String]) -> Result<()> {
-    let a = Args::parse(args, &["--bin"], &["--app-store"])?;
+    let a = Args::options(args, &["--bin"], &["--app-store"])?;
     if !a.flag("--app-store") {
         return Err("doctor checks one way of shipping so far: cargo ferrokit doctor --app-store".into());
     }
@@ -1873,7 +1940,7 @@ fn wrap(lead: &str, text: &str, indent: usize, width: usize) -> String {
 // ---- run ----
 
 fn run(args: &[String]) -> Result<()> {
-    let a = Args::parse(args, &["--bin"], &["--release"])?;
+    let a = Args::options(args, &["--bin"], &["--release"])?;
     let project = Project::load(a.value("--bin"))?;
     let app = bundle(&project, &BundleOptions { release: a.flag("--release"), universal: false, sign: "-".into(), out: None, store: None })?;
     step(&format!("Running {}", project.display));
@@ -1886,7 +1953,7 @@ fn run(args: &[String]) -> Result<()> {
 // ---- preview ----
 
 fn preview(args: &[String]) -> Result<()> {
-    let a = Args::parse(args, &["--bin"], &["--fresh", "--release"])?;
+    let a = Args::options(args, &["--bin"], &["--fresh", "--release"])?;
     let project = Project::load(a.value("--bin"))?;
     let options = BundleOptions { release: a.flag("--release"), universal: false, sign: "-".into(), out: None, store: None };
     let state = if a.flag("--fresh") {
@@ -1905,9 +1972,12 @@ fn preview(args: &[String]) -> Result<()> {
         c.spawn().map_err(|e| e.to_string())
     };
     let mut told = false;
+    // Before the first build, which can take minutes: a file saved while it
+    // runs is built next.
+    let mut seen = sources(&project);
     let mut child = Some(launch(&bundle(&project, &options)?)?);
     step(&format!("Previewing {} (pid {}): save a file to rebuild and restart it; ⌃C stops", project.display, child.as_ref().map_or(0, |c| c.id())));
-    let mut seen = sources(&project);
+    built_lock(&project, &mut seen);
     loop {
         std::thread::sleep(Duration::from_millis(300));
         if let Some(c) = child.as_mut()
@@ -1927,13 +1997,7 @@ fn preview(args: &[String]) -> Result<()> {
         seen = sources(&project);
         step("Rebuilding");
         let built = bundle(&project, &options);
-        // The build's own writes (Cargo.lock after a dependency change)
-        // aren't a save; anything else that changed meanwhile still is.
-        let lock = project.dir.join("Cargo.lock");
-        match sources(&project).remove(&lock) {
-            Some(written) => seen.insert(lock, written),
-            None => seen.remove(&lock),
-        };
+        built_lock(&project, &mut seen);
         match built {
             Err(e) => eprintln!("\x1b[31mbuild failed\x1b[0m: {e}\n{} keeps running; fix it and save again", project.display),
             Ok(app) => {
@@ -1957,6 +2021,16 @@ fn preview(args: &[String]) -> Result<()> {
             }
         }
     }
+}
+
+/// Takes the build's own write (Cargo.lock, after a dependency change) into
+/// `seen`: it isn't a save. Anything else that changed meanwhile still is.
+fn built_lock(project: &Project, seen: &mut std::collections::BTreeMap<PathBuf, std::time::SystemTime>) {
+    let lock = project.dir.join("Cargo.lock");
+    match sources(project).remove(&lock) {
+        Some(written) => seen.insert(lock, written),
+        None => seen.remove(&lock),
+    };
 }
 
 /// What a previewed app's signals hold, taken from it before it's replaced and
@@ -2041,7 +2115,7 @@ fn sources(project: &Project) -> std::collections::BTreeMap<PathBuf, std::time::
 // ---- check ----
 
 fn check(args: &[String]) -> Result<()> {
-    let a = Args::parse(args, &["--bin", "--timeout"], &["--no-lint"])?;
+    let a = Args::options(args, &["--bin", "--timeout"], &["--no-lint"])?;
     let project = Project::load(a.value("--bin"))?;
     let timeout = a.value("--timeout").map(|t| t.parse::<u64>().map_err(|_| format!("--timeout {t}: seconds"))).transpose()?.unwrap_or(180);
     let mut summary: Vec<(String, std::result::Result<String, String>)> = Vec::new();
@@ -2166,8 +2240,12 @@ fn self_checks(exe: &Path, timeout: Duration) -> std::result::Result<String, Str
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Seen::default()));
     let s2 = seen.clone();
     let reader = std::thread::spawn(move || {
-        for line in BufReader::new(stderr).lines().map_while(std::result::Result::ok) {
-            if s2.lock().unwrap().read(&line) {
+        // By bytes: a line that isn't UTF-8 mustn't end the reading (the app
+        // would stop at a full pipe).
+        for line in BufReader::new(stderr).split(b'\n').map_while(std::result::Result::ok) {
+            let line = String::from_utf8_lossy(&line);
+            let line = line.trim_end_matches('\r');
+            if s2.lock().unwrap().read(line) {
                 eprintln!("    {line}");
             }
         }
@@ -2211,7 +2289,7 @@ fn update_zip_name(display: &str, version: &str) -> String {
 /// written (or brought up to date) there by Sparkle's generate_appcast,
 /// which signs each update with the private key.
 fn appcast(args: &[String]) -> Result<()> {
-    let a = Args::parse(args, &["--bin", "--key-file", "--app", "--out"], &[])?;
+    let a = Args::options(args, &["--bin", "--key-file", "--app", "--out"], &[])?;
     let p = Project::load(a.value("--bin"))?;
     let u = p.updates.as_ref().ok_or("no updates set up: add [package.metadata.ferrokit.updates] with `feed`, `public-key` and `sparkle` (see cargo ferrokit --help)")?;
     let sparkle = u.sparkle_dir()?;
@@ -2266,7 +2344,7 @@ fn appcast(args: &[String]) -> Result<()> {
 // ---- notarize ----
 
 fn notarize(args: &[String]) -> Result<()> {
-    let a = Args::parse(args, &["--bin", "--profile", "--sign"], &["--dry-run", "--universal"])?;
+    let a = Args::options(args, &["--bin", "--profile", "--sign"], &["--dry-run", "--universal"])?;
     let project = Project::load(a.value("--bin"))?;
     let sign = a.value("--sign").map(String::from).or_else(|| project.sign.clone()).filter(|s| s != "-").ok_or(
         "notarizing needs a Developer ID: set `sign = \"Developer ID Application: …\"` in [package.metadata.ferrokit] or pass --sign",
@@ -2397,12 +2475,14 @@ mod tests {
         let a = Args::parse(&s(&["app", "--bin", "x", "--zip", "--out=dist", "--", "-v"]), &["--bin", "--out"], &["--zip"]).unwrap();
         assert_eq!((a.positional.clone(), a.value("--bin"), a.value("--out"), a.flag("--zip"), a.rest.clone()), (s(&["app"]), Some("x"), Some("dist"), true, s(&["-v"])));
         assert!(Args::parse(&s(&["--nope"]), &[], &[]).is_err());
+        assert!(Args::options(&s(&["app"]), &[], &[]).is_err(), "a stray word");
+        assert!(Args::options(&s(&["--", "app"]), &[], &[]).is_ok());
         assert!(Args::parse(&s(&["--bin"]), &["--bin"], &[]).is_err());
     }
 
     #[test]
     fn each_command_has_its_help() {
-        for command in ["new", "run", "preview", "bundle", "appcast", "check", "agents", "notarize"] {
+        for command in ["new", "run", "preview", "bundle", "appcast", "check", "agents", "notarize", "doctor"] {
             let help = command_help(command).unwrap_or_default();
             assert!(help.starts_with(&format!("    cargo ferrokit {command} ")), "{command}: {help:?}");
         }
@@ -2429,6 +2509,21 @@ mod tests {
             assert!(check_settings(&wrong).is_err(), "{wrong}");
         }
         assert!(check_settings(&serde_json::json!({ "url-schemes": ["myapp", "x-my.app+2"] })).is_ok());
+        for wrong in [
+            serde_json::json!({ "languages": "de" }),
+            serde_json::json!({ "languages": [1] }),
+            serde_json::json!({ "documents": { "name": "D" } }),
+            serde_json::json!({ "documents": [{ "extensions": "txt" }] }),
+            serde_json::json!({ "documents": [{ "role": "reader" }] }),
+            serde_json::json!({ "extensions": { "kind": "quick-look-preview" } }),
+            serde_json::json!({ "updates": "https://a.example" }),
+            serde_json::json!({ "updates": { "feed": 1 } }),
+            serde_json::json!({ "name": "In/Out" }),
+            serde_json::json!({ "name": "" }),
+            serde_json::json!("My App"),
+        ] {
+            assert!(check_settings(&wrong).is_err(), "{wrong}");
+        }
         assert!(Extra::table(&serde_json::json!({ "plist": { "a": 3 } }), "plist").is_err());
         assert!(Args::parse(&s(&["--sign", "--zip"]), &["--sign"], &["--zip"]).is_err(), "an option isn't a value");
         assert!(Args::parse(&s(&["--sign", "-"]), &["--sign"], &[]).is_ok(), "ad hoc is");

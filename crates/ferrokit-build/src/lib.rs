@@ -449,7 +449,6 @@ fn intents_metadata(developer: Option<&Path>, swiftc: &Path, sdk: &str, module: 
     Ok(metadata.join("extract.actionsdata").exists().then_some(metadata))
 }
 
-/// Copies the folder `from` to `to` (replaced).
 /// The profile's folder (`target/debug`), where the package's binaries go,
 /// from a build script's `OUT_DIR`. Cargo's layout changed in Rust 1.97:
 /// `<profile>/build/<pkg>/<hash>/out` now, `<profile>/build/<pkg>-<hash>/out`
@@ -461,6 +460,7 @@ fn profile_dir(out: &Path) -> Option<&Path> {
     out.ancestors().nth(depth)
 }
 
+/// Copies the folder `from` to `to` (replaced).
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     let _ = std::fs::remove_dir_all(to);
     std::fs::create_dir_all(to)?;

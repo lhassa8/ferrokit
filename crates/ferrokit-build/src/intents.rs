@@ -196,7 +196,7 @@ fn is_identifier(s: &str) -> bool {
 }
 
 /// Swift's keywords a parameter can't be called (without backquotes).
-const KEYWORDS: [&str; 24] = ["as", "break", "case", "class", "continue", "default", "do", "else", "enum", "extension", "for", "func", "if", "import", "in", "init", "let", "protocol", "return", "self", "static", "struct", "switch", "var"];
+const KEYWORDS: [&str; 51] = ["as", "associatedtype", "break", "case", "catch", "class", "continue", "default", "defer", "deinit", "do", "else", "enum", "extension", "fallthrough", "false", "fileprivate", "for", "func", "guard", "if", "import", "in", "init", "inout", "internal", "is", "let", "nil", "operator", "perform", "private", "protocol", "public", "repeat", "rethrows", "return", "self", "static", "struct", "subscript", "super", "switch", "throw", "throws", "true", "try", "typealias", "var", "where", "while"];
 
 /// `text` with each `{name}` replaced by `f(name)`, after escaping; the
 /// names in it, in order.
@@ -370,7 +370,7 @@ func ferrokitFile(_ file: IntentFile) throws -> (String, URL?) {
     }
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    let url = dir.appendingPathComponent(file.filename.isEmpty ? "file" : file.filename)
+    let url = dir.appendingPathComponent(file.filename.isEmpty ? "file" : file.filename.replacingOccurrences(of: "/", with: ":"))
     try file.data.write(to: url)
     return (url.path, nil)
 }
