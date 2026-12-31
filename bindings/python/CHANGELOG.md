@@ -1,6 +1,6 @@
 # Changelog: Ferrokit for Python
 
-## Unreleased
+## 0.1.0a10 (2026-12-30): bundled apps and separate processes
 
 - Fixed: `fk.show(..., process=True)` in an app made with `ferrokit bundle`
   says that a bundled app can't start a second Python process, and what to
