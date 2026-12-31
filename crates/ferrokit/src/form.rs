@@ -199,7 +199,7 @@ impl View for Form {
                         };
                         match r.label {
                             Some(label) => {
-                                let (l, c) = labelled(cx, &format!("{label}:"), content);
+                                let (l, c) = labelled(cx, &format!("{}:", label.trim_end_matches(':')), content);
                                 rows.push(vec![AnyView::new(Built(l)), AnyView::new(Built(c))]);
                             }
                             None => rows.push(vec![blank(), content]),

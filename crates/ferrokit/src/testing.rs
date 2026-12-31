@@ -327,7 +327,7 @@ pub fn snapshot_windows(dir: &str) {
             rep.representationUsingType_properties(objc2_app_kit::NSBitmapImageFileType::PNG, &objc2_foundation::NSDictionary::new())
         };
         if let Some(png) = png {
-            let path = format!("{dir}/{}.png", w.title());
+            let path = format!("{dir}/{}.png", w.title().to_string().replace('/', ":"));
             png.writeToFile_atomically(&NSString::from_str(&path), true);
         }
     }

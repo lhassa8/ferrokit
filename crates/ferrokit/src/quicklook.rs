@@ -86,6 +86,7 @@ pub(crate) fn source() -> Option<Retained<NSObject>> {
 pub fn quick_look(paths: Vec<PathBuf>, index: usize) {
     let Some(mtm) = MainThreadMarker::new() else { return };
     crate::documents::install_delegate();
+    let index = index.min(paths.len().saturating_sub(1));
     let urls: Vec<Retained<NSURL>> = paths.iter().map(|p| file_url(p)).collect();
     let source = SOURCE.with_borrow_mut(|s| {
         s.get_or_insert_with(|| {
@@ -208,6 +209,7 @@ impl View for Thumbnail {
                 made.set(n);
                 let Some(p) = p else {
                     view.setImage(None);
+                    objc2_app_kit::NSAccessibility::setAccessibilityLabel(&*view, None);
                     return;
                 };
                 // The file's icon at once, then its thumbnail when it's made.

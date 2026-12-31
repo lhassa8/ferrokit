@@ -687,8 +687,6 @@ impl<T: Identifiable + 'static> View for Outline<T> {
                     .filter(|(_, it)| unsafe { ov2.isItemExpanded(Some(it)) })
                     .map(|(key, _)| key)
                     .collect();
-                let mut s = st.borrow_mut();
-                let old = std::mem::take(&mut s.by_key);
                 let (mut entries, mut items, mut keys, mut typed) = (Vec::new(), Vec::new(), HashMap::new(), Vec::new());
                 struct Look<'a, T> {
                     title: &'a dyn Fn(&T) -> String,
@@ -716,10 +714,18 @@ impl<T: Identifiable + 'static> View for Outline<T> {
                 }
                 let look = Look { title: &*title, icon: icon.as_deref(), badge: badge.as_deref(), columns: &columns, has_children: has_children.as_deref() };
                 let root_idx: Vec<usize> = roots.into_iter().map(|r| walk(r, &mut entries, &mut typed, &look)).collect();
+                // (Borrowed once the app's own closures have run.)
+                let mut s = st.borrow_mut();
+                let old = std::mem::take(&mut s.by_key);
                 for (i, e) in entries.iter().enumerate() {
-                    let item = old.get(&e.key).cloned().unwrap_or_else(|| OutlineItem::new(mtm, i));
+                    // One object per row, also when two items have the same
+                    // id: shared, one would show as the other (and an item
+                    // inside its namesake would hold itself).
+                    let item = match keys.entry(e.key) {
+                        std::collections::hash_map::Entry::Occupied(_) => OutlineItem::new(mtm, i),
+                        std::collections::hash_map::Entry::Vacant(slot) => slot.insert(old.get(&e.key).cloned().unwrap_or_else(|| OutlineItem::new(mtm, i))).clone(),
+                    };
                     item.ivars().set(i);
-                    keys.insert(e.key, item.clone());
                     items.push(item);
                 }
                 s.entries = entries;

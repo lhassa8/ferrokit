@@ -196,7 +196,9 @@ impl Filter {
             Match::All | Match::Any if parts.len() == 1 => parts[0].clone(),
             Match::All => format!("({})", parts.join(" AND ")),
             Match::Any => format!("({})", parts.join(" OR ")),
-            Match::None => format!("NOT ({})", parts.join(" OR ")),
+            // (A test of a missing value is NULL, and so is NOT NULL: such a
+            // row passes, as in `matches`.)
+            Match::None => format!("NOT COALESCE({}, 0)", parts.join(" OR ")),
         }
     }
 }
@@ -591,7 +593,7 @@ mod tests {
         let f = Filter { combine: Match::All, rules: vec![field("name", FilterTest::Contains("O'Brien 50%_".into())), field("we\"ird", FilterTest::Is("x".into()))] };
         assert_eq!(f.to_sql(), r#"("name" LIKE '%O''Brien 50\%\_%' ESCAPE '\' AND "we""ird" = 'x')"#);
         let none = Filter { combine: Match::None, rules: vec![field("total", FilterTest::Less(5.0)), FilterRule::Group(Filter { combine: Match::Any, rules: vec![field("city", FilterTest::IsNot("Oslo".into()))] })] };
-        assert_eq!(none.to_sql(), r#"NOT ("total" < 5 OR ("city" IS NULL OR "city" <> 'Oslo'))"#);
+        assert_eq!(none.to_sql(), r#"NOT COALESCE("total" < 5 OR ("city" IS NULL OR "city" <> 'Oslo'), 0)"#);
         assert_eq!(Filter::default().to_sql(), "1");
         // A number not filled in yet: left out.
         let pending = Filter { combine: Match::Any, rules: vec![field("total", FilterTest::Equal(f64::NAN)), field("city", FilterTest::Is("Oslo".into()))] };

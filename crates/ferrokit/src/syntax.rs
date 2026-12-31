@@ -32,6 +32,8 @@ pub struct Syntax {
     strings: Vec<char>,
     string_style: TextStyle,
     escape: Option<char>,
+    /// Rust's character literals (`'"'`), told apart from lifetimes (`'a`).
+    char_literals: bool,
     doubled_quotes: bool,
     identifiers: Vec<(char, char)>,
     line_comments: Vec<String>,
@@ -134,9 +136,15 @@ impl Syntax {
             .keywords(RUST_TYPES, TextStyle::new().color(Color::Purple))
             .strings("\"", TextStyle::new().color(Color::Red))
             .escape('\\')
+            .char_literals()
             .line_comment("//", TextStyle::new().color(Color::Gray).italic())
             .block_comment("/*", "*/", TextStyle::new().color(Color::Gray).italic())
             .numbers(TextStyle::new().color(Color::Blue))
+    }
+
+    fn char_literals(mut self) -> Self {
+        self.char_literals = true;
+        self
     }
 
     /// The styled runs of `text`, in order (UTF-8 byte ranges).
@@ -163,6 +171,21 @@ impl Syntax {
             if self.strings.contains(&c) {
                 let end = self.close(text, i, c, c);
                 runs.push((i..end, self.string_style));
+                i = end;
+                continue;
+            }
+            if self.char_literals && c == '\'' {
+                // 'x', '\n', '\'' or '\u{1f}'; else a lifetime.
+                let mut chars = rest[1..].char_indices();
+                let len = match chars.next() {
+                    Some((_, '\\')) => chars.nth(1).and_then(|(at, _)| rest[1 + at..].find('\'').map(|e| 1 + at + e + 1)).filter(|len| !rest[..*len].contains('\n')),
+                    Some((_, first)) if first != '\'' => chars.next().filter(|(_, ch)| *ch == '\'').map(|(at, _)| 1 + at + 1),
+                    _ => None,
+                };
+                let end = i + len.unwrap_or(1);
+                if len.is_some() {
+                    runs.push((i..end, self.string_style));
+                }
                 i = end;
                 continue;
             }
@@ -302,5 +325,9 @@ mod tests {
         let got = spans(&rust, r#"let s: String = "a \" b"; // c"#);
         let texts: Vec<&str> = got.iter().map(|(t, _)| t.as_str()).collect();
         assert_eq!(texts, ["let", "String", r#""a \" b""#, "// c"]);
+        // A quote in a character literal opens no string; a lifetime is no literal.
+        let got = spans(&rust, r#"fn f<'a>(c: &'a str) { c == '"' || c == '\'' || c == '\u{1f}' } // d"#);
+        let texts: Vec<&str> = got.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(texts, ["fn", "str", r#"'"'"#, r"'\''", r"'\u{1f}'", "// d"]);
     }
 }

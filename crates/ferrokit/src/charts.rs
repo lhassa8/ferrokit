@@ -202,6 +202,10 @@ fn value_label(v: f64) -> String {
     if v.fract() == 0.0 && v.abs() < 1e15 {
         return format!("{v:.0}");
     }
+    // Too small for four decimals: not "0".
+    if v.abs() < 1e-3 {
+        return format!("{v:.3e}");
+    }
     let s = format!("{v:.4}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
@@ -370,7 +374,8 @@ impl Format {
         let text = match self {
             Format::Decimals(d) => self.number(v, *d),
             Format::Currency(_) => self.number(v, if v.fract() == 0.0 { 0 } else { 2 }),
-            Format::Percent => self.number(v, if (v * 100.0).fract() == 0.0 { 0 } else { 1 }),
+            // (Rounded first: 0.07 × 100 is 7.000000000000001.)
+            Format::Percent => self.number(v, if (v * 1000.0).round() % 10.0 == 0.0 { 0 } else { 1 }),
             Format::Date => Some(date_text(v, "yMMMd")),
             Format::DateTime => Some(date_text(v, "yMMMd jm")),
             Format::Number => None,
@@ -883,7 +888,8 @@ pub fn sparkline(values: impl Fn() -> Vec<f64> + 'static) -> Chart {
 
 fn bars(data: Box<dyn Fn() -> Vec<(String, f64)>>, o: Rc<Options>) -> Canvas {
     let o3 = o.clone();
-    let data = hold(data);
+    // An infinite or missing (NaN) value has no bar, and doesn't set the scale.
+    let data = hold(move || data().into_iter().map(|(l, v)| (l, if v.is_finite() { v } else { 0.0 })).collect::<Vec<_>>());
     let hover = Signal::new(None::<(f64, f64)>);
     let o2 = o.clone();
     let hit: Hit = Rc::default();
@@ -952,7 +958,7 @@ fn category_labels<'a>(p: &mut Painter, plot: &Plot, labels: impl Iterator<Item 
 
 fn stacked(data: Box<dyn Fn() -> Vec<(String, Vec<f64>)>>, o: Rc<Options>) -> Canvas {
     let o3 = o.clone();
-    let data = hold(data);
+    let data = hold(move || data().into_iter().map(|(l, vs)| (l, vs.into_iter().map(|v| if v.is_finite() { v } else { 0.0 }).collect())).collect::<Vec<(String, Vec<f64>)>>());
     let hover = Signal::new(None::<(f64, f64)>);
     let o2 = o.clone();
     let hit: Hit = Rc::default();
@@ -1659,6 +1665,9 @@ mod tests {
         assert_eq!(tick_label(-0.0, 1.0), "0");
         assert_eq!(value_label(96.25), "96.25");
         assert_eq!(value_label(42.0), "42");
+        assert_eq!(value_label(0.0), "0");
+        assert_eq!(value_label(0.00000125), "1.250e-6");
+        assert!(!Format::Percent.value(0.07).contains('0'), "{}", Format::Percent.value(0.07));
     }
 
     #[test]
