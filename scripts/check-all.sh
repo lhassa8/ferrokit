@@ -101,6 +101,15 @@ suite() {
   skip=$(grep -c '^\[check\] .* SKIP' "$log/$name.log")
   skipped=""
   [ "$skip" -gt 0 ] && skipped=", $skip skipped"
+  # A suite's last line says it got to its end: one whose app quit half-way,
+  # with exit code 0, didn't. (These two print none.)
+  ended=1
+  case "$name" in
+    hands_on|universal_intel) ;;
+    *) grep -q '^\[check\] done' "$log/$name.log" || ended= ;;
+  esac
+  [ -n "$ended" ] || echo "[check] $name FAIL ended before its last check (no \"done\" line)" >>"$log/$name.log"
+  [ -n "$ended" ] || fail=$((fail + 1))
   if [ "$code" -eq 0 ] && [ "$fail" -eq 0 ] && [ "$pass" -gt 0 ]; then
     printf 'ok     %3s checks%s (%ss)\n' "$pass" "$skipped" $(( $(date +%s) - start ))
     summary="$summary\n  ok    $name: $pass checks$skipped"

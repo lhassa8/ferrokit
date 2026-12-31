@@ -13,10 +13,11 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    # Docs, the website and images don't change what the suites check.
-    paths-ignore: ["**.md", "site/**", "assets/**", ".github/ISSUE_TEMPLATE/**", ".github/*.md", "LICENSE*"]
+    # Docs, the website, images and the Python package (which has its own
+    # workflow) don't change what the suites check.
+    paths-ignore: ["**.md", "site/**", "bindings/python/**", ".github/workflows/p*.yml", "assets/**", ".github/ISSUE_TEMPLATE/**", ".github/*.md", "LICENSE*"]
   pull_request:
-    paths-ignore: ["**.md", "site/**", "assets/**", ".github/ISSUE_TEMPLATE/**", ".github/*.md", "LICENSE*"]
+    paths-ignore: ["**.md", "site/**", "bindings/python/**", ".github/workflows/p*.yml", "assets/**", ".github/ISSUE_TEMPLATE/**", ".github/*.md", "LICENSE*"]
   # By hand: the full run before a release, or again for a check that failed
   # for a reason outside the code.
   workflow_dispatch:

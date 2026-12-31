@@ -1,7 +1,8 @@
 # Builds the website (scripts/site.sh) and publishes it to GitHub Pages at
 # https://lhassa8.github.io/ferrokit/. Needs Settings ▸ Pages ▸ Source set to
-# "GitHub Actions". Runs on pushes to main that touch the site, the guide,
-# AGENTS.md, API.md or the README's screenshots, and by hand.
+# "GitHub Actions". Runs on pushes to main that touch the site, a guide,
+# an AGENTS.md or API.md, STABILITY.md, MIGRATING.md or the README's
+# screenshots, and by hand.
 name: Website
 
 on:
@@ -12,6 +13,11 @@ on:
       - crates/ferrokit/guide/**
       - crates/ferrokit/AGENTS.md
       - crates/ferrokit/API.md
+      - bindings/python/python/ferrokit/guide/**
+      - bindings/python/python/ferrokit/templates/AGENTS.md
+      - bindings/python/python/ferrokit/API.md
+      - STABILITY.md
+      - MIGRATING.md
       - assets/**
       - scripts/site.sh
       - scripts/site_post.py
