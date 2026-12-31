@@ -16,6 +16,7 @@
 use ferrokit_core::kept::{UiCell, UiLocal};
 use std::any::Any;
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::fmt;
 use std::marker::PhantomData;
 use std::rc::{Rc, Weak};
@@ -186,7 +187,7 @@ pub(crate) fn live_signals() -> usize {
 thread_local! {
     static OBSERVER: UiCell<Option<Rc<EffectInner>>> = const { UiCell::new(None) };
     static DEPTH: Cell<u32> = const { Cell::new(0) };
-    static PENDING: UiCell<Vec<Rc<EffectInner>>> = const { UiCell::new(Vec::new()) };
+    static PENDING: UiCell<VecDeque<Rc<EffectInner>>> = const { UiCell::new(VecDeque::new()) };
     static AFTER: UiCell<Vec<Rc<dyn Fn()>>> = const { UiCell::new(Vec::new()) };
     static RUNS: Cell<u64> = const { Cell::new(0) };
     /// How many of `PENDING` are memos' effects (a memo read looks for them
@@ -340,7 +341,7 @@ pub fn untrack<R>(f: impl FnOnce() -> R) -> R {
 /// Runs the effects waiting for the current batch to end now (printing
 /// needs a view's drawing recorded before the batch it's called in ends).
 pub(crate) fn run_pending() {
-    while let Some(e) = PENDING.with_borrow_mut(|p| (!p.is_empty()).then(|| p.remove(0))) {
+    while let Some(e) = PENDING.with_borrow_mut(VecDeque::pop_front) {
         e.dequeued();
         e.run();
     }
@@ -348,7 +349,7 @@ pub(crate) fn run_pending() {
 
 fn flush() {
     loop {
-        while let Some(e) = PENDING.with_borrow_mut(|p| (!p.is_empty()).then(|| p.remove(0))) {
+        while let Some(e) = PENDING.with_borrow_mut(VecDeque::pop_front) {
             e.dequeued();
             e.run();
         }
@@ -356,7 +357,7 @@ fn flush() {
         for h in hooks {
             h();
         }
-        if PENDING.with_borrow(Vec::is_empty) {
+        if PENDING.with_borrow(VecDeque::is_empty) {
             break;
         }
     }
@@ -482,7 +483,10 @@ impl<T: 'static> Signal<T> {
             if let Some(e) = o {
                 let generation = e.generation.get();
                 let mut subs = inner.subs.borrow_mut();
-                if !subs.iter().any(|(w, g)| *g == generation && std::ptr::eq(w.as_ptr(), Rc::as_ptr(e))) {
+                // An effect reading it again is among the last entries. (All of
+                // them would be a slow look for a signal with thousands of
+                // readers; one entered twice is still queued once.)
+                if !subs.iter().rev().take(SWEEP_MIN).any(|(w, g)| *g == generation && std::ptr::eq(w.as_ptr(), Rc::as_ptr(e))) {
                     if subs.len() >= inner.sweep_at.get() {
                         // Keep live effects still on the run that read this
                         // signal; doubling the threshold keeps sweeps amortised O(1).
@@ -528,7 +532,10 @@ impl<T: 'static> Signal<T> {
     /// Replaces the value and notifies readers (nothing, once freed).
     pub fn set(&self, value: T) {
         let Some(inner) = self.try_inner() else { return };
-        *inner.value.borrow_mut() = value;
+        // The old value is dropped once nothing is borrowed: dropping it may
+        // read this signal (a closing window's state in a list of them).
+        let old = std::mem::replace(&mut *inner.value.borrow_mut(), value);
+        drop(old);
         Self::notify(&inner);
     }
 
@@ -539,8 +546,7 @@ impl<T: 'static> Signal<T> {
     {
         let Some(inner) = self.try_inner() else { return };
         if *inner.value.borrow() != value {
-            *inner.value.borrow_mut() = value;
-            Self::notify(&inner);
+            self.set(value);
         }
     }
 
@@ -562,7 +568,7 @@ impl<T: 'static> Signal<T> {
                     if e.memo.get() {
                         QUEUED_MEMOS.with(|n| n.set(n.get() + 1));
                     }
-                    PENDING.with_borrow_mut(|p| p.push(e));
+                    PENDING.with_borrow_mut(|p| p.push_back(e));
                 }
             }
         });
@@ -625,7 +631,7 @@ impl<T: PartialEq + Clone + 'static> Memo<T> {
     fn refresh(&self) {
         while QUEUED_MEMOS.with(Cell::get) > 0 {
             // Not one that is computing now (it read this memo).
-            let next = PENDING.with_borrow_mut(|p| p.iter().position(|e| e.memo.get() && e.f.try_borrow_mut().is_ok()).map(|i| p.remove(i)));
+            let next = PENDING.with_borrow_mut(|p| p.iter().position(|e| e.memo.get() && e.f.try_borrow_mut().is_ok()).and_then(|i| p.remove(i)));
             let Some(e) = next else { break };
             e.dequeued();
             e.run();
@@ -1040,5 +1046,52 @@ mod tests {
         let s = owner.with(|| Signal::new(1));
         drop(owner);
         s.get();
+    }
+
+    /// A value whose drop reads the signal it was in.
+    #[test]
+    fn the_old_value_may_read_the_signal_as_it_goes() {
+        struct Reads(Option<Signal<Option<Reads>>>);
+        impl PartialEq for Reads {
+            fn eq(&self, _: &Self) -> bool {
+                false
+            }
+        }
+        impl Drop for Reads {
+            fn drop(&mut self) {
+                if let Some(s) = self.0 {
+                    s.with_untracked(|v| assert!(v.is_none(), "the new value is in place"));
+                }
+            }
+        }
+        let s = Signal::new(None);
+        s.set(Some(Reads(Some(s))));
+        s.set(None);
+        s.set(Some(Reads(Some(s))));
+        s.set_if_changed(None);
+    }
+
+    /// Many readers of one signal: adding them, and running them all, takes
+    /// time in proportion (each reader looked through all the others, and
+    /// each one run moved the rest up: 50,000 took 0.9 s).
+    #[test]
+    fn many_readers_of_one_signal() {
+        let theme = Signal::new(0);
+        let (runs, bump) = counter();
+        let start = std::time::Instant::now();
+        let readers: Vec<Effect> = (0..50_000)
+            .map(|_| {
+                let bump = bump.clone();
+                Effect::new(move || {
+                    theme.get();
+                    bump();
+                })
+            })
+            .collect();
+        theme.set(1);
+        let took = start.elapsed();
+        assert_eq!(runs.get(), 100_000);
+        assert!(took < std::time::Duration::from_millis(if cfg!(debug_assertions) { 3000 } else { 500 }), "{took:?}");
+        drop(readers);
     }
 }
