@@ -188,3 +188,54 @@ def test_a_task_that_exits_doesnt_stop_the_others():
         done(waiting=l._waiting or l._queued)
     ''')
     assert r["waiting"]
+
+
+# ---- the examples' own logic (their windows: test_examples.py) ----
+
+def test_the_document_template_keeps_a_files_line_endings(tmp_path):
+    app = _cli.new("Notes", None, str(tmp_path / "made"), document=True)
+    r = run(f'''
+        import sys
+        sys.path.insert(0, {str(app / "src")!r})
+        from notes import app
+        path = {str(tmp_path / "a.txt")!r}
+        open(path, "wb").write(b"one\\r\\ntwo\\n")
+        app.write(app.read(path), path)
+        done(bytes=open(path, "rb").read().decode())
+    ''')
+    assert r["bytes"] == "one\r\ntwo\n"
+
+
+def _example(name: str) -> str:
+    return f'''
+        fk.App.run = lambda self, **k: None  # the module without its window
+        import ferrokit.examples.{name} as ex
+'''
+
+
+def test_habits_with_unusual_names_come_back():
+    r = run(_example("habits") + '''
+        habits = [ex.Habit(1, "Read\\u2028ten pages", "book.fill", 1)]
+        done(back=ex.load(ex.save(habits, frozenset({(1, 5)})))[0][0].name)
+    ''')
+    assert r["back"] == "Read\u2028ten pages"
+
+
+def test_the_sql_browser_finishes_statements_that_return_no_rows(tmp_path):
+    pytest.importorskip("pyarrow")
+    r = run(f'''
+        import sys, sqlite3
+        sys.argv = ["x"]''' + _example("sql_browser") + f'''
+        path = {str(tmp_path / "a.sqlite")!r}
+        sqlite3.connect(path).executescript('CREATE TABLE "odd ""name" (a INTEGER);')
+        ex.fk.spawn = lambda work, done: done(work())
+        ex.open_database(path)
+        said = []
+        for q in ('WITH x(a) AS (VALUES (1), (2)) INSERT INTO "odd ""name" SELECT a FROM x', "PRAGMA foreign_keys = ON",
+                  'SELECT * FROM "odd ""name"'):
+            ex.run(q)
+            said.append((ex.busy.peek(), ex.status.peek().split(" · ")[0]))
+        done(said=said, columns=ex.columns_of('odd "name'))
+    ''')
+    assert r["said"] == [[False, "2 rows changed"], [False, "0 rows changed"], [False, "2 rows"]]
+    assert r["columns"] == [["a", "INTEGER"]]

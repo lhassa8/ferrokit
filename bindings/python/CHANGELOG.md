@@ -1,5 +1,48 @@
 # Changelog: Ferrokit for Python
 
+## Unreleased: a full review of the code
+
+Fixes for data:
+
+- A document saved through a link, opened by two paths, changed meanwhile by
+  another app, or holding half an emoji is saved right, or asked about
+  (Ferrokit's own fixes, in Rust).
+- `fk.set_undoable` and then `fk.save_document` in one action saves what was
+  set; before, the file got the content from before the action.
+- The document template and the Notes example keep a file's line endings;
+  before, saving a file with Windows line endings changed them all. (In an
+  app of yours made from the template: add `newline=""` to both `open`s.)
+- Whole numbers past 2^53 (ids, often) show exactly in tables; before, they
+  were rounded.
+
+Fixes for hangs, crashes and memory:
+
+- A control bound to a signal that holds NaN no longer hangs the app.
+- Work in `spawn`, `stream` or `spawn_with_progress` that touches a signal
+  on its thread (it can't) is reported as failed. Before, it ended without a
+  word, and a stream called `on_done` as if it had finished.
+- A table fed by a function, a linked signal and an editor's text are freed
+  with their window; before, they were kept until the app quit.
+- An iterable that fails part-way (`for_each`, outlines, collections, the
+  share button) is reported, and what came before it is shown.
+- A task that raises `SystemExit` no longer stalls the other asyncio tasks.
+- A crash report is written whatever the exception's message holds.
+
+Smaller fixes:
+
+- `fk.date_picker` with only `min` or only `max` limits that side.
+- Filters compare `Decimal` and NumPy whole numbers as numbers.
+- A table's function runs once when the table is made, not twice.
+- `ferrokit new Calendar` works: the module is `calendar_app`, as `calendar`
+  hid Python's own (so for every standard module's name, and keywords).
+  Names with quotes or line breaks are refused.
+- `ferrokit check` no longer hangs on output that isn't UTF-8.
+- `ferrokit bundle`: `keep-stdlib` works on an app bundled before; a wheel in
+  a folder with a space in its name is found; settings of the wrong kind
+  (`extensions = "txt"`, `sandbox = "false"`) are named and refused.
+- The SQL browser example finishes statements that return no rows (`WITH …
+  INSERT`, `PRAGMA …`); the Habits example's date moves on at midnight.
+
 ## 0.1.0a10 (2026-12-30): bundled apps and separate processes
 
 - Fixed: `fk.show(..., process=True)` in an app made with `ferrokit bundle`

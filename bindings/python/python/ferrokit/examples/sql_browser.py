@@ -17,6 +17,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+from contextlib import closing
 
 import pyarrow as pa
 
@@ -101,10 +102,15 @@ generation = [0]
 active: list[sqlite3.Connection | None] = [None]
 
 
+def quoted(name: str) -> str:
+    """A name in SQL: a double quote in it is doubled."""
+    return '"' + name.replace('"', '""') + '"'
+
+
 def load_schema() -> None:
     if not db_path.get():
         return
-    with sqlite3.connect(db_path.get()) as db:
+    with closing(sqlite3.connect(db_path.get())) as db:
         rows = db.execute("SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view', 'index') "
                           "AND name NOT LIKE 'sqlite_%' ORDER BY name").fetchall()
     schema.set(rows)
@@ -122,8 +128,8 @@ def open_database(path: str) -> None:
 
 
 def columns_of(table: str) -> list[tuple[str, str]]:
-    with sqlite3.connect(db_path.get()) as db:
-        return [(r[1], r[2].upper()) for r in db.execute(f'PRAGMA table_info("{table}")')]
+    with closing(sqlite3.connect(db_path.get())) as db:
+        return [(r[1], r[2].upper()) for r in db.execute(f'PRAGMA table_info({quoted(table)})')]
 
 
 # ---- running queries ----
@@ -173,9 +179,13 @@ def run(query: str, *, order: tuple[str, bool] | None = None, table: str | None 
         try:
             if returns_rows(query):
                 q = query if order is None else \
-                    f'SELECT * FROM ({query}) ORDER BY "{order[0]}" {"ASC" if order[1] else "DESC"}'
+                    f'SELECT * FROM ({query}) ORDER BY {quoted(order[0])} {"ASC" if order[1] else "DESC"}'
                 t1 = time.perf_counter()
+                before = db.total_changes
                 cur = db.execute(q)
+                if cur.description is None:  # WITH … INSERT, or a PRAGMA that only sets
+                    db.commit()
+                    return "changed", db.total_changes - before, 0.0
                 rows = to_arrow(cur)
                 return "rows", rows, (time.perf_counter() - t1) * 1e3
             before = db.total_changes
@@ -228,10 +238,10 @@ def show_table(name: str | None) -> None:
         return
     kind = dict(schema.peek()).get(name)
     if kind == "index":
-        sql.set(f"SELECT sql FROM sqlite_master WHERE name = '{name}';")
+        sql.set("SELECT sql FROM sqlite_master WHERE name = '" + name.replace("'", "''") + "';")
         run(sql.get())
         return
-    sql.set(f'SELECT * FROM "{name}";')
+    sql.set(f'SELECT * FROM {quoted(name)};')
     row_filter.set(fk.Filter())
     run(sql.get(), table=name)
 
@@ -251,7 +261,7 @@ def apply_filter() -> None:
     if table is None:
         return
     f = row_filter.get()
-    sql.set(f'SELECT * FROM "{table}"' + ("" if f.is_empty else f" WHERE {f.to_sql()}") + ";")
+    sql.set(f'SELECT * FROM {quoted(table)}' + ("" if f.is_empty else f" WHERE {f.to_sql()}") + ";")
     run(sql.get(), table=table)
 
 
@@ -351,7 +361,7 @@ def checks() -> None:
 
     def made(_) -> None:
         ms = (time.perf_counter() - t0) * 1e3
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db:
             n = db.execute("SELECT count(*) FROM orders").fetchone()[0]
         t.check("sample-db", n == ORDERS, f"{n:,} orders written in {ms / 1e3:.1f} s ({os.path.getsize(path) / 1e6:.0f} MB)")
         open_database(path)
@@ -392,7 +402,7 @@ def sort_million() -> None:
         cols = t.table_columns()
         i = cols.index("total")
         top, nxt = (float(t.table_row(r)[i].replace(",", "")) for r in (0, 1))
-        with sqlite3.connect(db_path.get()) as db:
+        with closing(sqlite3.connect(db_path.get())) as db:
             best = db.execute("SELECT max(total) FROM orders").fetchone()[0]
         t.check("sort-in-database", ok and top == best and top >= nxt and ran.order == ("total", False),
                 f"1,000,000 rows by total, descending, in SQL: {ms:.0f} ms; top {top} (max {best}), next {nxt}")
@@ -419,7 +429,7 @@ def aggregate() -> None:
     t.press("Run")
 
     def done(ok: bool) -> None:
-        with sqlite3.connect(db_path.get()) as db:
+        with closing(sqlite3.connect(db_path.get())) as db:
             want = db.execute(q).fetchall()
         rows = t.table_rows()
         t.check("aggregate", ok and rows == len(want) == 72 and t.table_row(0)[0] == want[0][0],

@@ -168,7 +168,7 @@ def save(habits: list[Habit], done: frozenset[tuple[int, int]]) -> str:
 
 def load(text: str) -> tuple[list[Habit], frozenset[tuple[int, int]]]:
     habits, done = [], set()
-    for line in text.splitlines():
+    for line in text.split("\n"):  # (splitlines would also end one at a name's U+2028)
         f = line.split("\t")
         try:
             if f[0] == "h" and len(f) == 6:
@@ -331,7 +331,7 @@ def today_view(tr: Tracker) -> fk.View:
         spacing=24,
     )).fill_width()
     return fk.scroll(fk.vstack(
-        fk.vstack(fk.text(long_date(dt.date.today()), font="large_title bold"),
+        fk.vstack(fk.text(lambda: long_date(date_of(tr.today.get())), font="large_title bold"),
                   fk.text("Today", font="title3", color="secondary"), spacing=2, align="start"),
         summary,
         fk.vstack(fk.for_each(lambda: tr.habits.get(), lambda h: habit_card(tr, h), key=lambda h: h.id), spacing=10).fill_width(),

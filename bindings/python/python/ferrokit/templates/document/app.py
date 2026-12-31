@@ -13,12 +13,13 @@ import ferrokit as fk
 
 def read(path: str) -> str:
     # An exception here (not UTF-8, say) refuses the file: no window opens.
-    with open(path, encoding="utf-8") as f:
+    # newline="": the file keeps its own line endings (Windows ones too).
+    with open(path, encoding="utf-8", newline="") as f:
         return f.read()
 
 
 def write(text: str, path: str) -> None:
-    with open(path, "w", encoding="utf-8") as f:
+    with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(text)
 
 

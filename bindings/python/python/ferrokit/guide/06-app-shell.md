@@ -156,11 +156,11 @@ write them, and the view for one; the document's content is a signal.
 import ferrokit as fk
 
 def read(path: str) -> str:
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8", newline="") as f:
         return f.read()
 
 def write(text: str, path: str) -> None:
-    with open(path, "w", encoding="utf-8") as f:
+    with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(text)
 
 def view(doc: fk.Document) -> fk.View:
