@@ -404,6 +404,37 @@ p = fk.show(pa.table({"n": list(range(1234))}), "Rows", process=True)
 print("EXIT", p.wait(60), flush=True)
 '''
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=90,
-                         env={**os.environ, "FERROKIT_SHOW_CHECK": "1"})
+                         env={**os.environ, "FERROKIT_SHOW_CHECK": "1", "TMPDIR": str(tmp_path)})
     assert "SHOWN 1234 1234" in out.stdout and "EXIT 0" in out.stdout, out.stdout + out.stderr
-    assert not [f for f in os.listdir(__import__("tempfile").gettempdir()) if f.startswith("ferrokit-show-")]
+    assert not list(tmp_path.glob("ferrokit-show-*"))
+
+
+def test_big_whole_numbers_show_every_digit():
+    r = run_app('''
+import pyarrow as pa
+big = 9007199254740993   # 2**53 + 1: no float holds it
+view = fk.table(pa.table({"id": pa.array([big, 1], pa.int64())}))
+''', '''
+done(row=testing.table_row(0))
+''')
+    assert "".join(c for c in r["row"][0] if c.isdigit()) == "9007199254740993"
+    assert r["failures"] == []
+
+
+def test_a_table_that_starts_without_columns_shows_what_comes():
+    r = run_app('''
+import pyarrow as pa
+result = fk.Signal(pa.table({}))
+view = fk.table(result.get)
+''', '''
+result.set(pa.table({"n": [1, 2, 3]}))
+def shown():
+    first = (testing.table_rows(), testing.table_columns())
+    result.set(pa.table({}))
+    result.set(pa.table({"a": ["x"], "b": ["y"]}))
+    fk.later(lambda: done(first=first, second=(testing.table_rows(), testing.table_columns())))
+fk.later(shown)
+''')
+    assert r["first"] == [3, ["n"]]
+    assert r["second"] == [1, ["a", "b"]]
+    assert r["failures"] == []

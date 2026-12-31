@@ -113,3 +113,22 @@ steps(run())
 ''', app_setup="app.documents(kind)")
     assert r["on_file"]["items"] == ["Rope", "Lamp", "Tent"] and r["edited"] is False
     assert r["failures"] == []
+
+
+def test_an_undoable_change_and_a_save_in_one_action_save_the_change():
+    r = run_app(SETUP.format(cell=False).replace("def stock(doc):", '''def undoable(doc):
+    c = doc.content.get()
+    fk.set_undoable("Add Item", doc.content, {**c, "items": c["items"] + ["Tent"]})
+    fk.save_document(doc.window)
+
+def stock(doc):''').replace('    return fk.vstack(\n', '    return fk.vstack(\n        fk.button("Undoable", lambda: undoable(doc)),\n'), '''
+def run():
+    w = fk.open_document(path)
+    yield
+    testing.click_button("Undoable", window=w)
+    yield
+    done(on_file=read(path), edited=fk.document_edited(w))
+steps(run())
+''', app_setup="app.documents(kind)")
+    assert r["on_file"]["items"] == ["Rope", "Lamp", "Tent"] and r["edited"] is False
+    assert r["failures"] == []

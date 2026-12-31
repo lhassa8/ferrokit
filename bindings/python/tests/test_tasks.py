@@ -244,3 +244,20 @@ step("the alert", lambda: testing.sheet_window(window=main) is not None and "Del
     assert r["stuck"] is None, f"waited too long for {r['stuck']} (the sheet's buttons: {r.get('buttons')})"
     assert r["got"] == {"alert": 0, "sheet": 42}
     assert r["cancelled"] and r["failures"] == []
+
+
+def test_a_stream_that_fails_by_touching_a_signal_says_so_and_isnt_done():
+    r = run_app('''
+s = fk.Signal(1)
+got, ended = [], []
+def items():
+    yield 1
+    s.set(2)      # a signal belongs to the main thread
+    yield 3
+view = fk.text("x")
+''', '''
+fk.stream(items(), got.append, on_done=lambda: ended.append(1))
+testing.wait_until(5, testing.failures, lambda ok: done(got=got, ended=ended))
+''')
+    assert r["got"] == [1] and r["ended"] == []
+    assert len(r["failures"]) == 1, r["failures"]

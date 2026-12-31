@@ -33,6 +33,7 @@ pub(crate) enum Data {
     Other(ArrayRef),
 }
 
+#[derive(Default)]
 pub(crate) struct Frame {
     pub(crate) schema: Vec<(String, DataType)>,
     pub(crate) cols: Vec<Data>,
@@ -53,7 +54,7 @@ pub(crate) fn frame(batch: &RecordBatch) -> PyResult<Frame> {
         let dt = col.data_type();
         cols.push(if dt.is_numeric() {
             let numbers = arrow_cast::cast(col, &DataType::Float64).map_err(err)?;
-            let past = |n: Option<f64>| n.is_some_and(|n| n.abs() > 9_007_199_254_740_992.0);
+            let past = |n: Option<f64>| n.is_some_and(|n| n.abs() >= 9_007_199_254_740_992.0);
             if matches!(dt, DataType::Int64 | DataType::UInt64) && numbers.as_primitive::<Float64Type>().iter().any(past) {
                 Data::Big(col.clone(), numbers)
             } else {
@@ -533,10 +534,16 @@ pub(crate) fn table(
         let effect = fk::Effect::new({
             let (source, live, specs, got) = (source.clone_ref(py), live.clone(), specs.clone(), got.clone());
             move || {
-                match live.borrow().as_ref() {
+                let now = live.borrow().as_ref().map(|(m, d)| (m.upgrade(), d.upgrade()));
+                match now {
                     None => *got.borrow_mut() = Some(source_frame(&source)),
-                    Some((m, d)) => {
-                        let (Some(m), Some(d)) = (m.upgrade(), d.upgrade()) else { return };
+                    // The table has gone.
+                    Some((None, _)) => {}
+                    Some((Some(m), d)) => {
+                        // The columns hold the data: a table that has had none
+                        // so far starts with its own.
+                        let d = d.unwrap_or_default();
+                        *live.borrow_mut() = Some((Rc::downgrade(&m), Rc::downgrade(&d)));
                         reload(&m, &d, &source, &specs);
                     }
                 };
