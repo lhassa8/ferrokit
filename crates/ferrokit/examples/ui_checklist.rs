@@ -3411,7 +3411,180 @@ fn preview_checks(events: Rc<RefCell<Vec<AppEvent>>>) {
             format!("moved to {moved:?}; reopened at {back:?}; outside a preview {:.0}×{:.0}", plain_size.width, plain_size.height),
         );
         let events = events.clone();
-        after_events(move || tabs_and_dock_checks(events.clone()));
+        review_checks(move || tabs_and_dock_checks(events));
+    });
+}
+
+/// What the review of 2026-12-31 fixed, and nothing else checks.
+fn review_checks(then: impl FnOnce() + 'static) {
+    use objc2_app_kit::{NSPopUpButton, NSButton, NSTextView};
+    let find = |w: &ferrokit::WindowRef| all_views(&w.ns().contentView().unwrap());
+
+    // A picker whose value is none of its options shows none of them.
+    let pick = Signal::new(9u8);
+    let w = open(Window::new("Review picker").size(240.0, 80.0).view(picker(&pick, vec![("One", 1u8), ("Two", 2)]).accessibility_label("Count")));
+    let popup = find(&w).into_iter().find_map(|v| v.downcast::<NSPopUpButton>().ok()).unwrap();
+    let none = popup.indexOfSelectedItem();
+    batch(|| pick.set(2));
+    let two = popup.indexOfSelectedItem();
+    batch(|| pick.set(7));
+    let again = popup.indexOfSelectedItem();
+    check("picker-no-match", (none, two, again) == (-1, 1, -1), format!("9 → {none}, 2 → {two}, 7 → {again} (-1, 1, -1)"));
+    ferrokit::close_window(&w);
+
+    // A button's and a menu item's actions close their own window: what they
+    // hold is there until they return.
+    struct Held(Rc<Cell<bool>>);
+    impl Drop for Held {
+        fn drop(&mut self) {
+            self.0.set(true);
+        }
+    }
+    let closing = |by_menu: bool| {
+        let (gone, seen) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(None)));
+        let window: Rc<RefCell<Option<ferrokit::WindowRef>>> = Rc::default();
+        let (held, g, s, w2) = (Held(gone.clone()), gone.clone(), seen.clone(), window.clone());
+        let act = move || {
+            let _still = &held;
+            let w = w2.borrow_mut().take();
+            if let Some(w) = w {
+                ferrokit::close_window(&w);
+                s.set(Some(g.get()));
+            }
+        };
+        let view = if by_menu {
+            ferrokit::AnyView::new(text("Closes").context_menu(vec![menu_item("Close", act)]))
+        } else {
+            ferrokit::AnyView::new(button("Close", act))
+        };
+        let w = open(Window::new("Review closing").size(200.0, 80.0).view(view));
+        *window.borrow_mut() = Some(w.clone());
+        let views = find(&w);
+        if by_menu {
+            let menu = views.iter().find_map(|v| v.menu()).unwrap();
+            drop(views);
+            menu.performActionForItemAtIndex(0);
+        } else {
+            let b = views.iter().find_map(|v| v.clone().downcast::<NSButton>().ok()).unwrap();
+            drop(views);
+            // SAFETY: a nil sender is allowed.
+            unsafe { b.performClick(None) };
+        }
+        seen.get()
+    };
+    let (by_button, by_menu) = (closing(false), closing(true));
+    check("action-closes-its-window", by_button == Some(false) && by_menu == Some(false), format!("freed while running: button {by_button:?}, menu item {by_menu:?} (Some(false))"));
+
+    // A menu inside a view with a menu keeps its place.
+    let w = open(Window::new("Review menus").size(240.0, 120.0).view(
+        vstack((text("Inner").context_menu(vec![menu_item("Inner's", || {})]), text("Beside"))).context_menu(vec![menu_item("Outer's", || {})]),
+    ));
+    let opens = |label: &str| {
+        let field = find(&w).into_iter().find(|v| v.downcast_ref::<NSTextField>().is_some_and(|f| f.stringValue().to_string() == label))?;
+        // SAFETY: superviews, on the main thread.
+        let menu = std::iter::successors(Some(field), |v| unsafe { v.superview() }).find_map(|v| v.menu())?;
+        Some(menu.itemAtIndex(0)?.title().to_string())
+    };
+    let titles = [opens("Inner").unwrap_or_default(), opens("Beside").unwrap_or_default()];
+    check("context-menu-nested", titles == ["Inner's", "Outer's"], format!("{titles:?}"));
+    ferrokit::close_window(&w);
+
+    // A hidden view that would fill its column leaves it no room in a grid.
+    let (hidden, typed) = (Signal::new(false), Signal::new(String::new()));
+    let w = open(Window::new("Review grid").size(500.0, 100.0).view(
+        grid(vec![(text("A"), text_field(&typed).hidden(move || hidden.get()), text("End"))]).padding(10.0),
+    ));
+    let end = || {
+        let f = find(&w).into_iter().find(|v| v.downcast_ref::<NSTextField>().is_some_and(|f| f.stringValue().to_string() == "End")).unwrap();
+        f.convertPoint_toView(objc2_foundation::NSPoint::new(0.0, 0.0), None).x
+    };
+    w.ns().layoutIfNeeded();
+    let wide = end();
+    batch(|| hidden.set(true));
+    w.ns().layoutIfNeeded();
+    let narrow = end();
+    check("grid-hidden-cell", wide > 200.0 && narrow < 100.0, format!("the last cell at {wide:.0}; {narrow:.0} with the field before it hidden"));
+    ferrokit::close_window(&w);
+
+    // An editor takes back the text it gave before, once the app has set
+    // another.
+    let (note, model) = (Signal::new("one".to_string()), TextModel::new("one"));
+    let w = open(Window::new("Review editor").size(300.0, 160.0).view(text_editor(&model).bind(&note)));
+    let tv = find(&w).into_iter().find_map(|v| v.downcast::<NSTextView>().ok()).unwrap();
+    // SAFETY: typing, as an input method does it, at the end.
+    unsafe { tv.insertText_replacementRange(&NSString::from_str("!"), objc2_foundation::NSRange::new(3, 0)) };
+    wait(150, move || {
+        let typed = note.get_untracked();
+        batch(|| note.set(String::new()));
+        wait(150, move || {
+            let cleared = model.text();
+            batch(|| note.set("one!".into()));
+            wait(150, move || {
+                let back = model.text();
+                check("editor-restored-value", typed == "one!" && cleared.is_empty() && back == "one!", format!("typed {typed:?}, cleared {cleared:?}, put back {back:?}"));
+                ferrokit::close_window(&w);
+                review_split(then);
+            });
+        });
+    });
+}
+
+/// A split view's pane collapses on a spring, and nothing fails.
+fn review_split(then: impl FnOnce() + 'static) {
+    let collapsed = Signal::new(false);
+    let w = open(Window::new("Review split").size(500.0, 200.0).view(split((text("Left"), text("Right"))).position(150.0).collapsible(0, &collapsed)));
+    let before = ferrokit::testing::failures().len();
+    ferrokit::animated_with(ferrokit::Animation::spring(0.3, 0.7), || collapsed.set(true));
+    wait(1200, move || {
+        let sv = all_views(&w.ns().contentView().unwrap()).into_iter().find_map(|v| v.downcast::<objc2_app_kit::NSSplitView>().ok()).unwrap();
+        let panes = sv.arrangedSubviews();
+        let gone = sv.isSubviewCollapsed(&panes.objectAtIndex(0));
+        let right = panes.objectAtIndex(1).frame().size.width;
+        let failed = ferrokit::testing::failures().len() - before;
+        check("split-spring", gone && right > 490.0 && failed == 0, format!("collapsed {gone}; the other pane {right:.0} wide of 500; {failed} failures"));
+        ferrokit::close_window(&w);
+        review_media(then);
+    });
+}
+
+/// A web view built again for its page shows it again; a PDF loaded again
+/// stays on its page.
+fn review_media(then: impl FnOnce() + 'static) {
+    let (page, show) = (ferrokit::WebPage::new(), Signal::new(true));
+    page.load_html("<title>Kept</title><p>still here</p>", None);
+    let (tick, at, count) = (Signal::new(0), Signal::new(0usize), Signal::new(0usize));
+    let data = ferrokit::pdf_data(vstack((0..120).map(|i| ferrokit::AnyView::new(text(format!("Line {i}")))).collect::<Vec<_>>()));
+    let p = page.clone();
+    let w = open(Window::new("Review media").size(500.0, 500.0).view(vstack((
+        dynamic(move || if show.get() { ferrokit::AnyView::new(ferrokit::web_view(&p)).id(1) } else { ferrokit::AnyView::new(text("none")).id(0) }),
+        ferrokit::pdf_view_data(move || {
+            tick.get();
+            data.clone()
+        })
+        .page(&at)
+        .page_count(&count),
+    ))));
+    let p = page.clone();
+    until(move || p.title() == "Kept" && !p.is_loading(), 5000, move || {
+        batch(|| {
+            show.set(false);
+            at.set(1);
+        });
+        wait(300, move || {
+            batch(|| {
+                show.set(true);
+                tick.set(1);
+            });
+            wait(1500, move || {
+                // (0 of 120 lines on one page would prove nothing.)
+                check("pdf-reload-keeps-page", count.get_untracked() > 1 && at.get_untracked() == 1, format!("page {} of {} after a reload (1, from 0)", at.get_untracked(), count.get_untracked()));
+                page.evaluate("document.body.innerText", move |r| {
+                    check("web-view-rebuilt", r.as_deref().is_ok_and(|t| t.trim() == "still here"), format!("{r:?}"));
+                    ferrokit::close_window(&w);
+                    then();
+                });
+            });
+        });
     });
 }
 

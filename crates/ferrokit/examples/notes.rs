@@ -247,7 +247,52 @@ mod self_checks {
         let sandboxed = std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some();
         let never = ferrokit::regain_access(&dir.join("never-chosen"));
         check("folder-access", kept && never != sandboxed, format!("sandboxed {sandboxed}: kept folder reached {kept}; a folder never kept reached {never}"));
-        close_checks(w1, a);
+        // The same file by another path is the same document.
+        let link = dir.join("link.txt");
+        let linked = std::os::unix::fs::symlink(&a, &link).is_ok();
+        let count = windows().len();
+        let same = open_document(&link).map(|w| w == w1).unwrap_or(false);
+        check("open-through-a-link", linked && same && windows().len() == count, format!("a link to a.txt brings its window: {same}; windows {count} → {}", windows().len()));
+        changed_outside_check(w1, a);
+    }
+
+    /// A file another app has changed isn't replaced without a question.
+    fn changed_outside_check(w1: WindowRef, a: PathBuf) {
+        w1.ns().makeKeyAndOrderFront(None);
+        std::fs::write(&a, "theirs, by another app").unwrap();
+        type_text(w1.ns(), " mine");
+        let save = || {
+            let app = NSApplication::sharedApplication(objc2::MainThreadMarker::new().unwrap());
+            let file = app.mainMenu().unwrap().itemWithTitle(&NSString::from_str("File")).unwrap().submenu().unwrap();
+            let item = (0..file.numberOfItems()).find(|i| file.itemAtIndex(*i).unwrap().title().to_string().starts_with("Save") && !file.itemAtIndex(*i).unwrap().title().to_string().starts_with("Save As"));
+            file.performActionForItemAtIndex(item.unwrap());
+        };
+        then(move || {
+            save();
+            then(move || {
+                let buttons = sheet_titles(w1.ns());
+                let cancelled = press(w1.ns(), "Cancel");
+                then(move || {
+                    let kept = read(&a) == "theirs, by another app" && document_edited(&w1);
+                    save();
+                    then(move || {
+                        let anyway = press(w1.ns(), "Save Anyway");
+                        then(move || {
+                            let ours = read(&a);
+                            check(
+                                "save-over-another-apps-change",
+                                buttons == ["Cancel", "Save Anyway"] && cancelled && kept && anyway && ours == "First draft, revised mine",
+                                format!("a sheet with {buttons:?}; Cancel leaves their file: {kept}; Save Anyway writes {ours:?}"),
+                            );
+                            // As the next checks expect it.
+                            std::fs::write(&a, "First draft, revised").unwrap();
+                            let _ = revert_document(&w1);
+                            then(move || close_checks(w1, a));
+                        });
+                    });
+                });
+            });
+        });
     }
 
     fn close_checks(w1: WindowRef, a: PathBuf) {
