@@ -95,6 +95,7 @@ mod models;
 mod outline;
 mod platform;
 mod popover;
+mod preview;
 mod resource;
 mod signal;
 mod store;
@@ -1369,6 +1370,9 @@ impl App {
                     f();
                 }
             });
+        }
+        if preview_mode() {
+            later(preview::started);
         }
         if let Some(f) = self.crash_reports {
             // The last run's reports, once the windows are up.

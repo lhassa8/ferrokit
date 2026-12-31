@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Added: `cargo ferrokit preview` keeps your place.** When a save restarts the app, signals made as it starts keep their values if they hold text, numbers or yes-or-no, also in an `Option` or a `Vec`: the text you typed, the tab you were on, the row you chose. A signal whose line you changed starts with its new value, and signals of your own types start afresh. Nothing to add to the app. `--fresh`, or quitting the app and saving, starts everything afresh. It needs this version of both Ferrokit and `cargo ferrokit`; a sandboxed app starts afresh as before.
+
 ## 0.17.4 (2026-12-26): typing that isn't lost
 
 Three fixes, no API changes. Update with `cargo update -p ferrokit`; worth doing for any document app with editable tables, or fields with `on_commit`.

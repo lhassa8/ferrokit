@@ -21,8 +21,15 @@ cd my-app && cargo ferrokit run
 While you work on it, `cargo ferrokit preview` runs it the same way and
 then rebuilds and restarts it every time you save a file: its windows
 open where you left them, the app doesn't take the focus from your
-editor, and a build that fails leaves the running app as it was. Values
-kept with `stored` survive the restart; other state starts afresh.
+editor, and a build that fails leaves the running app as it was.
+
+What you were doing survives the restart too: signals made as the app
+starts keep their values if they hold text, numbers or yes-or-no, also in
+an `Option` or a `Vec`. A signal starts with its own value again when you
+change the line that makes it, and so do signals of your own types and
+those of a sheet or window opened later. To start everything afresh, quit
+the app and save, or run `cargo ferrokit preview --fresh`. (A sandboxed app
+always starts afresh, except for what `stored` keeps.)
 
 ```bash
 cargo ferrokit preview

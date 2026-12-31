@@ -157,7 +157,7 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 
 `pub struct Signal<T>`: Mutable state: a `Copy` handle (closures capture it as is). It belongs to the owner current when it was made (see the module docs) and is freed with it; afterwards reading it panics and setting it does nothing.
 
-- `pub fn new(value: T) -> Self`: A signal holding `value`, owned by the current owner (if any).
+- `pub fn new(mut value: T) -> Self`: A signal holding `value`, owned by the current owner (if any).
 - `pub fn is_alive(&self) -> bool`: Whether the signal still exists (its owner hasn't been dropped).
 - `pub fn try_get(&self) -> Option<T> where T: Clone`: A copy of the value, subscribing the running effect; `None` once the signal was freed.
 - `pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R`: Reads the value through `f`, subscribing the running effect.

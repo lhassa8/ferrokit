@@ -3,9 +3,11 @@
 //! `[package.metadata.ferrokit]` (see the template `cargo ferrokit new`
 //! writes).
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const USAGE: &str = "\
@@ -21,11 +23,13 @@ USAGE:
         Builds, bundles (so the app has its name, icon and identity) and runs
         it, with its output in the terminal.
 
-    cargo ferrokit preview [--release] [--bin <name>] [-- <args>…]
+    cargo ferrokit preview [--fresh] [--release] [--bin <name>] [-- <args>…]
         Runs the app like `run`, then rebuilds and restarts it each time you
-        save a file in the package. Windows open where you left them and the
-        app doesn't take the focus from your editor; a build that fails
-        leaves the running app as it was. ⌃C stops.
+        save a file in the package. Windows open where you left them, signals
+        that hold text, numbers or yes-or-no keep their values (--fresh:
+        they start afresh), and the app doesn't take the focus from your
+        editor; a build that fails leaves the running app as it was. Quit the
+        app and save to start it afresh once. ⌃C stops.
 
     cargo ferrokit bundle [--debug] [--bin <name>] [--universal] [--sign <identity>]
                           [--zip] [--out <dir>]
@@ -344,6 +348,8 @@ struct Project {
     package: String,
     version: String,
     dir: PathBuf,
+    /// The workspace's folder: file names in compiled code start there.
+    root: PathBuf,
     target_dir: PathBuf,
     bin: String,
     /// The binary's `required-features` (`a,b`), turned on for every build.
@@ -655,6 +661,7 @@ impl Project {
             strings,
             url_schemes,
             version: package["version"].as_str().unwrap_or("0.1.0").to_string(),
+            root: PathBuf::from(meta["workspace_root"].as_str().unwrap_or_default()),
             target_dir: PathBuf::from(meta["target_directory"].as_str().unwrap_or("target")),
             display,
             id,
@@ -1879,14 +1886,25 @@ fn run(args: &[String]) -> Result<()> {
 // ---- preview ----
 
 fn preview(args: &[String]) -> Result<()> {
-    let a = Args::parse(args, &["--bin"], &["--release"])?;
+    let a = Args::parse(args, &["--bin"], &["--fresh", "--release"])?;
     let project = Project::load(a.value("--bin"))?;
     let options = BundleOptions { release: a.flag("--release"), universal: false, sign: "-".into(), out: None, store: None };
+    let state = if a.flag("--fresh") {
+        None
+    } else {
+        PreviewState::new().map_err(|e| eprintln!("signals will start afresh at each restart: {e}")).ok()
+    };
     // FERROKIT_PREVIEW: windows keep their frames across restarts, and the
     // app doesn't take the focus at launch.
     let launch = |app: &Path| {
-        Command::new(app.join("Contents/MacOS").join(&project.bin)).args(&a.rest).env("FERROKIT_PREVIEW", "1").spawn().map_err(|e| e.to_string())
+        let mut c = Command::new(app.join("Contents/MacOS").join(&project.bin));
+        c.args(&a.rest).env("FERROKIT_PREVIEW", "1");
+        if let Some(state) = &state {
+            c.env("FERROKIT_PREVIEW_STATE", &state.path).env("FERROKIT_PREVIEW_ROOT", &project.root).env("FERROKIT_PREVIEW_PACKAGE", &project.dir);
+        }
+        c.spawn().map_err(|e| e.to_string())
     };
+    let mut told = false;
     let mut child = Some(launch(&bundle(&project, &options)?)?);
     step(&format!("Previewing {} (pid {}): save a file to rebuild and restart it; ⌃C stops", project.display, child.as_ref().map_or(0, |c| c.id())));
     let mut seen = sources(&project);
@@ -1897,6 +1915,9 @@ fn preview(args: &[String]) -> Result<()> {
         {
             eprintln!("{} quit ({status}); save a file to start it again", project.display);
             child = None;
+            if let Some(state) = &state {
+                state.forget();
+            }
         }
         if sources(&project) == seen {
             continue;
@@ -1917,6 +1938,12 @@ fn preview(args: &[String]) -> Result<()> {
             Err(e) => eprintln!("\x1b[31mbuild failed\x1b[0m: {e}\n{} keeps running; fix it and save again", project.display),
             Ok(app) => {
                 if let Some(mut old) = child.take() {
+                    if let Some(state) = &state
+                        && !state.ask()
+                        && !std::mem::replace(&mut told, true)
+                    {
+                        eprintln!("{} didn't say what its signals hold, so they start afresh (it's busy, sandboxed, or built with a ferrokit before 0.18)", project.display);
+                    }
                     let _ = old.kill();
                     let _ = old.wait();
                 }
@@ -1929,6 +1956,59 @@ fn preview(args: &[String]) -> Result<()> {
                 }
             }
         }
+    }
+}
+
+/// What a previewed app's signals hold, taken from it before it's replaced and
+/// given to the next run, through a socket. (`ferrokit`'s `preview.rs` is
+/// the other side.)
+struct PreviewState {
+    path: PathBuf,
+    /// For the next run, as the last one wrote it.
+    values: Arc<Mutex<Vec<u8>>>,
+    /// The running app, once it has asked for them.
+    app: Arc<Mutex<Option<UnixStream>>>,
+}
+
+impl PreviewState {
+    fn new() -> std::io::Result<PreviewState> {
+        let path = std::env::temp_dir().join(format!("ferrokit-preview-{}.sock", std::process::id()));
+        // (Left by an older process with the same number.)
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path)?;
+        let state = PreviewState { path, values: Arc::default(), app: Arc::default() };
+        let (values, app) = (state.values.clone(), state.app.clone());
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let values = values.lock().unwrap().clone();
+                if stream.write_all(&(values.len() as u32).to_le_bytes()).and_then(|()| stream.write_all(&values)).is_ok() {
+                    *app.lock().unwrap() = Some(stream);
+                }
+            }
+        });
+        Ok(state)
+    }
+
+    /// Asks the running app for its values. False if it didn't answer.
+    fn ask(&self) -> bool {
+        let answer = self.app.lock().unwrap().take().and_then(|mut app| {
+            // (Its main thread answers: a busy one isn't waited for long.)
+            app.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+            app.write_all(&[1]).ok()?;
+            let mut length = [0; 4];
+            app.read_exact(&mut length).ok()?;
+            let mut values = vec![0; u32::from_le_bytes(length) as usize];
+            app.read_exact(&mut values).ok()?;
+            Some(values)
+        });
+        let answered = answer.is_some();
+        *self.values.lock().unwrap() = answer.unwrap_or_default();
+        answered
+    }
+
+    fn forget(&self) {
+        self.values.lock().unwrap().clear();
+        *self.app.lock().unwrap() = None;
     }
 }
 
@@ -2360,6 +2440,7 @@ mod tests {
         package: "notes".into(),
         version: "1.2.0".into(),
         dir: PathBuf::new(),
+        root: PathBuf::new(),
         target_dir: PathBuf::new(),
         bin: "notes".into(),
         features: None,

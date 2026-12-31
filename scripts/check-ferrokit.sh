@@ -298,6 +298,67 @@ else
   tail -30 "$dir/preview.log"
   failed=$((failed + 1))
 fi
+# What its signals hold comes back after a save: also when lines moved, not
+# when the signal's own line was changed, and not after the app quit. (An app
+# without windows; it says what it starts with, then changes it.)
+cargo ferrokit new e2e-state --ferrokit-path "$root/crates/ferrokit" >/dev/null
+cat >e2e-state/src/main.rs <<'RS'
+use ferrokit::*;
+
+fn main() {
+    let name = Signal::new(String::new());
+    let chosen = Signal::new(None::<usize>);
+    let sizes = [1, 2].map(|_| Signal::new(1.5));
+    let width = Signal::new(100);
+    App::new("State")
+        .menu_bar_only()
+        .on_launch(move || {
+            eprintln!("starts with {:?} {:?} {:?} {}", name.get_untracked(), chosen.get_untracked(), sizes.map(|s| s.get_untracked()), width.get_untracked());
+            name.set("a: \"b\"\nü".into());
+            chosen.set(Some(3));
+            sizes[1].set(0.1 + 0.2);
+            width.set(250);
+        })
+        .run();
+}
+RS
+(cd e2e-state && exec cargo ferrokit preview) >"$dir/state.log" 2>&1 &
+stater=$!
+# Waits for line number $1 of what it starts with, and prints it.
+starts() {
+  n=0
+  while [ "$n" -lt 180 ]; do
+    line=$(grep '^starts with' "$dir/state.log" | sed -n "$1p")
+    [ -n "$line" ] && { printf '%s\n' "${line#starts with }"; return 0; }
+    sleep 1
+    n=$((n + 1))
+  done
+  return 1
+}
+run1=$(starts 1) || run1=
+sleep 1
+sed 's/^fn main/\/\/ Lines moved.\n\nfn main/' e2e-state/src/main.rs >"$dir/state.rs" && cp "$dir/state.rs" e2e-state/src/main.rs
+run2=$(starts 2) || run2=
+sleep 1
+sed 's/Signal::new(100)/Signal::new(120)/' e2e-state/src/main.rs >"$dir/state.rs" && cp "$dir/state.rs" e2e-state/src/main.rs
+run3=$(starts 3) || run3=
+sleep 1
+kill "$(sed -n 's/.*(pid \([0-9]*\)).*/\1/p' "$dir/state.log" | tail -1)" 2>/dev/null || true
+sleep 1
+printf '\n// saved again\n' >>e2e-state/src/main.rs
+run4=$(starts 4) || run4=
+last=$(sed -n 's/.*(pid \([0-9]*\)).*/\1/p' "$dir/state.log" | tail -1)
+kill "$stater" "$last" 2>/dev/null || true
+if [ "$run1" = '"" None [1.5, 1.5] 100' ] \
+    && [ "$run2" = '"a: \"b\"\nü" Some(3) [1.5, 0.30000000000000004] 250' ] \
+    && [ "$run3" = '"a: \"b\"\nü" Some(3) [1.5, 0.30000000000000004] 120' ] \
+    && [ "$run4" = '"" None [1.5, 1.5] 120' ]; then
+  echo "[check] preview-keeps-state PASS signals keep their values as lines move, one with a new first value takes that, and after quitting all start afresh"
+else
+  echo "[check] preview-keeps-state FAIL started with: $run1 | $run2 | $run3 | $run4"
+  tail -30 "$dir/state.log"
+  failed=$((failed + 1))
+fi
 # A failing app: multi-word check names are counted, and a panic that stops
 # the checks ends the run in seconds, not at the timeout.
 cargo ferrokit new e2e-fails --ferrokit-path "$root/crates/ferrokit" >/dev/null

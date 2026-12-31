@@ -21,7 +21,7 @@ The Python package is alpha (`pip install --pre ferrokit`, 0.1.0a10): `fk.show(d
 
 ## Next
 
-- **Preview that keeps state:** `cargo ferrokit preview` restarts the app today, keeping its windows and `stored` values; keeping the rest of its state across a rebuild is next.
+- **Preview that keeps more state:** `cargo ferrokit preview` keeps windows, `stored` values and, from the next release, signals that hold text, numbers or yes-or-no. An app's own types are next.
 - More of AppKit wrapped as apps need it (tell us which), and fewer places where an app has to reach for `objc2` directly.
 
 What people build decides the order: "What I'm building" issues weigh most.

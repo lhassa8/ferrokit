@@ -413,7 +413,26 @@ impl<T: fmt::Debug + 'static> fmt::Debug for Signal<T> {
 
 impl<T: 'static> Signal<T> {
     /// A signal holding `value`, owned by the current owner (if any).
-    pub fn new(value: T) -> Self {
+    ///
+    /// Under `cargo ferrokit preview`, text, numbers and yes-or-no values
+    /// (also in an `Option` or a `Vec`) are what they were before the app was
+    /// rebuilt, in signals made as the app starts whose line you didn't
+    /// change.
+    #[track_caller]
+    pub fn new(mut value: T) -> Self {
+        let making = if crate::preview_mode() { crate::preview::making(&mut value, std::panic::Location::caller()) } else { None };
+        let signal = Signal::made(value);
+        if let Some(making) = making {
+            making.made(move |read: &mut dyn FnMut(&T)| {
+                if let Some(inner) = signal.try_inner() {
+                    read(&inner.value.borrow());
+                }
+            });
+        }
+        signal
+    }
+
+    fn made(value: T) -> Self {
         let inner: Rc<dyn Any> = Rc::new(SignalInner { value: RefCell::new(value), subs: RefCell::new(Vec::new()), sweep_at: Cell::new(SWEEP_MIN) });
         let (index, generation) = ARENA.with_borrow_mut(|a| a.insert(inner));
         OWNER.with_borrow(|o| {
