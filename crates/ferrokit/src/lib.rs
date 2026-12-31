@@ -1813,7 +1813,9 @@ impl Reporter {
         let (id, shared) = (self.id, self.latest.clone());
         Native::on_main(Box::new(move || {
             let (latest, pending) = &*shared;
-            pending.store(false, Ordering::Release);
+            // (A swap, so a fraction stored by a report that found this
+            // pending is seen here.)
+            pending.swap(false, Ordering::AcqRel);
             let value = f64::from_bits(latest.load(Ordering::Relaxed));
             if let Some(signal) = PROGRESS.with_borrow(|p| p.get(&id).copied()) {
                 batch(|| signal.set_if_changed(Some(value)));

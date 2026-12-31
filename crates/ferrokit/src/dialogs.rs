@@ -462,7 +462,13 @@ fn open_panel_parts(options: OpenOptions, on_done: impl FnOnce(Option<Vec<PathBu
 /// cancelled. Nothing is written: saving is the app's job.
 pub fn save_panel(window: &crate::WindowRef, name: &str, directory: Option<&std::path::Path>, on_done: impl FnOnce(Option<PathBuf>) + 'static) {
     let window = window.ns();
-    show_save_panel(window, name, directory, on_done);
+    show_save_panel(window, name, directory, &[], on_done);
+}
+
+/// [`save_panel`] for a file with one of `extensions`: a name typed without
+/// one gets the first, and another is asked about.
+pub(crate) fn save_panel_for(window: &NSWindow, name: &str, directory: Option<&std::path::Path>, extensions: &[String], on_done: impl FnOnce(Option<PathBuf>) + 'static) {
+    show_save_panel(window, name, directory, extensions, on_done);
 }
 
 /// Shows the Save panel as a sheet on `window`, and returns a future for the
@@ -488,7 +494,7 @@ pub fn save_panel_async(window: &crate::WindowRef, name: &str, directory: Option
     let window = window.ns();
     let cell: Pending<Option<PathBuf>> = std::rc::Rc::default();
     let c = cell.clone();
-    let panel = show_save_panel(window, name, directory, move |path| {
+    let panel = show_save_panel(window, name, directory, &[], move |path| {
         if let Some(r) = c.borrow_mut().take() {
             r.send(path);
         }
@@ -499,8 +505,12 @@ pub fn save_panel_async(window: &crate::WindowRef, name: &str, directory: Option
     answer
 }
 
-fn show_save_panel(window: &NSWindow, name: &str, directory: Option<&std::path::Path>, on_done: impl FnOnce(Option<PathBuf>) + 'static) -> Retained<NSSavePanel> {
+fn show_save_panel(window: &NSWindow, name: &str, directory: Option<&std::path::Path>, extensions: &[String], on_done: impl FnOnce(Option<PathBuf>) + 'static) -> Retained<NSSavePanel> {
     let panel = NSSavePanel::savePanel(mtm());
+    if let Some(types) = content_types(extensions) {
+        panel.setAllowedContentTypes(&types);
+        panel.setAllowsOtherFileTypes(true);
+    }
     panel.setNameFieldStringValue(&NSString::from_str(name));
     if let Some(dir) = directory {
         let url = NSURL::fileURLWithPath(&NSString::from_str(&dir.to_string_lossy()));

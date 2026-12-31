@@ -45,6 +45,10 @@
 "Don't Save" = "Nicht sichern";
 "The document “{name}” couldn't be opened." = "Das Dokument „{name}“ konnte nicht geöffnet werden.";
 "The document “{name}” couldn't be saved." = "Das Dokument „{name}“ konnte nicht gesichert werden.";
+"The document couldn't be reverted." = "Das Dokument konnte nicht zurückgesetzt werden.";
+"The file “{name}” has been changed by another app." = "Die Datei „{name}“ wurde von einer anderen App geändert.";
+"If you save, your version replaces those changes." = "Wenn du sicherst, ersetzt deine Version diese Änderungen.";
+"Save Anyway" = "Trotzdem sichern";
 "Revert to the saved version of “{name}”?" = "Zur gesicherten Version von „{name}“ zurückkehren?";
 "Your current changes will be lost." = "Deine aktuellen Änderungen gehen verloren.";
 "Do you want to save the changes made to the document “{name}”?" = "Möchtest du die Änderungen am Dokument „{name}“ sichern?";
@@ -63,3 +67,7 @@
 /* Shortcuts actions (intents) */
 "The app didn't answer." = "Die App hat nicht geantwortet.";
 "The app can't do this action." = "Diese Aktion kann die App nicht ausführen.";
+
+/* The Share button */
+"Share" = "Teilen";
+"Share…" = "Teilen …";

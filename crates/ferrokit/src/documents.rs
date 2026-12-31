@@ -22,7 +22,7 @@ use objc2_foundation::{NSString, NSURL, NSUserDefaults};
 
 use crate::l10n::{t, t_with};
 use crate::chrome::{MenuItem, Modifier, ToolbarItem, dynamic_submenu, menu_item, menu_separator};
-use crate::dialogs::{Alert, OpenOptions, alert, open_panel, save_panel};
+use crate::dialogs::{Alert, OpenOptions, alert, open_panel, save_panel_for};
 use crate::signal::Owner;
 use crate::signal::{Effect, Signal, batch, untrack};
 use crate::view::{AnyView, View};
@@ -153,6 +153,8 @@ struct DocInner<T: 'static> {
     edited: Signal<bool>,
     /// The content as last read or saved.
     saved: RefCell<T>,
+    /// The file as it was when last read or saved.
+    seen: Cell<Option<Stamp>>,
     /// "Untitled", "Untitled 2"… for a document not yet saved.
     untitled: u32,
     kind: Rc<DocumentType<T>>,
@@ -202,6 +204,14 @@ impl<T: Clone + PartialEq + 'static> Document<T> {
     }
 }
 
+/// When a file was last changed, and its size.
+type Stamp = (std::time::SystemTime, u64);
+
+fn stamp(path: &Path) -> Option<Stamp> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
 /// What the File menu and the close and quit flows need from a document of
 /// any type.
 trait AnyDoc {
@@ -210,11 +220,15 @@ trait AnyDoc {
     fn edited(&self) -> bool;
     fn writable(&self) -> bool;
     fn title(&self) -> String;
-    fn extension(&self) -> String;
+    fn extensions(&self) -> Vec<String>;
     fn save_to(&self, path: &Path) -> std::io::Result<()>;
     fn revert(&self) -> std::io::Result<()>;
     fn closing(&self) -> &Cell<bool>;
-    fn keep_related(&self, related: Option<crate::RelatedFiles>);
+    /// The document was just read from its file, as it was at `seen`.
+    fn opened(&self, related: Option<crate::RelatedFiles>, seen: Option<Stamp>);
+    /// Whether another app has changed the file since the document read or
+    /// saved it, so saving would throw that away.
+    fn changed_outside(&self) -> bool;
 }
 
 impl<T: Clone + PartialEq + 'static> AnyDoc for Document<T> {
@@ -234,14 +248,15 @@ impl<T: Clone + PartialEq + 'static> AnyDoc for Document<T> {
     fn title(&self) -> String {
         untrack(|| Document::title(self))
     }
-    fn extension(&self) -> String {
-        self.0.kind.extensions.first().cloned().unwrap_or_default()
+    fn extensions(&self) -> Vec<String> {
+        self.0.kind.extensions.clone()
     }
     fn save_to(&self, path: &Path) -> std::io::Result<()> {
         let write = self.0.kind.write.as_ref().ok_or_else(|| std::io::Error::other("this kind of document can't be saved"))?;
         let content = self.0.content.get_untracked();
         let related = self.0.kind.claim(path);
         let kept = if self.0.kind.atomic { replacing(path, |to| write(&content, to))? } else { write(&content, path)? };
+        self.0.seen.set(stamp(path));
         if related.is_some() {
             *self.0.related.borrow_mut() = related;
         }
@@ -259,7 +274,9 @@ impl<T: Clone + PartialEq + 'static> AnyDoc for Document<T> {
         let (Some(path), Some(read)) = (self.path(), self.0.kind.read.as_ref()) else {
             return Err(std::io::Error::other("the document has no file to revert to"));
         };
+        let seen = stamp(&path);
         let content = read(&path)?;
+        self.0.seen.set(seen);
         *self.0.saved.borrow_mut() = content.clone();
         batch(|| {
             self.0.content.set(content);
@@ -270,8 +287,19 @@ impl<T: Clone + PartialEq + 'static> AnyDoc for Document<T> {
     fn closing(&self) -> &Cell<bool> {
         &self.0.closing
     }
-    fn keep_related(&self, related: Option<crate::RelatedFiles>) {
+    fn opened(&self, related: Option<crate::RelatedFiles>, seen: Option<Stamp>) {
         *self.0.related.borrow_mut() = related;
+        self.0.seen.set(seen);
+    }
+    fn changed_outside(&self) -> bool {
+        // (A type that changes its file in place shares it with others by
+        // design: a database, whose engine keeps their changes.)
+        let (Some(path), Some(seen), true) = (self.path(), self.0.seen.get(), self.0.kind.atomic) else { return false };
+        if stamp(&path).is_none_or(|now| now == seen) {
+            return false;
+        }
+        // Touched, or synced, with the same content: nothing to lose.
+        !self.0.kind.read.as_ref().and_then(|read| read(&path).ok()).is_some_and(|c| c == *self.0.saved.borrow())
     }
 }
 
@@ -300,11 +328,12 @@ impl<T: Clone + PartialEq + 'static> Opener for Rc<DocumentType<T>> {
     fn open(&self, path: &Path) -> std::io::Result<Retained<NSWindow>> {
         let read = self.read.as_ref().ok_or_else(|| std::io::Error::other("this app can't open files"))?;
         let related = self.claim(path);
+        let seen = stamp(path);
         let content = read(path)?;
         note_recent(path);
         let window = show(self.clone(), content, Some(path.to_path_buf()), 0);
         if let Some(doc) = document_of(&window) {
-            doc.keep_related(related);
+            doc.opened(related, seen);
         }
         Ok(window)
     }
@@ -336,6 +365,7 @@ fn show<T: Clone + PartialEq + 'static>(kind: Rc<DocumentType<T>>, content: T, p
         content: content_signal,
         edited: edited_signal,
         path,
+        seen: Cell::new(None),
         untitled,
         kind: kind.clone(),
         window: RefCell::new(Weak::default()),
@@ -410,7 +440,11 @@ fn document_of(window: &NSWindow) -> Option<Rc<dyn AnyDoc>> {
 /// such place, `write` gets `path` itself.
 fn replacing<R>(path: &Path, write: impl FnOnce(&Path) -> std::io::Result<R>) -> std::io::Result<R> {
     use objc2_foundation::{NSFileManager, NSFileManagerItemReplacementOptions, NSSearchPathDirectory, NSSearchPathDomainMask};
-    let Some(name) = path.file_name().filter(|_| path.exists()) else { return write(path) };
+    // Through a link, to the file it leads to: that's what is replaced (the
+    // system won't replace a link, and the link should stay one).
+    let Ok(real) = path.canonicalize() else { return write(path) };
+    let path = real.as_path();
+    let Some(name) = path.file_name() else { return write(path) };
     let files = NSFileManager::defaultManager();
     let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
     let folder = files.URLForDirectory_inDomain_appropriateForURL_create_error(NSSearchPathDirectory::ItemReplacementDirectory, NSSearchPathDomainMask::UserDomainMask, Some(&url), true);
@@ -453,7 +487,13 @@ fn current() -> Option<Rc<dyn AnyDoc>> {
 
 /// Drops a closed window's document (called from window teardown).
 pub(crate) fn forget(window: &NSWindow) {
-    DOCS.with_borrow_mut(|docs| docs.retain(|d| d.window().is_some_and(|w| !std::ptr::eq(&*w, window))));
+    let gone: Vec<Rc<dyn AnyDoc>> = DOCS.with_borrow_mut(|docs| {
+        let (stay, gone) = std::mem::take(docs).into_iter().partition(|d: &Rc<dyn AnyDoc>| d.window().is_some_and(|w| !std::ptr::eq(&*w, window)));
+        *docs = stay;
+        gone
+    });
+    // (Outside the list: dropping the content can run the app's code.)
+    drop(gone);
 }
 
 /// The name a document's window frame is remembered under.
@@ -563,7 +603,11 @@ pub fn open_document(path: &Path) -> std::io::Result<crate::WindowRef> {
 }
 
 pub(crate) fn open_document_ns(path: &Path) -> std::io::Result<Retained<NSWindow>> {
-    let open = DOCS.with_borrow(|docs| docs.iter().find(|d| d.path().as_deref() == Some(path)).and_then(|d| d.window()));
+    // The same file by another path (a link, `/tmp` for `/private/tmp`) is
+    // the same document: two windows would save over each other.
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let wanted = real(path);
+    let open = DOCS.with_borrow(|docs| docs.iter().find(|d| d.path().is_some_and(|p| p == path || real(&p) == wanted)).and_then(|d| d.window()));
     if let Some(w) = open {
         w.makeKeyAndOrderFront(None);
         note_recent(path);
@@ -824,6 +868,9 @@ fn report(window: Option<&NSWindow>, title: &str, message: &str) {
 /// when it's saved, closed or the app quits. The field then has the keyboard
 /// again, its selection kept (after a cell's edit, the table has it).
 fn finish_edits(window: Option<&NSWindow>) {
+    // What was typed in an editor just now, too, before anything looks at
+    // whether the document has changed.
+    crate::models::flush();
     let editor = |w: &NSWindow| w.firstResponder().and_then(|r| r.downcast::<objc2_app_kit::NSTextView>().ok()).filter(|e| e.isFieldEditor());
     let Some((window, typing)) = window.and_then(|w| Some((w, editor(w)?))) else { return };
     let selection = typing.selectedRange();
@@ -851,13 +898,24 @@ fn finish_edits(window: Option<&NSWindow>) {
 /// Saves `doc`: to its file, or through the Save panel if it has none.
 /// `done(true)` once saved.
 fn save_flow(doc: Rc<dyn AnyDoc>, done: impl FnOnce(bool) + 'static) {
-    match doc.path() {
-        Some(path) => {
-            let ok = doc.save_to(&path).map_err(|e| report(doc.window().as_deref(), &t_with("The document “{name}” couldn't be saved.", &[("name", &doc.title())]), &e.to_string()));
-            done(ok.is_ok());
+    let Some(path) = doc.path() else { return save_as_flow(doc, done) };
+    match doc.window().filter(|_| doc.changed_outside()) {
+        None => done(save_reporting(&doc, &path)),
+        Some(window) => {
+            let question = Alert::new(&t_with("The file “{name}” has been changed by another app.", &[("name", &doc.title())]), &t("If you save, your version replaces those changes."))
+                .button(&t("Save Anyway"))
+                .button(&t("Cancel"))
+                .warning();
+            alert(&crate::WindowRef::from_ns(&window), question, move |i| done(i == 0 && save_reporting(&doc, &path)));
         }
-        None => save_as_flow(doc, done),
     }
+}
+
+/// Saves `doc` to `path`, telling the user if it can't be. Whether it was.
+fn save_reporting(doc: &Rc<dyn AnyDoc>, path: &Path) -> bool {
+    doc.save_to(path)
+        .map_err(|e| report(doc.window().as_deref(), &t_with("The document “{name}” couldn't be saved.", &[("name", &doc.title())]), &e.to_string()))
+        .is_ok()
 }
 
 /// Saves `doc` to a file chosen in the Save panel.
@@ -865,16 +923,15 @@ fn save_as_flow(doc: Rc<dyn AnyDoc>, done: impl FnOnce(bool) + 'static) {
     let Some(window) = doc.window() else { return done(false) };
     let name = match doc.path() {
         Some(p) => p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-        None => format!("{}.{}", doc.title(), doc.extension()),
+        None => match doc.extensions().first() {
+            Some(e) => format!("{}.{e}", doc.title()),
+            None => doc.title(),
+        },
     };
     let dir = doc.path().and_then(|p| p.parent().map(Path::to_path_buf));
-    save_panel(&crate::WindowRef::from_ns(&window), &name, dir.as_deref(), move |path| match path {
-        Some(path) => {
-            let ok = doc.save_to(&path).map_err(|e| report(doc.window().as_deref(), &t_with("The document “{name}” couldn't be saved.", &[("name", &doc.title())]), &e.to_string()));
-            done(ok.is_ok());
-        }
-        None => done(false),
-    });
+    // (Of the document's type: a name typed without an extension gets it,
+    // or Open… wouldn't offer the file again.)
+    save_panel_for(&window, &name, dir.as_deref(), &doc.extensions(), move |path| done(path.is_some_and(|p| save_reporting(&doc, &p))));
 }
 
 fn confirm_revert() {
@@ -888,7 +945,7 @@ fn confirm_revert() {
         if i == 0
             && let Err(e) = doc.revert()
         {
-            report(doc.window().as_deref(), "The document couldn't be reverted.", &e.to_string());
+            report(doc.window().as_deref(), &t("The document couldn't be reverted."), &e.to_string());
         }
     });
 }
@@ -1094,4 +1151,25 @@ pub(crate) fn install_delegate() {
     NSApplication::sharedApplication(mtm).setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     // Weak in AppKit: kept here.
     DELEGATE.with_borrow_mut(|d| *d = Some(delegate));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::replacing;
+
+    #[test]
+    fn a_file_reached_through_a_link_is_replaced_and_the_link_stays() {
+        let dir = std::env::temp_dir().join(format!("ferrokit-replacing-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (real, link) = (dir.join("real.txt"), dir.join("link.txt"));
+        std::fs::write(&real, "old").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        replacing(&link, |to| std::fs::write(to, "new")).unwrap();
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "new");
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        // A write that fails leaves the file whole.
+        assert!(replacing(&link, |to| std::fs::write(to, "ha").and(Err::<(), _>(std::io::Error::other("no room")))).is_err());
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "new");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

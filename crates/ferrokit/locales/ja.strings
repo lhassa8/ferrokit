@@ -45,6 +45,10 @@
 "Don't Save" = "保存しない";
 "The document “{name}” couldn't be opened." = "書類“{name}”を開けませんでした。";
 "The document “{name}” couldn't be saved." = "書類“{name}”を保存できませんでした。";
+"The document couldn't be reverted." = "書類を元に戻せませんでした。";
+"The file “{name}” has been changed by another app." = "ファイル“{name}”はほかのアプリによって変更されています。";
+"If you save, your version replaces those changes." = "保存すると、その変更はこの書類の内容に置き換わります。";
+"Save Anyway" = "それでも保存";
 "Revert to the saved version of “{name}”?" = "“{name}”を保存済みのバージョンに戻しますか?";
 "Your current changes will be lost." = "現在の変更内容は失われます。";
 "Do you want to save the changes made to the document “{name}”?" = "書類“{name}”に加えた変更を保存しますか?";
@@ -63,3 +67,7 @@
 /* Shortcuts actions (intents) */
 "The app didn't answer." = "アプリが応答しませんでした。";
 "The app can't do this action." = "このアクションはアプリで実行できません。";
+
+/* The Share button */
+"Share" = "共有";
+"Share…" = "共有…";
