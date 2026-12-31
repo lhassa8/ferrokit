@@ -19,8 +19,6 @@ thread_local! {
     static DRAINS: UiCell<Vec<Weak<dyn Fn()>>> = const { UiCell::new(Vec::new()) };
 }
 
-/// Delivers queued model events (called on the run-loop pass after
-/// `ferrokit-core` asks for a redraw).
 /// Delivers editors' and tables' pending changes now: before a menu item,
 /// a button or a command acts, so it sees what was just typed (typing and
 /// a shortcut can arrive in the same run-loop turn, before the next pass
@@ -31,6 +29,8 @@ pub(crate) fn flush() {
     }
 }
 
+/// Delivers queued model events (called on the run-loop pass after
+/// `ferrokit-core` asks for a redraw).
 pub(crate) fn drain_all() {
     ferrokit_core::begin_frame();
     let live: Vec<Drain> = DRAINS.with_borrow_mut(|d| {
@@ -318,7 +318,10 @@ impl<T: 'static> View for Table<T> {
         let drain: Drain = Rc::new(move || {
             for event in model.drain_events() {
                 match event {
-                    TableEvent::Selection(rows) => {
+                    TableEvent::Selection(_) => {
+                        // What's selected now, not when it was queued: rows
+                        // may have come or gone since, and its indices with them.
+                        let rows = model.selection();
                         if let Some(bound) = selection {
                             bound.set_if_changed(rows.clone());
                         }
@@ -538,13 +541,17 @@ impl View for TextEditor {
             }));
         }
         if let Some(f) = self.highlight.clone() {
-            let g = f.clone();
-            self.model.set_highlighter(Some(move |text: &str| g(text)));
-            // Restyle when signals the highlighter reads change.
+            // Setting it runs it, in the effect: the signals it reads
+            // restyle the text when they change.
             let model = self.model.clone();
+            let mut set = false;
             node.own(Effect::new(move || {
-                let _ = f(&untrack(|| model.text()));
-                untrack(|| model.restyle());
+                if std::mem::replace(&mut set, true) {
+                    model.restyle();
+                } else {
+                    let g = f.clone();
+                    model.set_highlighter(Some(move |text: &str| g(text)));
+                }
             }));
         }
         // The text the editor last gave the signal (its hash). The editor
@@ -562,8 +569,14 @@ impl View for TextEditor {
             let (bound, model, from_editor) = (*bound, self.model.clone(), from_editor.clone());
             node.own(Effect::new(move || {
                 let want = bound.get();
+                if from_editor.get() == Some(hash(&want)) {
+                    return;
+                }
+                // The app's own value: from here on, even the text the editor
+                // gave before is the app's to set again (cleared, then restored).
+                from_editor.set(None);
                 untrack(|| {
-                    if from_editor.get() != Some(hash(&want)) && model.text() != want {
+                    if model.text() != want {
                         model.set_text(&want);
                     }
                 });
