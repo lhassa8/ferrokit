@@ -51,6 +51,7 @@ impl Drop for Observer {
 
 // ---- web ----
 
+#[derive(Clone)]
 enum Load {
     Url(String),
     Html(String, Option<String>),
@@ -60,6 +61,8 @@ enum Load {
 struct PageState {
     view: RefCell<Option<objc2::rc::Weak<WKWebView>>>,
     pending: RefCell<Option<Load>>,
+    /// What was loaded last, for a view built later for the same page.
+    last: RefCell<Option<Load>>,
     title: Signal<String>,
     url: Signal<String>,
     loading: Signal<bool>,
@@ -100,6 +103,7 @@ impl WebPage {
         WebPage(Rc::new(PageState {
             view: RefCell::new(None),
             pending: RefCell::new(None),
+            last: RefCell::new(None),
             title: Signal::new(String::new()),
             url: Signal::new(String::new()),
             loading: Signal::new(false),
@@ -112,7 +116,18 @@ impl WebPage {
         self.0.view.borrow().as_ref().and_then(|w| w.load())
     }
 
+    /// What a view built for this page should load: what's waiting, or the
+    /// page shown before (its view went, and another took its place).
+    fn to_load(&self) -> Option<Load> {
+        if let Some(load) = self.0.pending.borrow_mut().take() {
+            return Some(load);
+        }
+        let here = untrack(|| self.0.url.get());
+        resume(self.0.last.borrow().as_ref(), &here)
+    }
+
     fn start(&self, load: Load) {
+        *self.0.last.borrow_mut() = Some(load.clone());
         match self.view() {
             Some(v) => run_load(&v, load),
             None => *self.0.pending.borrow_mut() = Some(load),
@@ -193,10 +208,10 @@ impl WebPage {
                 match (result.as_ref(), error.as_ref()) {
                     (_, Some(e)) => Err(e.localizedDescription().to_string()),
                     (Some(r), None) => Ok(match r.downcast_ref::<NSString>() {
-                        Some(s) => s.to_string(),
+                        Some(s) => ferrokit_core::text::string_of(s),
                         None => {
                             let d: Retained<NSString> = msg_send![r, description];
-                            d.to_string()
+                            ferrokit_core::text::string_of(&d)
                         }
                     }),
                     (None, None) => Ok(String::new()),
@@ -214,12 +229,23 @@ impl WebPage {
         let (title, url, loading, back, forward) = unsafe { (v.title(), v.URL(), v.isLoading(), v.canGoBack(), v.canGoForward()) };
         let s = &self.0;
         batch(|| {
-            s.title.set_if_changed(title.map(|t| t.to_string()).unwrap_or_default());
+            s.title.set_if_changed(title.map(|t| ferrokit_core::text::string_of(&t)).unwrap_or_default());
             s.url.set_if_changed(url.and_then(|u| u.absoluteString()).map(|u| u.to_string()).unwrap_or_default());
             s.loading.set_if_changed(loading);
             s.back.set_if_changed(back);
             s.forward.set_if_changed(forward);
         });
+    }
+}
+
+/// The load that shows a page again: where it had got to (`here`), or its
+/// HTML when it was still showing that.
+fn resume(last: Option<&Load>, here: &str) -> Option<Load> {
+    let nowhere = here.is_empty() || here == "about:blank";
+    match last {
+        Some(Load::Html(_, base)) if nowhere || base.as_ref().is_some_and(|b| b.trim_end_matches('/') == here.trim_end_matches('/')) => last.cloned(),
+        _ if nowhere => last.cloned(),
+        _ => Some(Load::Url(here.into())),
     }
 }
 
@@ -241,6 +267,8 @@ fn run_load(v: &WKWebView, load: Load) {
                 v.loadHTMLString_baseURL(&NSString::from_str(&html), base.as_deref());
             }
             Load::File(path) => {
+                // A bare file name has no folder: it's in the current one.
+                let path = std::path::absolute(&path).unwrap_or(path);
                 let u = file_url(&path);
                 let dir = file_url(path.parent().unwrap_or(Path::new("/")));
                 v.loadFileURL_allowingReadAccessToURL(&u, &dir);
@@ -281,7 +309,9 @@ define_class!(
     unsafe impl WKNavigationDelegate for WebDelegate {
         #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
         fn decide(&self, view: &WKWebView, action: &WKNavigationAction, handler: &block2::DynBlock<dyn Fn(WKNavigationActionPolicy)>) {
-            crate::failure::guard("a web view (decide)", (), || {
+            // WebKit raises if the handler isn't called: it's called once, here,
+            // even when deciding fails.
+            let policy = crate::failure::guard("a web view (decide)", WKNavigationActionPolicy::Allow, || {
                 // SAFETY: reading the action's properties on the main thread.
                 let (kind, request, frame) = unsafe { (action.navigationType(), action.request(), action.targetFrame()) };
                 let url = request.URL();
@@ -294,8 +324,7 @@ define_class!(
                         // SAFETY: reading the view's URL on the main thread.
                         let here = unsafe { view.URL() }.and_then(|u| u.absoluteString()).map(|s| page(&s.to_string()));
                         if text.contains('#') && here.as_deref() == Some(&page(&text)) {
-                            handler.call((WKNavigationActionPolicy::Allow,));
-                            return;
+                            return WKNavigationActionPolicy::Allow;
                         }
                         // Only what the user clicked, and only web and mail
                         // addresses: a page mustn't make the system open
@@ -304,19 +333,18 @@ define_class!(
                         if kind == WKNavigationType::LinkActivated && matches!(scheme.as_str(), "http" | "https" | "mailto") {
                             NSWorkspace::sharedWorkspace().openURL(&url);
                         }
-                        handler.call((WKNavigationActionPolicy::Cancel,));
-                        return;
+                        return WKNavigationActionPolicy::Cancel;
                     }
                     if frame.is_none() {
                         // A link to a new window (`target="_blank"`): opened here.
                         // SAFETY: as above.
                         unsafe { view.loadRequest(&request) };
-                        handler.call((WKNavigationActionPolicy::Cancel,));
-                        return;
+                        return WKNavigationActionPolicy::Cancel;
                     }
                 }
-                handler.call((WKNavigationActionPolicy::Allow,));
-            })
+                WKNavigationActionPolicy::Allow
+            });
+            handler.call((policy,));
         }
 
         #[unsafe(method(webView:didStartProvisionalNavigation:))]
@@ -410,7 +438,7 @@ impl View for WebView {
         // SAFETY: weak in WebKit; the node keeps the delegate.
         unsafe { view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate))) };
         *self.page.0.view.borrow_mut() = Some(objc2::rc::Weak::from_retained(&view));
-        if let Some(load) = self.page.0.pending.borrow_mut().take() {
+        if let Some(load) = self.page.to_load() {
             run_load(&view, load);
         }
         for key in KEYS {
@@ -503,14 +531,16 @@ impl View for PdfView {
                 PdfSource::Data(f) => unsafe { PDFDocument::initWithData(PDFDocument::alloc(), &NSData::with_bytes(&f())) },
             };
             untrack(|| {
+                // Read first: a new document shows its first page, and says so.
+                let want = page.map(|p| p.get());
                 // SAFETY: setting the view's document on the main thread.
                 unsafe { v.setDocument(doc.as_deref()) };
                 loaded.update(|n| *n += 1);
                 if let Some(c) = pages {
                     c.set_if_changed(doc.as_ref().map_or(0, |d| unsafe { d.pageCount() }));
                 }
-                if let (Some(p), Some(d)) = (page, &doc) {
-                    let want = p.get().min(unsafe { d.pageCount() }.saturating_sub(1));
+                if let (Some(p), Some(want), Some(d)) = (page, want, &doc) {
+                    let want = want.min(unsafe { d.pageCount() }.saturating_sub(1));
                     if let Some(pg) = unsafe { d.pageAtIndex(want) } {
                         unsafe { v.goToPage(&pg) };
                     }
@@ -847,4 +877,27 @@ pub fn video_stream(url: impl Fn() -> Option<String> + 'static) -> VideoPlayer {
     let mut player = video_player(|| None);
     player.source = Box::new(move || url().and_then(|u| NSURL::URLWithString(&NSString::from_str(&u))));
     player
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_shown_again_resumes_where_it_was() {
+        let url = |l: Option<Load>| match l {
+            Some(Load::Url(u)) => u,
+            Some(Load::Html(h, _)) => format!("html {h}"),
+            Some(Load::File(p)) => format!("file {}", p.display()),
+            None => "nothing".into(),
+        };
+        let web = Load::Url("https://a.example".into());
+        let html = Load::Html("hi".into(), Some("https://b.example".into()));
+        assert_eq!(url(resume(None, "")), "nothing");
+        assert_eq!(url(resume(Some(&web), "")), "https://a.example");
+        assert_eq!(url(resume(Some(&web), "https://a.example/next")), "https://a.example/next");
+        assert_eq!(url(resume(Some(&html), "https://b.example/")), "html hi");
+        assert_eq!(url(resume(Some(&html), "about:blank")), "html hi");
+        assert_eq!(url(resume(Some(&html), "https://c.example/")), "https://c.example/");
+    }
 }
