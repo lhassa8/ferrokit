@@ -21,3 +21,8 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-foundation", "objc2-quartz-core", "NSAppearance", "NSApplication", "NSBitmapImageRep", "NSButton", "NSCell", "NSColor", "NSColorSpace", "NSControl", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSImageRep", "NSMenu", "NSMenuItem", "NSParagraphStyle", "NSResponder", "NSScrollView", "NSTableColumn", "NSTableView", "NSFont", "NSText", "NSTextContainer", "NSTextField", "NSTextInputClient", "NSTextStorage", "NSTextView", "NSUserInterfaceItemIdentification", "NSView", "NSWindow", "NSPasteboard", "NSPasteboardItem", "NSDragging", "NSDraggingItem", "NSProgressIndicator", "NSTableCellView", "NSImageView", "NSImage", "NSWorkspace", "NSAttributedString", "NSStringDrawing", "NSControl", "NSFontManager", "NSTableRowView", "NSBezierPath"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "CFRunLoop", "CFDate"] }
 block2 = "0.6"
+
+# Models driven on the main thread, as AppKit needs, without a window.
+[[test]]
+name = "models"
+harness = false

@@ -556,6 +556,8 @@ trait Data {
     fn editable(&self, column: &str) -> bool;
     fn title(&self, column: &str) -> Option<String>;
     fn model_row(&self, view_row: usize) -> Option<usize>;
+    /// The model row that something dropped above `view_row` goes before.
+    fn drop_before(&self, view_row: usize) -> Option<usize>;
     fn sort_changed(&self, sort: Option<Sort>);
     fn push(&self, event: TableEvent);
     fn quiet(&self) -> bool;
@@ -1145,7 +1147,7 @@ impl Source {
 
     fn accept(&self, table: &NSTableView, info: &ProtocolObject<dyn NSDraggingInfo>, row: NSInteger) -> bool {
         let Some(data) = self.data() else { return false };
-        let before = usize::try_from(row).ok().and_then(|r| data.model_row(r));
+        let before = usize::try_from(row).ok().and_then(|r| data.drop_before(r));
         match self.dropped(table, info) {
             Some(Dropped::Rows(rows)) => data.push(TableEvent::RowsMoved { rows, before }),
             Some(Dropped::Files(paths)) => data.push(TableEvent::FilesDropped { paths, before }),
@@ -1298,31 +1300,36 @@ impl Source {
                 let f = NSTextField::labelWithString(&NSString::new(), mtm);
                 f.setIdentifier(Some(&ident));
                 f.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-                if self.data().is_some_and(|d| d.editable(&ident.to_string())) {
-                    // A borderless editable label: NSTableView starts editing
-                    // on double-click (or a click on the selected row), and
-                    // the action fires when editing ends: with Return, and
-                    // also with Tab or a click elsewhere (a label sends it
-                    // only on Return otherwise, and the edit was lost).
-                    f.setEditable(true);
-                    f.setSelectable(true);
-                    if let Some(cell) = f.cell() {
-                        cell.setSendsActionOnEndEditing(true);
-                    }
-                    // SAFETY: target is this source, which outlives the table's cells.
-                    unsafe {
-                        f.setTarget(Some(self));
-                        f.setAction(Some(sel!(edit:)));
-                    }
-                    // A field VoiceOver can name while it's empty: its
-                    // cell reads as its column's title ("Default").
-                    let title = column.title();
-                    let () = unsafe { msg_send![&*f, setAccessibilityLabel: &*title] };
-                }
                 f
             }
         };
-        // Set on reuse too: a column's kind can change (`set_columns`).
+        // Set on reuse too: a column can change what it is (`set_columns`
+        // with the same id), and its old cells are still in the reuse queue.
+        let editable = self.data().is_some_and(|d| d.editable(&ident.to_string()));
+        if field.isEditable() != editable {
+            field.setEditable(editable);
+            field.setSelectable(editable);
+            if editable {
+                let f = &field;
+                // A borderless editable label: NSTableView starts editing
+                // on double-click (or a click on the selected row), and
+                // the action fires when editing ends: with Return, and
+                // also with Tab or a click elsewhere (a label sends it
+                // only on Return otherwise, and the edit was lost).
+                if let Some(cell) = f.cell() {
+                    cell.setSendsActionOnEndEditing(true);
+                }
+                // SAFETY: target is this source, which outlives the table's cells.
+                unsafe {
+                    f.setTarget(Some(self));
+                    f.setAction(Some(sel!(edit:)));
+                }
+                // A field VoiceOver can name while it's empty: its
+                // cell reads as its column's title ("Default").
+                let title = column.title();
+                let () = unsafe { msg_send![&**f, setAccessibilityLabel: &*title] };
+            }
+        }
         field.setAlignment(if let Kind::Number { .. } = kind { NSTextAlignment::Right } else { NSTextAlignment::Natural });
         let style = self.data().and_then(|d| d.style(row as usize, &ident.to_string()));
         Self::show_text(&field, &display(&kind, &value), style.as_ref());
@@ -1372,7 +1379,11 @@ fn show_text(field: &NSTextField, text: &str, style: Option<&CellStyle>) {
         use objc2_app_kit::{NSImageView, NSTableCellView};
         let mtm = MainThreadMarker::from(self);
         // SAFETY: reuse lookup by identifier; owner may be nil.
-        let cell = match unsafe { table.makeViewWithIdentifier_owner(ident, None) }.and_then(|v| v.downcast::<NSTableCellView>().ok()) {
+        let action = self.data().and_then(|d| d.icon_action(&ident.to_string()));
+        // (Not a cell from before the column's icon became a button, or
+        // stopped being one.)
+        let fits = |c: &Retained<NSTableCellView>| c.subviews().iter().any(|v| v.downcast::<NSButton>().is_ok()) == action.is_some();
+        let cell = match unsafe { table.makeViewWithIdentifier_owner(ident, None) }.and_then(|v| v.downcast::<NSTableCellView>().ok()).filter(fits) {
             Some(c) => c,
             None => {
                 self.ivars().created.set(self.ivars().created.get() + 1);
@@ -1383,8 +1394,7 @@ fn show_text(field: &NSTextField, text: &str, style: Option<&CellStyle>) {
                 c.setIdentifier(Some(ident));
                 // An icon that acts is a borderless button (its own target,
                 // so a click on it doesn't select the row).
-                let action = self.data().and_then(|d| d.icon_action(&ident.to_string()));
-                if let Some(label) = action {
+                if let Some(label) = &action {
                     // SAFETY: target is this source, which outlives the table's cells.
                     let b = unsafe { NSButton::buttonWithImage_target_action(&objc2_app_kit::NSImage::new(), Some(self), Some(sel!(iconClicked:)), mtm) };
                     b.setBordered(false);
@@ -1394,7 +1404,7 @@ fn show_text(field: &NSTextField, text: &str, style: Option<&CellStyle>) {
                     // SAFETY: NSAccessibility's label setter, on a button.
                     // (Sent directly: this crate doesn't build objc2-app-kit's
                     // NSAccessibility feature, and alone it must compile.)
-                    let () = unsafe { msg_send![&*b, setAccessibilityLabel: &*NSString::from_str(&label)] };
+                    let () = unsafe { msg_send![&*b, setAccessibilityLabel: &*NSString::from_str(label)] };
                     b.setFrame(objc2_foundation::NSRect::new(objc2_foundation::NSPoint::new(2.0, 0.5), objc2_foundation::NSSize::new(16.0, 16.0)));
                     b.setAutoresizingMask(objc2_app_kit::NSAutoresizingMaskOptions::ViewMinYMargin);
                     c.addSubview(&b);
@@ -1418,9 +1428,6 @@ fn show_text(field: &NSTextField, text: &str, style: Option<&CellStyle>) {
                 text.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
                 text.setFrame(objc2_foundation::NSRect::new(objc2_foundation::NSPoint::new(22.0, 0.0), objc2_foundation::NSSize::new(100.0, 17.0)));
                 text.setAutoresizingMask(objc2_app_kit::NSAutoresizingMaskOptions::ViewWidthSizable | objc2_app_kit::NSAutoresizingMaskOptions::ViewMinYMargin);
-                if let Kind::Number { .. } = kind {
-                    text.setAlignment(NSTextAlignment::Right);
-                }
                 c.addSubview(&image);
                 c.addSubview(&text);
                 // SAFETY: weak outlets; both views are the cell's subviews,
@@ -1449,6 +1456,7 @@ fn show_text(field: &NSTextField, text: &str, style: Option<&CellStyle>) {
         }
         // SAFETY: as above.
         if let Some(tf) = unsafe { cell.textField() } {
+            tf.setAlignment(if let Kind::Number { .. } = kind { NSTextAlignment::Right } else { NSTextAlignment::Natural });
             let style = self.data().and_then(|d| d.style(row as usize, &ident.to_string()));
             Self::show_text(&tf, &display(&kind, value), style.as_ref());
         }
@@ -1497,6 +1505,20 @@ impl<T: 'static> Data for Inner<T> {
 
     fn model_row(&self, view_row: usize) -> Option<usize> {
         self.order.borrow().get(view_row).copied().filter(|m| m & HEADER == 0)
+    }
+
+    fn drop_before(&self, view_row: usize) -> Option<usize> {
+        let order = self.order.borrow();
+        let slot = *order.get(view_row)?;
+        if slot & HEADER == 0 {
+            return Some(slot);
+        }
+        // Above a group's header is the end of the group before it: just
+        // after that group's last row. Above the first header, the top.
+        match view_row.checked_sub(1).and_then(|r| order.get(r)) {
+            Some(&last) if last & HEADER == 0 => Some(last + 1).filter(|&r| r < self.rows.borrow().len()),
+            _ => order.get(view_row + 1).copied().filter(|m| m & HEADER == 0),
+        }
     }
 
     fn group_title(&self, view_row: usize) -> Option<String> {
@@ -2008,6 +2030,7 @@ impl<T: 'static> TableModel<T> {
             return;
         }
         let Some(view_row) = self.inner.order.borrow().iter().position(|&m| m == index) else { return };
+        let _focus = KeepFocus::new(&self.inner.table);
         let columns = NSIndexSet::indexSetWithIndexesInRange(objc2_foundation::NSRange::new(0, self.inner.columns.borrow().len()));
         self.inner.table.reloadDataForRowIndexes_columnIndexes(&NSIndexSet::indexSetWithIndex(view_row), &columns);
     }
@@ -2282,6 +2305,13 @@ impl<T: 'static> TableModel<T> {
         self.inner.model_row(position)
     }
 
+    #[doc(hidden)]
+    /// The model row that something dropped above view row `position` goes
+    /// before (`None`: the end). For checks.
+    pub fn drop_before(&self, position: usize) -> Option<usize> {
+        self.inner.drop_before(position)
+    }
+
     /// Groups the rows under headers by `key` (e.g. a date or a category):
     /// groups appear in the order their first row has in the model, rows
     /// keep the sort's order within each group, and each group starts with
@@ -2363,7 +2393,10 @@ impl<T: 'static> TableModel<T> {
     /// Restores a saved arrangement (unknown ids are ignored).
     pub fn set_column_state(&self, state: &[ColumnState]) {
         let table = &self.inner.table;
-        for (target, s) in state.iter().enumerate() {
+        // Counting only the columns there are: an id the app no longer has
+        // would shift the ones after it.
+        let mut target = 0;
+        for s in state {
             let index = table.columnWithIdentifier(&NSString::from_str(&s.id));
             if index < 0 {
                 continue;
@@ -2374,6 +2407,7 @@ impl<T: 'static> TableModel<T> {
             if index as usize != target && target < table.numberOfColumns() as usize {
                 table.moveColumn_toColumn(index, target as NSInteger);
             }
+            target += 1;
         }
         // moveColumn fires the delegate; this was the program, not the user.
         self.inner.events.borrow_mut().retain(|e| *e != TableEvent::ColumnsChanged);
