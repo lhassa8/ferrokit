@@ -313,11 +313,12 @@ define_class!(
     impl ActionTarget {
         #[unsafe(method(fire:))]
         fn fire(&self, _sender: Option<&AnyObject>) {
-            crate::models::flush();
             // Kept for the call: an action that closes its own window
             // drops the node that holds this target, and with it the
-            // closure that is running.
+            // closure that is running. (So can a table's or an editor's
+            // callback delivered first.)
             let _keep = objc2::Message::retain(self);
+            crate::failure::guard("a control's action", (), crate::models::flush);
             crate::failure::entry("a control's action", (), || (self.ivars())());
         }
     }

@@ -133,10 +133,15 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             crate::failure::guard("a collection (mouse_down)", (), || {
+                // Kept for the call: what the selection sets may remove the
+                // grid.
+                let _keep = objc2::Message::retain(self);
                 // SAFETY: the superclass handles the click (selection) first.
                 let () = unsafe { msg_send![super(self), mouseDown: event] };
                 if event.clickCount() == 2 {
-                    activate(&self.ivars().state.borrow(), self.ivars().index.get());
+                    // (Cloned: the action may refill this very cell.)
+                    let state = self.ivars().state.borrow().clone();
+                    activate(&state, self.ivars().index.get());
                 }
             })
         }
@@ -283,7 +288,10 @@ define_class!(
                 let ret = matches!(event.keyCode(), 36 | 76);
                 let first = self.selectionIndexPaths().iter().map(|p| p.item() as usize).min();
                 match (ret, first) {
-                    (true, Some(i)) => activate(&self.ivars().borrow(), i),
+                    (true, Some(i)) => {
+                        let state = self.ivars().borrow().clone();
+                        activate(&state, i);
+                    }
                     // SAFETY: the superclass handles every other key (arrows move the selection).
                     _ => unsafe { msg_send![super(self), keyDown: event] },
                 }

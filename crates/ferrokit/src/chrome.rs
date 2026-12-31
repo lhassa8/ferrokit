@@ -314,7 +314,11 @@ define_class!(
     impl MenuTarget {
         #[unsafe(method(fire:))]
         fn fire(&self, _sender: Option<&AnyObject>) {
-            crate::models::flush();
+            // Kept for the call: an action that removes the view its menu is
+            // on (or closes the window) lets go of this target, and with it
+            // the closure that is running.
+            let _keep = objc2::Message::retain(self);
+            crate::failure::guard("a menu item's action", (), crate::models::flush);
             crate::failure::entry("a menu item's action", (), || (self.ivars().action)());
         }
 
@@ -624,6 +628,15 @@ pub(crate) fn plain_item(mtm: MainThreadMarker, title: &str, action: Option<objc
     }
 }
 
+/// Whether `menu` is one made here, not a native view's own (a text
+/// view's Cut, Copy and Paste).
+pub(crate) fn is_ours(menu: &NSMenu) -> bool {
+    menu.itemArray().iter().any(|i| {
+        let ours = i.target().is_some_and(|t| t.downcast_ref::<MenuTarget>().is_some());
+        ours || i.submenu().is_some_and(|m| is_ours(&m))
+    })
+}
+
 /// The view that should carry a context menu for this leaf (a scroll view's
 /// document view, so right-clicks on the content reach it).
 pub(crate) fn menu_host(view: &NSView) -> Retained<NSView> {
@@ -791,7 +804,8 @@ pub fn toolbar_picker<T: Clone + PartialEq + 'static>(id: &str, label: &str, val
         id: id.into(),
         label: label.into(),
         choices: choices.iter().map(|(l, s, _)| (l.to_string(), s.to_string())).collect(),
-        selected: Box::new(move || value.with(|v| values.iter().position(|c| c == v).unwrap_or(0))),
+        // (None of them: no segment, AppKit's -1.)
+        selected: Box::new(move || value.with(|v| values.iter().position(|c| c == v).unwrap_or(usize::MAX))),
         choose: Box::new(move |i| {
             if let Some(v) = v2.get(i) {
                 value.set(v.clone());
@@ -875,10 +889,10 @@ define_class!(
     impl ToolbarTarget {
         #[unsafe(method(fire:))]
         fn fire(&self, sender: Option<&AnyObject>) {
-            crate::models::flush();
-            let index = sender.and_then(|s| s.downcast_ref::<objc2_app_kit::NSToolbarItemGroup>()).map_or(0, |g| g.selectedIndex());
             // Kept for the call (an action may close its own window).
             let _keep = objc2::Message::retain(self);
+            crate::failure::guard("a toolbar item's action", (), crate::models::flush);
+            let index = sender.and_then(|s| s.downcast_ref::<objc2_app_kit::NSToolbarItemGroup>()).map_or(0, |g| g.selectedIndex());
             let a = self.ivars();
             crate::failure::guard("a toolbar item's action", (), || crate::commands::acting_in(a.window.load(), || batch(|| (a.action)(index))));
         }

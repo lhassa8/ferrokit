@@ -350,6 +350,8 @@ define_class!(
 
         #[unsafe(method(mouseMoved:))]
         fn mouse_moved(&self, event: &NSEvent) {
+            // Kept for the call: a handler may remove the canvas.
+            let _keep = objc2::Message::retain(self);
             let p = self.convertPoint_fromView(event.locationInWindow(), None);
             self.ivars().pointer.set(Some(p));
             let hover = self.ivars().hover.borrow().clone();
@@ -360,6 +362,7 @@ define_class!(
 
         #[unsafe(method(mouseExited:))]
         fn mouse_exited(&self, _event: &NSEvent) {
+            let _keep = objc2::Message::retain(self);
             self.ivars().pointer.set(None);
             let hover = self.ivars().hover.borrow().clone();
             if let Some(f) = hover {
@@ -369,6 +372,7 @@ define_class!(
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
+            let _keep = objc2::Message::retain(self);
             let p = self.convertPoint_fromView(event.locationInWindow(), None);
             self.ivars().down.set(Some(p));
             let click = self.ivars().click.borrow().clone();
@@ -385,6 +389,7 @@ define_class!(
 
         #[unsafe(method(mouseDragged:))]
         fn mouse_dragged(&self, event: &NSEvent) {
+            let _keep = objc2::Message::retain(self);
             let p = self.convertPoint_fromView(event.locationInWindow(), None);
             let moved = self.ivars().moved.borrow().clone();
             if let Some(f) = moved {
@@ -415,6 +420,7 @@ define_class!(
 
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, event: &NSEvent) {
+            let _keep = objc2::Message::retain(self);
             let p = self.convertPoint_fromView(event.locationInWindow(), None);
             self.ivars().down.set(None);
             if self.ivars().dragging.replace(false) {
@@ -430,6 +436,7 @@ define_class!(
         // ⌘-scroll zooms, for a mouse without pinch.
         #[unsafe(method(scrollWheel:))]
         fn scroll_wheel(&self, event: &NSEvent) {
+            let _keep = objc2::Message::retain(self);
             let p = self.convertPoint_fromView(event.locationInWindow(), None);
             let scale = if event.hasPreciseScrollingDeltas() { 1.0 } else { 10.0 };
             let (dx, dy) = (event.scrollingDeltaX() * scale, event.scrollingDeltaY() * scale);
@@ -448,6 +455,7 @@ define_class!(
 
         #[unsafe(method(magnifyWithEvent:))]
         fn magnify_with(&self, event: &NSEvent) {
+            let _keep = objc2::Message::retain(self);
             let p = self.convertPoint_fromView(event.locationInWindow(), None);
             let magnify = self.ivars().magnify.borrow().clone();
             if !magnify.is_some_and(|f| crate::failure::entry("a canvas's pinch", false, || f(event.magnification(), p.x, p.y))) {
@@ -742,11 +750,16 @@ fn export(node: &mut Node, view: &Retained<CanvasView>, name: &str, mtm: objc2::
         crate::chrome::menu_item(crate::t("Save Image…"), move || {
             let Some(v) = save.load() else { return };
             let (Some(png), Some(window)) = (png(&v), v.window()) else { return };
-            crate::dialogs::save_panel(&crate::WindowRef::from_ns(&window), &file, None, move |path| {
+            let window = crate::WindowRef::from_ns(&window);
+            let w = window.clone();
+            crate::dialogs::save_panel(&window, &file, None, move |path| {
                 if let Some(path) = path
                     && let Err(e) = std::fs::write(&path, &png)
                 {
-                    eprintln!("ferrokit: couldn't save {}: {e}", path.display());
+                    // Said to the user, once the panel is away.
+                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let title = crate::t("The document “{name}” couldn't be saved.").replace("{name}", &name);
+                    crate::later(move || crate::alert(&w, crate::Alert::new(&title, &e.to_string()).warning(), |_| {}));
                 }
             });
         }),
@@ -757,7 +770,6 @@ fn export(node: &mut Node, view: &Retained<CanvasView>, name: &str, mtm: objc2::
     }
 }
 
-/// What dragging a canvas would carry now (for checks).
 /// Runs a canvas's click handler at `x, y` (points from its top left), as
 /// a click there would; false if it has none.
 pub(crate) fn click_at(view: &NSView, x: f64, y: f64) -> bool {
@@ -779,6 +791,7 @@ pub(crate) fn magnify_at(view: &NSView, amount: f64, x: f64, y: f64) -> bool {
     crate::signal::batch(|| f(amount, x, y))
 }
 
+/// What dragging a canvas would carry now (for checks).
 pub(crate) fn drag_item(view: &NSView) -> Option<crate::DragItem> {
     let drag = view.downcast_ref::<CanvasView>()?.ivars().drag.borrow().clone()?;
     drag()

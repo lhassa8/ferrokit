@@ -124,8 +124,9 @@ define_class!(
         #[unsafe(method(accessibilityPerformPress))]
         fn ax_press(&self) -> bool {
             crate::failure::guard("a clickable view (ax_press)", false, || {
-                self.click();
-                self.ivars().click.is_some()
+                let clickable = self.ivars().click.is_some();
+                self.click(); // (may remove this view)
+                clickable
             })
         }
     }
@@ -152,13 +153,13 @@ impl Interaction {
         this
     }
 
-    /// The views a press dims, and the name VoiceOver reads for the button.
-    /// VoiceOver reads `label`, or else the current text of `texts`.
     /// Changes the name VoiceOver reads (a label computed from signals).
     pub(crate) fn set_label(&self, label: Option<String>) {
         *self.ivars().label.borrow_mut() = label;
     }
 
+    /// The views a press dims, and the name VoiceOver reads for the button:
+    /// `label`, or else the current text of `texts`.
     pub(crate) fn set_views(&self, views: Vec<Retained<NSView>>, label: Option<String>, texts: Vec<Retained<objc2_app_kit::NSTextField>>) {
         *self.ivars().views.borrow_mut() = views.into_iter().map(|v| (v, 1.0)).collect();
         *self.ivars().label.borrow_mut() = label;

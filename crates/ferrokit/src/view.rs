@@ -170,9 +170,9 @@ impl Meta {
     pub(crate) fn mark(self: &Rc<Self>) {
         let mut cur = Some(self.clone());
         while let Some(m) = cur {
-            m.ideal.set(None);
-            if m.dirty.replace(true) {
-                break; // ancestors are already marked
+            let measured = m.ideal.take().is_some();
+            if m.dirty.replace(true) && !measured {
+                break; // ancestors are already marked, and hold no size
             }
             cur = m.parent.borrow().upgrade();
         }
@@ -1248,7 +1248,13 @@ impl<V: View> View for Modified<V> {
             // alive, and its branches go with it.
             let mut leaves = Vec::new();
             node.leaf_views(&mut leaves);
-            leaves.iter().for_each(|v| unsafe { crate::chrome::menu_host(v).setMenu(Some(&menu)) });
+            for v in leaves.iter().map(|v| crate::chrome::menu_host(v)) {
+                // (Not over the menu of a view inside this one: the nearest
+                // to the click is its own.)
+                if !v.menu().is_some_and(|m| crate::chrome::is_ours(&m)) {
+                    unsafe { v.setMenu(Some(&menu)) };
+                }
+            }
             // Clickable views' own layers, which take the clicks on them, and
             // branches built in later. What has a menu of its own keeps it.
             let add = move |views: Vec<NativeView>| {

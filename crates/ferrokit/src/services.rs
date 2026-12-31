@@ -77,7 +77,7 @@ pub(crate) fn shared_by(button: &NSButton) -> Option<Vec<ShareItem>> {
 impl View for ShareButton {
     fn build(self, cx: &mut Cx) -> Node {
         let mtm = cx.mtm;
-        let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str("square.and.arrow.up"), Some(&NSString::from_str("Share")));
+        let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str("square.and.arrow.up"), Some(&NSString::from_str(&crate::t("Share"))));
         let button = match (&self.title, image) {
             (None, Some(img)) => {
                 // SAFETY: a plain image button; the target is set below.
@@ -85,7 +85,7 @@ impl View for ShareButton {
             }
             (title, _) => {
                 // SAFETY: as above.
-                unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(title.as_deref().unwrap_or("Share…")), None, None, mtm) }
+                unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(&title.clone().unwrap_or_else(|| crate::t("Share…"))), None, None, mtm) }
             }
         };
         let picker: Rc<RefCell<Option<Retained<NSSharingServicePicker>>>> = Rc::default();
@@ -171,10 +171,15 @@ define_class!(
     impl PrintDone {
         #[unsafe(method(printOperationDidRun:success:contextInfo:))]
         fn done(&self, _op: &NSPrintOperation, _ok: Bool, _info: *mut std::ffi::c_void) {
-            if let Some(root) = self.ivars().borrow_mut().take() {
-                crate::drop_hosted(&root);
-            }
-            PRINTING.with_borrow_mut(|p| p.retain(|d| !std::ptr::eq(&**d, self)));
+            // Kept until the end: the list below holds the only reference.
+            let _keep = objc2::Message::retain(self);
+            crate::failure::guard("a finished print", (), || {
+                let root = self.ivars().borrow_mut().take();
+                if let Some(root) = root {
+                    crate::drop_hosted(&root);
+                }
+                PRINTING.with_borrow_mut(|p| p.retain(|d| !std::ptr::eq(&**d, self)));
+            });
         }
     }
 );
@@ -368,9 +373,11 @@ pub fn notifications_supported() -> bool {
 /// in front they show as banners too. Without an app bundle
 /// ([`notifications_supported`]) it does nothing.
 pub fn notify(notification: Notification) {
-    if let Some(a) = &notification.on_click {
-        CLICKS.with_borrow_mut(|c| c.insert(notification.id.clone(), a.clone()));
-    }
+    // (One without an action replaces the one before it, action and all.)
+    CLICKS.with_borrow_mut(|c| match &notification.on_click {
+        Some(a) => c.insert(notification.id.clone(), a.clone()),
+        None => c.remove(&notification.id),
+    });
     if HOLD.with(Cell::get) {
         let n = &notification;
         SENT.with_borrow_mut(|s| s.retain(|old| old.id != n.id));

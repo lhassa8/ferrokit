@@ -107,11 +107,14 @@ define_class!(
     impl Target {
         #[unsafe(method(click:))]
         fn click(&self, _sender: Option<&AnyObject>) {
+            // Kept for the call (it may close its own window).
+            let _keep = objc2::Message::retain(self);
             crate::failure::entry("a browser's click", (), || (self.ivars().click)());
         }
 
         #[unsafe(method(open:))]
         fn open(&self, _sender: Option<&AnyObject>) {
+            let _keep = objc2::Message::retain(self);
             if let Some(f) = &self.ivars().open {
                 crate::failure::entry("a browser's double-click", (), f);
             }
@@ -207,7 +210,7 @@ impl<T: Identifiable + 'static> ColumnBrowser<T> {
 /// The flattened tree: entries for the delegate, and each one's value and
 /// id hash for paths and callbacks.
 struct Flat<T> {
-    values: Vec<Option<T>>,
+    values: Vec<Option<Rc<T>>>,
     keys: Vec<u64>,
 }
 
@@ -224,7 +227,7 @@ fn flatten<T: Identifiable>(roots: Vec<TreeNode<T>>, title: &dyn Fn(&T) -> Strin
         let i = entries.len();
         entries.push(Entry { title: title(&node.value), icon: icon.and_then(|f| f(&node.value)), children: Vec::new(), branch: !node.children.is_empty() });
         flat.keys.push(key(&node.value.id()));
-        flat.values.push(Some(node.value));
+        flat.values.push(Some(Rc::new(node.value)));
         entries[parent].children.push(i);
         for c in node.children {
             walk(c, i, entries, flat, title, icon);
@@ -359,11 +362,11 @@ impl<T: Identifiable + 'static> View for ColumnBrowser<T> {
             let (b, d, f) = (browser.clone(), delegate.clone(), flat.clone());
             Box::new(move || {
                 let last = entries_for(&d.ivars().borrow(), &rows_of(b.selectionIndexPath())).last().copied();
-                // Inside a batch: what `activate` changes takes effect after
-                // this borrow ends.
-                let flat = f.borrow();
-                if let Some(Some(v)) = last.and_then(|e| flat.values.get(e)) {
-                    activate(v);
+                // Not borrowed while it runs: it may show an alert, during
+                // which the tree can change.
+                let value = last.and_then(|e| f.borrow().values.get(e).cloned().flatten());
+                if let Some(v) = value {
+                    activate(&v);
                 }
             }) as Box<dyn Fn()>
         });

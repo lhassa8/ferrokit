@@ -64,6 +64,10 @@ define_class!(
 
 impl FrameTarget {
     fn call(&self, at: f64) {
+        // Kept for the call: a callback that drops its own `FrameLoop` (an
+        // animation that's done) lets go of this target, and with it the
+        // closure that is running.
+        let _keep = objc2::Message::retain(self);
         objc2::rc::autoreleasepool(|_| {
             // A re-entrant call (a nested run loop inside the callback) is skipped.
             if let Ok(mut f) = self.ivars().f.try_borrow_mut() {
