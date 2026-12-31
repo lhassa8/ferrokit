@@ -425,7 +425,7 @@ Conventions: views are built once and update from signals; models (`TableModel`,
 - `pub fn image(symbol: &str) -> Image`: An SF Symbol by name (e.g. `"star.fill"`). A name this macOS doesn't have (a newer symbol, a typo) shows a placeholder and is reported as a failure (see `App::on_error`).
 - `pub fn image_data(bytes: &[u8]) -> Image`: A picture from bytes in a file format (PNG, JPEG…): one built into the app with `include_bytes!`.
 - `pub fn image_file(path: impl AsRef<std::path::Path>) -> Image`: A picture from a file (PNG, JPEG, HEIC, PDF…), shown at its own size unless given one (`.frame(..)`). An unreadable file shows nothing.
-- `pub fn picker<T: PartialEq + Clone + 'static>(value: &Signal<T>, options: Vec<(&str, T)>) -> Picker<T>`: A pop-up menu bound two ways to `value`, offering `options` (title, value).
+- `pub fn picker<T: PartialEq + Clone + 'static>(value: &Signal<T>, options: Vec<(&str, T)>) -> Picker<T>`: A pop-up menu bound two ways to `value`, offering `options` (title, value). It shows none of them while `value` matches none.
 - `pub fn progress(value: impl crate::IntoValue<Option<f64>>) -> Progress`: A progress bar showing `value`, a closure reading signals or a fixed value: `Some(0.0..=1.0)` or `None` while the amount is unknown. `spinner` makes it a spinner.
 - `pub fn secure_field(value: &Signal<String>) -> TextField`: A password field (`NSSecureTextField`) bound two ways to `value`.
 - `pub fn slider(value: &Signal<f64>, min: f64, max: f64) -> Slider`: A slider over `min..=max`, bound two ways to `value`: horizontal and continuous unless given `ticks`, `vertical` or `circular`.

@@ -4,6 +4,23 @@
 
 - **Added: `cargo ferrokit preview` keeps your place.** When a save restarts the app, signals made as it starts keep their values if they hold text, numbers or yes-or-no, also in an `Option` or a `Vec`: the text you typed, the tab you were on, the row you chose. A signal whose line you changed starts with its new value, and signals of your own types start afresh. Nothing to add to the app. `--fresh`, or quitting the app and saving, starts everything afresh. It needs this version of both Ferrokit and `cargo ferrokit`; a sandboxed app starts afresh as before.
 
+A review of all the code. No API changes. The faults that could lose data or end the app come first.
+
+- **Fixed: text holding half an emoji read as empty.** An editor or field whose text had one half of a surrogate pair (a broken paste, an undo in the middle of an emoji) gave the app `""`, and a save would have written that. It's now read with a replacement character in its place.
+- **Fixed: a callback that closes its own window or removes its own view.** The closure of a control, menu item, toolbar item, browser, grid, canvas or print could be freed while it still ran. It's kept until it returns.
+- **Fixed: a file another app changed was overwritten without a word.** Save now asks first. The same file opened by two paths is one document, not two that save over each other, and a document opened through a symbolic link can be saved.
+- **Fixed: a bound editor ignored text put back.** Setting the signal to what the editor last gave it, after another value, left the editor as it was.
+- **Fixed: a grid's `on_activate` and a browser's open action may change their own items.** They panicked ("already borrowed").
+- **Fixed: tables.** `set_column_state` with an id the app no longer has scrambled the columns after it; a drop just above a group's header was reported as the end of the table; a selection was reported with indices from before rows came or went.
+- **Fixed: pickers whose value matches no option** show none, not the first. A `time_picker` works at an hour the clocks skip.
+- **Fixed: web pages and PDFs keep their place.** A web view built again for the same page was blank, and a PDF loaded again went back to page 1.
+- **Fixed: layout and motion.** Hidden views take no room in grids; a split view follows a spring; one failing animation doesn't stop the others; popovers open on the right side in right-to-left languages; an inner `context_menu` isn't replaced by an outer one.
+- **Fixed: signals.** Thousands of readers of one signal take proportional time, not quadratic, and an old value that reads its own signal as it's dropped doesn't panic.
+- **Fixed: outlines, filters and charts.** Rows with the same id are apart; a filter's "none of" keeps rows with missing values in SQL, as it does in memory; charts with tiny or infinite values draw.
+- **Fixed: a failed Save Image… says so; a second crash in the same second doesn't replace the first report; the Share button and the revert error are translated.**
+- **Fixed: `cargo ferrokit`.** Settings of the wrong shape, unknown document roles and stray arguments are errors (they were ignored); two extensions with one name don't replace each other; `preview` sees a file saved during its first build; `check` reads on past output that isn't UTF-8.
+- **Examples:** the SQL browser shows whole numbers past 2^53 exactly (a number column holds an `f64`: use a text column for such ids), and says when an export fails.
+
 ## 0.17.4 (2026-12-26): typing that isn't lost
 
 Three fixes, no API changes. Update with `cargo update -p ferrokit`; worth doing for any document app with editable tables, or fields with `on_commit`.
