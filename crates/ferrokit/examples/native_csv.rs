@@ -69,10 +69,20 @@ impl Browser {
     /// Reads and parses on a background thread.
     fn load(&self, path: Option<std::path::PathBuf>) {
         let b = self.clone();
-        spawn(move || data::load(path), move |d| {
-            b.group.set(None);
-            b.selected.set(None);
-            b.data.set(d.ok().map(Rc::new));
+        spawn(move || data::load(path), move |d| match d {
+            Ok(d) => batch(|| {
+                b.group.set(None);
+                b.selected.set(None);
+                // The notes are about the last file's records.
+                b.notes_by_record.borrow_mut().clear();
+                b.data.set(Some(Rc::new(d)));
+            }),
+            // What was open stays.
+            Err(e) => {
+                if let Some(w) = windows().first() {
+                    alert(w, Alert::new("The file couldn't be opened", &e), |_| {});
+                }
+            }
         });
     }
 
@@ -247,7 +257,7 @@ mod data {
     pub fn load(path: Option<std::path::PathBuf>) -> Result<Data, String> {
         let t = std::time::Instant::now();
         let rows = match path {
-            Some(p) => parse_csv(&std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?),
+            Some(p) => parse_csv(std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?.trim_start_matches('\u{feff}')),
             None => sample(),
         };
         let mut rows = rows.into_iter();

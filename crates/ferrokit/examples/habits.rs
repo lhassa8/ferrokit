@@ -381,7 +381,7 @@ fn today_view(t: Tracker) -> impl View {
     scroll(
         vstack((
             vstack((
-                text(format_date(now(), "EEEEdMMMM")).font(Font::large_title().weight(Weight::Bold)),
+                text(move || format_date(local_day_start(t.today.get()) + 43_200.0, "EEEEdMMMM")).font(Font::large_title().weight(Weight::Bold)),
                 text(tr("Today")).font(Font::title3()).color(Color::Secondary),
             ))
             .spacing(2.0)

@@ -148,7 +148,10 @@ fn statements(conn: &Connection, sql: &str, out: &mut Results) -> rusqlite::Resu
     let mut batch = rusqlite::Batch::new(conn, sql);
     while let Some(mut stmt) = batch.next()? {
         if stmt.column_count() == 0 {
-            out.changed += stmt.execute([])?;
+            // (`execute` counts the last INSERT's rows again for a CREATE.)
+            let before = conn.total_changes();
+            stmt.execute([])?;
+            out.changed += (conn.total_changes() - before) as usize;
             continue;
         }
         let names: Vec<String> = stmt.column_names().map(String::from).collect();
@@ -173,6 +176,9 @@ fn statements(conn: &Connection, sql: &str, out: &mut Results) -> rusqlite::Resu
                 let mut kind = ColKind::Int;
                 for cell in cells.iter().skip(i).step_by(width) {
                     kind = match (kind, cell) {
+                        // Past 2^53 a number column (an f64) would round it:
+                        // such ids show as the text they are.
+                        (_, Cell::Int(n)) if n.unsigned_abs() > 1 << 53 => ColKind::Text,
                         (k, Cell::Int(_)) => k,
                         (ColKind::Int, Cell::Real(r)) | (ColKind::Real(_), Cell::Real(r)) => {
                             let d = if let ColKind::Real(d) = kind { d } else { 0 };
@@ -687,11 +693,12 @@ fn save_csv(r: &Results, path: &std::path::Path) -> std::io::Result<()> {
 /// File ▸ Export Results as CSV…: a Save panel, then written in the background.
 fn export_csv(b: Browser) {
     let (Some(r), Some(window)) = (b.results.get_untracked(), focused_window()) else { return };
+    let over = window.clone();
     save_panel(&window, "results.csv", None, move |path| {
         let Some(path) = path else { return };
-        spawn(move || save_csv(&r, &path), |result| {
+        spawn(move || save_csv(&r, &path), move |result| {
             if let Err(e) = result {
-                eprintln!("Couldn't export: {e}");
+                alert(&over, Alert::new(&t("The results couldn't be exported"), &e.to_string()), |_| {});
             }
         });
     });

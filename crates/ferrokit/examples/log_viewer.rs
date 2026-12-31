@@ -143,7 +143,11 @@ impl Tail {
                     })
                     .collect();
                 partial.drain(..=last);
-                pending.lock().unwrap().extend(lines);
+                let mut pending = pending.lock().unwrap();
+                // Another file may have been opened meanwhile: these aren't its lines.
+                if !stopped.load(Ordering::Relaxed) {
+                    pending.extend(lines);
+                }
             }
         });
         Tail { stop }
