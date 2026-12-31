@@ -236,8 +236,8 @@ fn edit(name: &str, text: &str, window: Option<PyRef<'_, PyWindowRef>>) -> PyRes
 fn text_of(name: &str, window: Option<PyRef<'_, PyWindowRef>>) -> PyResult<String> {
     let w = self::window(window)?;
     Ok(match editable(&w, name)? {
-        Editable::Field(f) => f.stringValue().to_string(),
-        Editable::Editor(tv) => tv.string().to_string(),
+        Editable::Field(f) => ferrokit_core::text::string_of(&f.stringValue()),
+        Editable::Editor(tv) => ferrokit_core::text::string_of(&tv.string()),
     })
 }
 

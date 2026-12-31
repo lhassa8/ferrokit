@@ -542,8 +542,8 @@ impl TokenDelegate {
 fn tokens_of(field: &NSTokenField) -> Vec<String> {
     let Some(value) = field.objectValue() else { return Vec::new() };
     match value.downcast::<NSArray>() {
-        Ok(array) => array.iter().filter_map(|o| o.downcast::<NSString>().ok()).map(|s| s.to_string()).filter(|s| !s.is_empty()).collect(),
-        Err(other) => other.downcast::<NSString>().ok().map(|s| s.to_string()).filter(|s| !s.is_empty()).into_iter().collect(),
+        Ok(array) => array.iter().filter_map(|o| o.downcast::<NSString>().ok()).map(|s| ferrokit_core::text::string_of(&s)).filter(|s| !s.is_empty()).collect(),
+        Err(other) => other.downcast::<NSString>().ok().map(|s| ferrokit_core::text::string_of(&s)).filter(|s| !s.is_empty()).into_iter().collect(),
     }
 }
 

@@ -44,7 +44,7 @@ impl Clipboard {
     /// The text on it, if any.
     pub fn text(&self) -> Option<String> {
         // SAFETY: AppKit's pasteboard type constant.
-        self.0.stringForType(unsafe { NSPasteboardTypeString }).map(|s| s.to_string())
+        self.0.stringForType(unsafe { NSPasteboardTypeString }).map(|s| ferrokit_core::text::string_of(&s))
     }
 
     /// Replaces the contents with a PNG image.

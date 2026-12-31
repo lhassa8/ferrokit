@@ -30,7 +30,7 @@ define_class!(
         fn did_change(&self, notification: &NSNotification) {
             crate::failure::guard("a control (did_change)", (), || {
                 let Some(field) = notification.object().and_then(|o| o.downcast::<NSTextField>().ok()) else { return };
-                let value = field.stringValue().to_string();
+                let value = ferrokit_core::text::string_of(&field.stringValue());
                 self.ivars().returned.set(false);
                 let signal = self.ivars().value;
                 batch(|| signal.set(value));
@@ -162,7 +162,7 @@ impl View for TextField {
         let value = self.value;
         node.own(Effect::new(move || {
             let v = value.get();
-            if field.stringValue().to_string() != v {
+            if ferrokit_core::text::string_of(&field.stringValue()) != v {
                 field.setStringValue(&NSString::from_str(&v));
             }
         }));
@@ -1155,7 +1155,7 @@ define_class!(
         fn did_change(&self, notification: &NSNotification) {
             crate::failure::guard("a control (did_change)", (), || {
                 let Some(field) = notification.object().and_then(|o| o.downcast::<NSTextField>().ok()) else { return };
-                let value = field.stringValue().to_string();
+                let value = ferrokit_core::text::string_of(&field.stringValue());
                 let signal = *self.ivars();
                 batch(|| signal.set_if_changed(value));
             })
@@ -1234,7 +1234,7 @@ impl View for ComboBox {
         let value = self.value;
         node.own(Effect::new(move || {
             let v = value.get();
-            if combo.stringValue().to_string() != v {
+            if ferrokit_core::text::string_of(&combo.stringValue()) != v {
                 combo.setStringValue(&NSString::from_str(&v));
             }
         }));
@@ -1323,7 +1323,7 @@ impl View for SearchField {
         // saw, not "the text is as it was".
         let (value, f, submit, d) = (self.value, field.clone(), self.on_submit, delegate.clone());
         let target = on_action(cx, &field, move || {
-            value.set_if_changed(f.stringValue().to_string());
+            value.set_if_changed(ferrokit_core::text::string_of(&f.stringValue()));
             if d.take_return()
                 && let Some(s) = &submit
             {
@@ -1334,7 +1334,7 @@ impl View for SearchField {
         let value = self.value;
         node.own(Effect::new(move || {
             let v = value.get();
-            if field.stringValue().to_string() != v {
+            if ferrokit_core::text::string_of(&field.stringValue()) != v {
                 field.setStringValue(&NSString::from_str(&v));
             }
         }));

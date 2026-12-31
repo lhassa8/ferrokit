@@ -1130,7 +1130,7 @@ impl ToolbarDelegate {
                     unsafe { field.setDelegate(Some(ProtocolObject::from_ref(&*delegate))) };
                     live.effects.push(Effect::new(move || {
                         let v = query.get();
-                        if field.stringValue().to_string() != v {
+                        if ferrokit_core::text::string_of(&field.stringValue()) != v {
                             field.setStringValue(&NSString::from_str(&v));
                         }
                     }));

@@ -420,7 +420,7 @@ pub fn urls_pasteboard(urls: &[&str]) -> Retained<NSPasteboard> {
 /// The plain text on `pasteboard`.
 pub fn pasteboard_text(pasteboard: &NSPasteboard) -> Option<String> {
     // SAFETY: AppKit's pasteboard type constant.
-    pasteboard.stringForType(unsafe { NSPasteboardTypeString }).map(|s| s.to_string())
+    pasteboard.stringForType(unsafe { NSPasteboardTypeString }).map(|s| crate::text::string_of(&s))
 }
 
 /// Puts `text` on `pasteboard`.

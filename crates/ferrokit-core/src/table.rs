@@ -749,7 +749,7 @@ define_class!(
                 let Some(table) = table_of(sender) else { return };
                 let row = table.rowForView(sender);
                 let Some(column) = sender.identifier().map(|i| i.to_string()) else { return };
-                let value = sender.stringValue().to_string();
+                let value = crate::text::string_of(&sender.stringValue());
                 // Editing ends with Return, Tab or the focus moving away; an
                 // edit cancelled with Escape (or left as it was) isn't one.
                 let shown = (row >= 0).then(|| data.cell(row as usize, &column)).flatten().map(|(kind, v)| display(&kind, &v));
@@ -975,7 +975,7 @@ impl HostTableView {
         let text = pasteboard.stringForType(unsafe { NSPasteboardTypeString });
         match (data.transfer().pastes, text) {
             (true, Some(text)) => {
-                data.push(TableEvent::Paste(text.to_string()));
+                data.push(TableEvent::Paste(crate::text::string_of(&text)));
                 true
             }
             _ => false,

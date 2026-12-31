@@ -121,7 +121,7 @@ define_class!(
                 let () = unsafe { msg_send![super(self), insertText: string, replacementRange: replacement] };
                 self.composition_changed();
                 // A typed word character (or a dot) opens the completer's list.
-                let typed = string.downcast_ref::<NSString>().map(|s| s.to_string()).unwrap_or_default();
+                let typed = string.downcast_ref::<NSString>().map(string_of).unwrap_or_default();
                 let mut chars = typed.chars();
                 if let (Some(c), None) = (chars.next(), chars.next())
                     && (c.is_alphanumeric() || c == '_' || c == '.')
@@ -210,7 +210,7 @@ impl HostTextView {
         let Some(data) = self.data() else { return };
         if composing {
             let range = self.markedRange();
-            let marked = self.string().to_string();
+            let marked = string_of(&self.string());
             let marked = utf16_slice(&marked, range.location, range.length);
             data.push(TextEvent::Composition(Some(marked)));
         } else if was {
@@ -298,7 +298,7 @@ define_class!(
             crate::boundary::guarded("a text view (selection_did_change)", (), || {
                 let Some(data) = self.data().filter(|d| !d.quiet()) else { return };
                 let Some(view) = notification.object().and_then(|o| o.downcast::<NSTextView>().ok()) else { return };
-                let text = view.string().to_string();
+                let text = string_of(&view.string());
                 let r = view.selectedRange();
                 data.push(TextEvent::Selection(utf16_to_bytes(&text, r.location, r.length)));
             })
@@ -338,6 +338,35 @@ impl Delegate {
         data.offered(&items);
         let items: Vec<Retained<NSString>> = items.iter().map(|w| NSString::from_str(w)).collect();
         NSArray::from_retained_slice(&items)
+    }
+}
+
+/// An `NSString`'s text. Half of a surrogate pair (half an emoji, which
+/// pasted or inserted text can hold) becomes `\u{FFFD}`, one UTF-16 unit
+/// like what it replaces, so offsets still match. It has no UTF-8, and
+/// `NSString`'s own conversion (and so its `to_string`) then gives nothing
+/// at all: the whole text would read as empty, and be saved so.
+#[doc(hidden)]
+pub fn string_of(s: &NSString) -> String {
+    let text = objc2::rc::autoreleasepool(|_| {
+        let bytes = s.UTF8String();
+        if bytes.is_null() {
+            return None;
+        }
+        let len = s.lengthOfBytesUsingEncoding(objc2_foundation::NSUTF8StringEncoding);
+        // SAFETY: `len` bytes of UTF-8, alive until the pool ends.
+        Some(String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(bytes.cast::<u8>(), len) }).into_owned())
+    });
+    match text {
+        Some(text) if !text.is_empty() || s.length() == 0 => text,
+        _ => {
+            let mut units = vec![0u16; s.length()];
+            if let Some(buffer) = std::ptr::NonNull::new(units.as_mut_ptr()) {
+                // SAFETY: room for the whole string.
+                unsafe { s.getCharacters_range(buffer, NSRange::new(0, units.len())) };
+            }
+            String::from_utf16_lossy(&units)
+        }
     }
 }
 
@@ -674,7 +703,7 @@ impl Inner {
     fn apply_styles(&self, runs: Vec<(Range<usize>, TextStyle)>, edited: Option<NSRange>, only: Option<(usize, usize)>) -> bool {
         // SAFETY: the text view's own storage, on the main thread.
         let Some(storage) = (unsafe { self.view.textStorage() }) else { return false };
-        let text = storage.string().to_string();
+        let text = string_of(&storage.string());
         let map = utf16_map(&text);
         let len16 = *map.last().unwrap_or(&0);
         let shown = self.shown.borrow_mut().take();
@@ -815,7 +844,7 @@ impl Data for Inner {
 
     fn complete(&self) -> Option<(NSRange, Vec<String>)> {
         let f = self.completer.borrow().clone()?;
-        let text = self.view.string().to_string();
+        let text = string_of(&self.view.string());
         let sel = self.view.selectedRange();
         let caret = utf16_to_bytes(&text, sel.location + sel.length, 0).start;
         let c = f(&text, caret)?;
@@ -845,7 +874,7 @@ impl Data for Inner {
             return false;
         }
         let Some(f) = self.highlighter.borrow().clone() else { return false };
-        let runs = f(&self.view.string().to_string());
+        let runs = f(&string_of(&self.view.string()));
         self.apply_styles(runs, edited, None)
     }
 
@@ -855,7 +884,7 @@ impl Data for Inner {
             return;
         }
         let Some(f) = self.highlighter.borrow().clone() else { return };
-        let runs = f(&self.view.string().to_string());
+        let runs = f(&string_of(&self.view.string()));
         self.apply_styles(runs, None, Some(span));
     }
 }
@@ -992,7 +1021,7 @@ impl TextModel {
 
     /// The whole text.
     pub fn text(&self) -> String {
-        self.inner.view.string().to_string()
+        string_of(&self.inner.view.string())
     }
 
     /// Replaces the whole text (e.g. loading a document). Clears the undo
@@ -1072,7 +1101,7 @@ impl TextModel {
         let view = &self.inner.view;
         view.hasMarkedText().then(|| {
             let r = view.markedRange();
-            utf16_slice(&view.string().to_string(), r.location, r.length)
+            utf16_slice(&string_of(&view.string()), r.location, r.length)
         })
     }
 
@@ -1144,7 +1173,7 @@ impl TextModel {
     pub fn style_at(&self, offset: usize) -> TextStyle {
         // SAFETY: the text view's own storage, on the main thread.
         let Some(storage) = (unsafe { self.inner.view.textStorage() }) else { return TextStyle::default() };
-        let text = storage.string().to_string();
+        let text = string_of(&storage.string());
         let Some(&index) = utf16_map(&text).get(offset).filter(|_| offset < text.len()) else { return TextStyle::default() };
         let mut style = TextStyle::default();
         // SAFETY: reading standard attributes at an index inside the text.
@@ -1403,7 +1432,7 @@ impl TextModel {
 
 #[cfg(test)]
 mod tests {
-    use super::{bytes_to_utf16, utf16_to_bytes};
+    use super::{bytes_to_utf16, string_of, utf16_to_bytes};
 
     #[test]
     fn offsets_round_trip() {
@@ -1415,5 +1444,18 @@ mod tests {
         assert_eq!(bytes_to_utf16(t, 0..t.len()), (0, 6));
         assert_eq!(utf16_to_bytes(t, 6, 0), 12..12);
         assert_eq!(utf16_to_bytes(t, 99, 1), 12..12);
+    }
+
+    #[test]
+    fn half_an_emoji_keeps_the_rest_of_the_text() {
+        use objc2_foundation::NSString;
+        // "a", a high surrogate without its low one, "b", 東.
+        let units = [0x61u16, 0xD83D, 0x62, 0x6771];
+        // SAFETY: `units` outlives the call, which copies them.
+        let s: objc2::rc::Retained<NSString> =
+            unsafe { objc2::msg_send![<NSString as objc2::AnyThread>::alloc(), initWithCharacters: units.as_ptr(), length: units.len()] };
+        assert_eq!(string_of(&s), "a\u{FFFD}b東");
+        assert_eq!(string_of(&NSString::from_str("a東😀\0b")), "a東😀\0b");
+        assert_eq!(string_of(&NSString::new()), "");
     }
 }
