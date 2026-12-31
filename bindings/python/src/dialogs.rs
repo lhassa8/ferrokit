@@ -244,7 +244,16 @@ fn undoable(title: &str, apply: Py<PyAny>, revert: Py<PyAny>, window: Option<PyR
 /// Sets `signal` to `value` as an undoable change named `title`.
 #[pyfunction]
 fn set_undoable(title: &str, signal: PyRef<'_, PySignal>, value: Py<PyAny>) {
-    fk::set_undoable(title, &signal.s, Val(value))
+    let old = signal.s.get_untracked();
+    let new = Val(value);
+    if old == new {
+        return;
+    }
+    // Through `put`, as `Signal.set`: a document saved in the same action
+    // has the new content.
+    let (s1, p1) = (signal.s, signal.push.clone());
+    let (s2, p2) = (s1, p1.clone());
+    fk::undoable(title, move || crate::signal::put(s1, &p1, new.clone()), move || crate::signal::put(s2, &p2, old.clone()));
 }
 
 /// Sets the app's appearance: "system", "light" or "dark".

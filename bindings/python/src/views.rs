@@ -446,7 +446,8 @@ pub(crate) struct Key(pub(crate) Val);
 
 impl PartialEq for Key {
     fn eq(&self, other: &Self) -> bool {
-        Python::attach(|py| self.0.0.bind(py).eq(other.0.0.bind(py)).unwrap_or(false))
+        // The same object first: NaN isn't equal to itself.
+        self.0 == other.0 || Python::attach(|py| self.0.0.bind(py).eq(other.0.0.bind(py)).unwrap_or(false))
     }
 }
 impl Eq for Key {}
@@ -481,14 +482,7 @@ pub(crate) fn for_each(items: Py<PyAny>, row: Py<PyAny>, key: Option<Py<PyAny>>)
                     }
                 };
                 let mut out = Vec::new();
-                let iter = match list.bind(py).try_iter() {
-                    Ok(i) => i,
-                    Err(e) => {
-                        report(py, "for_each's items", &e);
-                        return out;
-                    }
-                };
-                for item in iter.flatten() {
+                for item in crate::util::items("for_each's items", list.bind(py)) {
                     let k = match &key {
                         Some(f) => match f.call1(py, (&item,)) {
                             Ok(k) => k,

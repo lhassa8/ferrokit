@@ -463,8 +463,7 @@ fn share_button(items: Py<PyAny>, title: Option<&str>) -> PyView {
         let Some(v) = call0("a share button's items", &items) else { return Vec::new() };
         Python::attach(|py| {
             let mut out = Vec::new();
-            let Ok(iter) = v.bind(py).try_iter() else { return out };
-            for i in iter.flatten() {
+            for i in crate::util::items("a share button's items", v.bind(py)) {
                 if let Ok(s) = i.cast::<PyString>() {
                     let s = s.to_string();
                     out.push(if s.starts_with("http://") || s.starts_with("https://") { fk::ShareItem::Url(s) } else { fk::ShareItem::Text(s) });

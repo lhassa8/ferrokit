@@ -51,6 +51,11 @@ pub(crate) fn _scroll_bench(rows: isize, jumps: isize, index: usize, window: Opt
 
 /// The failures reported so far: (where, what), oldest first.
 #[pyfunction]
+pub(crate) fn _kept_effects() -> usize {
+    crate::util::kept()
+}
+
+#[pyfunction]
 pub(crate) fn _failures() -> Vec<(String, String)> {
     FAILURES.with(|f| f.borrow().clone())
 }
@@ -61,5 +66,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_footprint_mb, m)?)?;
     m.add_function(wrap_pyfunction!(_scroll_bench, m)?)?;
     m.add_function(wrap_pyfunction!(_failures, m)?)?;
+    m.add_function(wrap_pyfunction!(_kept_effects, m)?)?;
     Ok(())
 }

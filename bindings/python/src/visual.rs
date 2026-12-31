@@ -305,6 +305,14 @@ impl PyPainter {
     }
 }
 
+struct Clear<'py>(PyRef<'py, PyPainter>);
+
+impl Drop for Clear<'_> {
+    fn drop(&mut self) {
+        self.0.0.set(std::ptr::null_mut());
+    }
+}
+
 fn col(c: &Bound<'_, PyAny>) -> PyResult<fk::Color> {
     crate::values::color(c)
 }
@@ -477,10 +485,12 @@ fn canvas(
                 Ok(x) => x,
                 Err(e) => return report(py, "a canvas's draw", &e),
             };
+            // Cleared however the draw function ends (a panic too): the app
+            // may have kept the Painter.
+            let _clear = Clear(painter.borrow(py));
             if let Err(e) = draw.call1(py, (painter.clone_ref(py),)) {
                 report(py, "a canvas's draw", &e);
             }
-            painter.borrow(py).0.set(std::ptr::null_mut());
         })
     });
     if let Some(f) = on_hover {

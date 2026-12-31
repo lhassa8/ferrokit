@@ -3,8 +3,9 @@
 use crate::prelude::*;
 
 thread_local! {
-    /// Effects that live as long as the app (bridges, reactive tables).
-    pub(crate) static KEEP: RefCell<Vec<fk::Effect>> = const { RefCell::new(Vec::new()) };
+    /// Effects no view owns (bridges, reactive tables), each while what it
+    /// serves lives ([`keep_while`]); and the length to look for ended ones at.
+    static KEEP: RefCell<(Vec<Kept>, usize)> = const { RefCell::new((Vec::new(), 64)) };
     pub(crate) static TIMING: RefCell<Vec<(String, f64)>> = const { RefCell::new(Vec::new()) };
     /// Failures so far (the last 100): (where, what), for checks.
     pub(crate) static FAILURES: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
@@ -55,8 +56,72 @@ pub(crate) fn report(py: Python<'_>, place: &str, e: &PyErr) {
     record(place, message);
 }
 
-pub(crate) fn keep(e: fk::Effect) {
-    KEEP.with(|k| k.borrow_mut().push(e));
+struct Kept {
+    /// Held: an effect stops when it's dropped.
+    _effect: fk::Effect,
+    alive: Box<dyn Fn() -> bool>,
+}
+
+/// Keeps `effect` running while `alive()`: a table in a closed window, or a
+/// signal a view owned, takes its effect with it (looked for as more are
+/// kept, so what's held stays in proportion to what's alive).
+pub(crate) fn keep_while(effect: fk::Effect, alive: impl Fn() -> bool + 'static) {
+    let ended: Vec<Kept> = KEEP.with(|k| {
+        let (kept, limit) = &mut *k.borrow_mut();
+        kept.push(Kept { _effect: effect, alive: Box::new(alive) });
+        if kept.len() < *limit {
+            return Vec::new();
+        }
+        let (alive, ended) = std::mem::take(kept).into_iter().partition(|e| (e.alive)());
+        *kept = alive;
+        *limit = (kept.len() * 2).max(64);
+        ended
+    });
+    // Outside the borrow: freeing Python objects can run Python code.
+    drop(ended);
+}
+
+/// How many effects are kept (for checks).
+pub(crate) fn kept() -> usize {
+    KEEP.with(|k| k.borrow().0.len())
+}
+
+/// `a == b`, with a value unequal to itself (NaN) the same as another such:
+/// two signals kept equal would otherwise set each other forever.
+#[allow(clippy::eq_op)]
+pub(crate) fn same<T: PartialEq>(a: &T, b: &T) -> bool {
+    a == b || (a != a && b != b)
+}
+
+/// Runs `f` on a background thread, a panic as an error: Python code that
+/// reaches a main-thread object there (a Signal, a View) panics in PyO3, and
+/// the work would otherwise end without a word to the app.
+pub(crate) fn guarded<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|p| {
+        let text = p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()));
+        Err(text.unwrap_or_else(|| "a panic".into()))
+    })
+}
+
+/// The items of the iterable `v`; one that fails part-way is reported under
+/// `place`, and gives what came before.
+pub(crate) fn items<'py>(place: &str, v: &Bound<'py, PyAny>) -> Vec<Bound<'py, PyAny>> {
+    let mut out = Vec::new();
+    match v.try_iter() {
+        Err(e) => report(v.py(), place, &e),
+        Ok(iter) => {
+            for item in iter {
+                match item {
+                    Ok(i) => out.push(i),
+                    Err(e) => {
+                        report(v.py(), place, &e);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 pub(crate) fn timing(name: &str, ms: f64) {

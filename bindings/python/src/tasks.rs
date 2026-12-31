@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 #[pyfunction]
 pub(crate) fn spawn(work: Py<PyAny>, on_done: Py<PyAny>) {
     fk::spawn(
-        move || Python::attach(|py| work.call0(py).map_err(|e| describe(py, &e))),
+        move || guarded(|| Python::attach(|py| work.call0(py).map_err(|e| describe(py, &e)))),
         move |r| match r {
             Ok(v) => call1("spawn's on_done", &on_done, |py| v.into_bound(py)),
             Err(e) => record("spawn's work", e),
@@ -124,7 +124,7 @@ pub(crate) fn stream(py: Python<'_>, iterable: Py<PyAny>, on_item: Py<PyAny>, on
     let (stop2, over2) = (stop.clone(), over.clone());
     std::thread::spawn(move || {
         loop {
-            let item = Python::attach(|py| {
+            let item = guarded(|| Ok(Python::attach(|py| {
                 if stop2.load(Ordering::Relaxed) {
                     // Runs the generator's finally blocks (a model's cleanup).
                     if let Ok(close) = it.bind(py).getattr("close")
@@ -139,7 +139,8 @@ pub(crate) fn stream(py: Python<'_>, iterable: Py<PyAny>, on_item: Py<PyAny>, on
                     Err(e) if e.is_instance_of::<pyo3::exceptions::PyStopIteration>(py) => Item::Done,
                     Err(e) => Item::Failed(describe(py, &e)),
                 }
-            });
+            })))
+            .unwrap_or_else(Item::Failed);
             let last = !matches!(item, Item::Next(_));
             if last {
                 over2.store(true, Ordering::Relaxed);
@@ -188,10 +189,11 @@ pub(crate) fn spawn_with_progress(progress: PyRef<'_, PySignal>, work: Py<PyAny>
         &p,
         move |r| {
             let live = Arc::new(Mutex::new(r as *const fk::Reporter as usize));
-            let out = Python::attach(|py| {
+            // (A panic too must leave no pointer behind for a Reporter kept.)
+            let out = guarded(|| Python::attach(|py| {
                 let rep = Py::new(py, PyReporter { live: live.clone() }).map_err(|e| describe(py, &e))?;
                 work.call1(py, (rep,)).map_err(|e| describe(py, &e))
-            });
+            }));
             *live.lock().unwrap() = 0;
             out
         },

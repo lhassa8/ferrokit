@@ -226,14 +226,23 @@ thread_local! {
     static EDITORS: RefCell<Vec<(usize, fk::TextModel)>> = const { RefCell::new(Vec::new()) };
 }
 
-fn register_editor(model: &fk::TextModel) {
+/// Takes an editor out of the list when its view goes: the list would
+/// otherwise hold a closed document's text.
+struct Registered(usize);
+
+impl Drop for Registered {
+    fn drop(&mut self) {
+        let gone: Vec<_> = EDITORS.try_with(|e| e.borrow_mut().extract_if(.., |(p, _)| *p == self.0).collect()).unwrap_or_default();
+        drop(gone);
+    }
+}
+
+fn register_editor(model: &fk::TextModel) -> Registered {
     let ptr = &*model.text_view() as *const _ as usize;
     EDITORS.with_borrow_mut(|e| {
-        if e.len() >= 64 {
-            e.remove(0);
-        }
         e.push((ptr, model.clone()));
     });
+    Registered(ptr)
 }
 
 pub(crate) fn editor_for(tv: &objc2_app_kit::NSTextView) -> Option<fk::TextModel> {
@@ -313,8 +322,11 @@ pub(crate) fn text_editor(
         return Err(PyValueError::new_err("highlighting restyles the text itself: it's for plain text, not rich"));
     }
     let model = fk::TextModel::new(&text.map(|s| fk::untrack(|| s.get())).unwrap_or_default());
-    register_editor(&model);
-    let mut parts: Vec<fk::AnyView> = Vec::new();
+    let registered = register_editor(&model);
+    // (Held by a view beside the editor, so it goes with it.)
+    let mut parts: Vec<fk::AnyView> = vec![fk::AnyView::new(fk::watch(move || {
+        let _held = &registered;
+    }))];
     // Linked here rather than with `TextEditor::bind`: in 0.17 `bind` skips a
     // value equal to the last one typed even after the signal moved away
     // and back (a note shown again for a record), leaving the editor stale.

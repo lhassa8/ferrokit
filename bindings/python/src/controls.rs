@@ -173,7 +173,13 @@ pub(crate) fn combo_box(value: PyRef<'_, PySignal>, suggestions: &Bound<'_, PyAn
     let mut c = if suggestions.is_callable() {
         let f = suggestions.clone().unbind();
         fk::combo_box_with(&v, move || {
-            call0("a combo box's suggestions", &f).map(|r| Python::attach(|py| r.bind(py).extract::<Vec<String>>().unwrap_or_default())).unwrap_or_default()
+            let Some(r) = call0("a combo box's suggestions", &f) else { return Vec::new() };
+            Python::attach(|py| {
+                r.bind(py).extract::<Vec<String>>().unwrap_or_else(|e| {
+                    report(py, "a combo box's suggestions", &e);
+                    Vec::new()
+                })
+            })
         })
     } else {
         let list: Vec<String> = suggestions.extract()?;
@@ -277,8 +283,11 @@ pub(crate) fn date_picker(value: PyRef<'_, PySignal>, with_time: bool, calendar:
     if calendar {
         d = d.calendar();
     }
-    if let (Some(a), Some(b)) = (min, max) {
-        d = d.range(SystemTime::from_py(a)?, SystemTime::from_py(b)?);
+    if min.is_some() || max.is_some() {
+        // One alone limits its own side (the years 1 to 9999: a datetime's).
+        let from = min.map(SystemTime::from_py).transpose()?.unwrap_or(UNIX_EPOCH - Duration::from_secs(62_135_596_800));
+        let to = max.map(SystemTime::from_py).transpose()?.unwrap_or(UNIX_EPOCH + Duration::from_secs(253_402_214_400));
+        d = d.range(from, to);
     }
     Ok(PyView::new(d))
 }

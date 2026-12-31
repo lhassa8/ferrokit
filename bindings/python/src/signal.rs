@@ -29,7 +29,7 @@ pub(crate) struct PySignal {
     pub(crate) bridges: crate::values::Bridges,
     /// For a signal of Ferrokit's own ([`wrap`](Self::wrap): a document's
     /// content), gives it this one's value now.
-    pub(crate) push: Option<Box<dyn Fn()>>,
+    pub(crate) push: Option<Rc<dyn Fn()>>,
 }
 
 #[pymethods]
@@ -135,13 +135,18 @@ impl PySignal {
     /// effect, which inside a batch runs at its end: too late for an action
     /// that sets a document's content and saves it.)
     fn put(&self, v: Val) {
-        fk::batch(|| {
-            self.s.set(v);
-            if let Some(push) = &self.push {
-                push();
-            }
-        });
+        put(self.s, &self.push, v);
     }
+}
+
+/// [`PySignal::put`], for a signal's parts (an undoable change keeps them).
+pub(crate) fn put(s: fk::Signal<Val>, push: &Option<Rc<dyn Fn()>>, v: Val) {
+    fk::batch(|| {
+        s.set(v);
+        if let Some(push) = push {
+            push();
+        }
+    });
 }
 
 /// Runs `f`; signals set inside update the views once, at the end.

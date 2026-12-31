@@ -24,6 +24,9 @@ pub(crate) fn load(v: &Bound<'_, PyAny>) -> PyResult<RecordBatch> {
 /// One column's data, cast once into the form its cells read.
 pub(crate) enum Data {
     Number(ArrayRef),
+    /// Whole numbers past 2^53 (ids), as they are and as numbers: a number
+    /// column's f64 would round them.
+    Big(ArrayRef, ArrayRef),
     Text(ArrayRef),
     Date(ArrayRef),
     Bool(ArrayRef),
@@ -49,7 +52,13 @@ pub(crate) fn frame(batch: &RecordBatch) -> PyResult<Frame> {
     for col in batch.columns() {
         let dt = col.data_type();
         cols.push(if dt.is_numeric() {
-            Data::Number(arrow_cast::cast(col, &DataType::Float64).map_err(err)?)
+            let numbers = arrow_cast::cast(col, &DataType::Float64).map_err(err)?;
+            let past = |n: Option<f64>| n.is_some_and(|n| n.abs() > 9_007_199_254_740_992.0);
+            if matches!(dt, DataType::Int64 | DataType::UInt64) && numbers.as_primitive::<Float64Type>().iter().any(past) {
+                Data::Big(col.clone(), numbers)
+            } else {
+                Data::Number(numbers)
+            }
         } else if matches!(dt, DataType::Boolean) {
             Data::Bool(col.clone())
         } else if matches!(dt, DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View | DataType::Dictionary(..)) {
@@ -97,7 +106,7 @@ pub(crate) type Shared = Rc<RefCell<Frame>>;
 
 fn number(f: &Frame, i: usize, r: usize) -> f64 {
     match &f.cols[i] {
-        Data::Number(a) => {
+        Data::Number(a) | Data::Big(_, a) => {
             let a = a.as_primitive::<Float64Type>();
             if a.is_null(r) { f64::NAN } else { a.value(r) }
         }
@@ -115,7 +124,7 @@ fn text(f: &Frame, i: usize, r: usize) -> String {
             let a = a.as_string_view();
             if a.is_null(r) { String::new() } else { a.value(r).to_string() }
         }
-        Data::Number(a) | Data::Date(a) | Data::Bool(a) | Data::Other(a) => {
+        Data::Number(a) | Data::Big(a, _) | Data::Date(a) | Data::Bool(a) | Data::Other(a) => {
             if a.is_null(r) {
                 return String::new();
             }
@@ -144,7 +153,7 @@ fn truthy(f: &Frame, i: usize, r: usize) -> bool {
             let a = a.as_boolean();
             !a.is_null(r) && a.value(r)
         }
-        Data::Number(_) => {
+        Data::Number(_) | Data::Big(..) => {
             let n = number(f, i, r);
             !n.is_nan() && n != 0.0
         }
@@ -301,7 +310,7 @@ fn default_kind(d: &Data) -> &'static str {
         Data::Number(_) => "number",
         Data::Bool(_) => "check",
         Data::Date(_) => "date",
-        Data::Text(_) | Data::Other(_) => "text",
+        Data::Text(_) | Data::Big(..) | Data::Other(_) => "text",
     }
 }
 
@@ -443,6 +452,37 @@ fn call_with(place: &'static str, f: &Py<PyAny>, args: impl for<'py> pyo3::call:
     })
 }
 
+/// A table's model and data, for the effect that follows its source.
+type Live = Rc<RefCell<Option<(std::rc::Weak<fk::TableModel<u32>>, std::rc::Weak<RefCell<Frame>>)>>>;
+
+/// Reads `source` again (subscribing the effect running this) into the table.
+fn reload(m: &fk::TableModel<u32>, d: &Shared, source: &Py<PyAny>, specs: &Option<Specs>) {
+    let f = match source_frame(source) {
+        Ok(f) => f,
+        Err(e) => return Python::attach(|py| report(py, "a table's data", &e)),
+    };
+    let kinds = |f: &Frame| f.cols.iter().map(default_kind).collect::<Vec<_>>();
+    let same_shape = d.borrow().schema == f.schema && kinds(&d.borrow()) == kinds(&f);
+    let n = f.rows;
+    if !same_shape {
+        // New columns measure their cells to fit: no rows may point past the
+        // new frame's end while they do.
+        fk::untrack(|| m.set_rows(Vec::new()));
+    }
+    let old = std::mem::replace(&mut *d.borrow_mut(), f);
+    drop(old);
+    fk::untrack(|| {
+        if !same_shape {
+            match self::columns(d, specs) {
+                Ok(c) => m.set_columns(c),
+                // The columns are still the old data's: no rows.
+                Err(e) => return Python::attach(|py| report(py, "a table's columns", &e)),
+            }
+        }
+        m.set_rows((0..n as u32).collect());
+    });
+}
+
 /// A native table (`NSTableView`) of a data frame, or of a function
 /// returning one (re-run when the signals it reads change).
 #[pyfunction]
@@ -484,8 +524,31 @@ pub(crate) fn table(
     on_urls_dropped: Option<Py<PyAny>>,
 ) -> PyResult<PyView> {
     let specs: Option<Specs> = columns.map(|cs| Rc::new(cs.iter().map(|c| c.bind(py).borrow().copy(py)).collect()));
-    // A failure now is the caller's: raised. Later ones are reported.
-    let first = source_frame(&source)?;
+    // A source that follows signals is read by an effect; its first run gives
+    // the data to start with. A failure then is the caller's: raised. Later
+    // ones are reported.
+    let live: Live = Rc::default();
+    let first = if is_reactive(source.bind(py)) {
+        let got = Rc::new(RefCell::new(None));
+        let effect = fk::Effect::new({
+            let (source, live, specs, got) = (source.clone_ref(py), live.clone(), specs.clone(), got.clone());
+            move || {
+                match live.borrow().as_ref() {
+                    None => *got.borrow_mut() = Some(source_frame(&source)),
+                    Some((m, d)) => {
+                        let (Some(m), Some(d)) = (m.upgrade(), d.upgrade()) else { return };
+                        reload(&m, &d, &source, &specs);
+                    }
+                };
+            }
+        });
+        let first = got.borrow_mut().take().unwrap_or_else(|| source_frame(&source))?;
+        let live = live.clone();
+        keep_while(effect, move || live.borrow().as_ref().is_none_or(|(m, _)| m.strong_count() > 0));
+        first
+    } else {
+        source_frame(&source)?
+    };
     let rows = first.rows;
     let shared: Shared = Rc::new(RefCell::new(first));
     let model = Rc::new(fk::TableModel::new(self::columns(&shared, &specs)?));
@@ -507,38 +570,9 @@ pub(crate) fn table(
     let t0 = Instant::now();
     model.set_rows((0..rows as u32).collect());
     timing("rows set", t0.elapsed().as_secs_f64() * 1e3);
-    if is_reactive(source.bind(py)) {
-        let (m, d, specs) = (model.clone(), shared.clone(), specs.clone());
-        let mut first_run = true;
-        keep(fk::Effect::new(move || {
-            // Each run reads the signals the source reads (so it re-runs);
-            // the first one's data is already loaded.
-            let f = match source_frame(&source) {
-                Ok(f) => f,
-                Err(e) => return Python::attach(|py| report(py, "a table's data", &e)),
-            };
-            if std::mem::take(&mut first_run) {
-                return;
-            }
-            let same_shape = d.borrow().schema == f.schema;
-            let n = f.rows;
-            if !same_shape {
-                // New columns measure their cells to fit: no rows may point
-                // past the new frame's end while they do.
-                fk::untrack(|| m.set_rows(Vec::new()));
-            }
-            *d.borrow_mut() = f;
-            fk::untrack(|| {
-                if !same_shape {
-                    match self::columns(&d, &specs) {
-                        Ok(c) => m.set_columns(c),
-                        Err(e) => Python::attach(|py| report(py, "a table's columns", &e)),
-                    }
-                }
-                m.set_rows((0..n as u32).collect());
-            });
-        }));
-    }
+    // Weakly: the effect mustn't hold the table and its data once their
+    // window has closed.
+    *live.borrow_mut() = Some((Rc::downgrade(&model), Rc::downgrade(&shared)));
     let mut t = fk::table(&model).alternating_rows(alternating_rows);
     if let Some(sel) = selection {
         t = t.selection(&sel.typed::<Vec<usize>>()?);

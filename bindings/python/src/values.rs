@@ -211,30 +211,32 @@ pub(crate) fn link<T: Clone + PartialEq + 'static>(
     from_py: impl Fn(&Bound<'_, PyAny>) -> PyResult<T> + 'static,
     to_py: impl Fn(Python<'_>, &T) -> PyResult<Py<PyAny>> + 'static,
 ) {
-    let from_py = Rc::new(from_py);
-    let read = {
-        let from_py = from_py.clone();
-        move |v: &Val| Python::attach(|py| from_py(v.0.bind(py)).map_err(|e| report(py, place, &e)).ok())
-    };
+    // The value first, then its conversion: that can run the app's own Python.
+    let read = move |v: Val| Python::attach(|py| from_py(v.0.bind(py)).map_err(|e| report(py, place, &e)).ok());
+    let read = Rc::new(read);
     let read2 = read.clone();
-    keep(fk::Effect::new(move || {
-        if s.is_alive() && t.is_alive()
-            && let Some(now) = s.with(&read)
+    let alive = move || s.is_alive() && t.is_alive();
+    let to_typed = fk::Effect::new(move || {
+        if alive()
+            && let Some(now) = read(s.get())
+            && !t.with_untracked(|t| same(t, &now))
         {
-            t.set_if_changed(now);
+            t.set(now);
         }
-    }));
-    keep(fk::Effect::new(move || {
-        if s.is_alive() && t.is_alive() {
+    });
+    keep_while(to_typed, alive);
+    let to_python = fk::Effect::new(move || {
+        if alive() {
             let typed = t.get();
-            if fk::untrack(|| s.with(&read2)).as_ref() != Some(&typed) {
+            if fk::untrack(|| read2(s.get())).is_none_or(|now| !same(&now, &typed)) {
                 Python::attach(|py| match to_py(py, &typed) {
                     Ok(v) => s.set(Val(v)),
                     Err(e) => report(py, place, &e),
                 });
             }
         }
-    }));
+    });
+    keep_while(to_python, alive);
 }
 
 impl PySignal {
@@ -274,11 +276,12 @@ impl PySignal {
         p.bridges.borrow_mut().insert(TypeId::of::<T>(), Box::new(t));
         let s = p.s;
         // (A value of the wrong type is reported by the link.)
-        p.push = Some(Box::new(move || {
+        p.push = Some(Rc::new(move || {
             if t.is_alive()
                 && let Some(now) = Python::attach(|py| s.with_untracked(|v| T::from_py(v.0.bind(py)).ok()))
+                && !t.with_untracked(|t| same(t, &now))
             {
-                t.set_if_changed(now);
+                t.set(now);
             }
         }));
         Ok(p)

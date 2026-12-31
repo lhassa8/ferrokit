@@ -1,5 +1,5 @@
 //! Data views beyond tables: outlines and sidebars, collections, the filter
-//! editor; and the clipboard and a plain text editor.
+//! editor; and the clipboard.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -106,14 +106,7 @@ pub(crate) fn roots(place: &'static str, f: &Py<PyAny>, key: &Option<Py<PyAny>>)
                 return Vec::new();
             }
         };
-        let iter = match list.bind(py).try_iter() {
-            Ok(i) => i,
-            Err(e) => {
-                report(py, place, &e);
-                return Vec::new();
-            }
-        };
-        iter.flatten().filter_map(|v| tree(py, &v, key)).collect()
+        crate::util::items(place, list.bind(py)).iter().filter_map(|v| tree(py, v, key)).collect()
     })
 }
 
@@ -276,14 +269,14 @@ fn collection(
 ) -> PyResult<PyView> {
     let list = move || {
         Python::attach(|py| {
-            let l = match items.call0(py).and_then(|l| l.bind(py).try_iter().map(|i| i.flatten().collect::<Vec<_>>())) {
+            let l = match items.call0(py) {
                 Ok(l) => l,
                 Err(e) => {
                     report(py, "a collection's items", &e);
                     return Vec::new();
                 }
             };
-            l.iter().filter_map(|v| keyed(py, v, &key, "a collection's key")).collect::<Vec<_>>()
+            crate::util::items("a collection's items", l.bind(py)).iter().filter_map(|v| keyed(py, v, &key, "a collection's key")).collect::<Vec<_>>()
         })
     };
     let describe = move |k: &Keyed| {
@@ -334,8 +327,11 @@ pub(crate) struct PyFilter(pub(crate) fk::Filter);
 fn field_value(v: &Bound<'_, PyAny>) -> fk::FieldValue {
     if v.is_none() {
         fk::FieldValue::Missing
-    } else if v.cast::<pyo3::types::PyBool>().is_err() && (v.cast::<pyo3::types::PyInt>().is_ok() || v.cast::<pyo3::types::PyFloat>().is_ok()) {
-        v.extract::<f64>().map(fk::FieldValue::Number).unwrap_or(fk::FieldValue::Missing)
+    } else if v.cast::<pyo3::types::PyBool>().is_err()
+        && let Ok(n) = v.extract::<f64>()
+    {
+        // An int or float, or what converts to one (a Decimal, NumPy's ints).
+        fk::FieldValue::Number(n)
     } else {
         v.str().map(|s| fk::FieldValue::Text(s.to_string())).unwrap_or(fk::FieldValue::Missing)
     }
@@ -566,8 +562,6 @@ impl PyClipboard {
         Ok(())
     }
 }
-
-// ---- a plain text editor ----
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyNode>()?;
