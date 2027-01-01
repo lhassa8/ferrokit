@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `fk.show` says that it needs pyarrow when it isn't installed.
 - The SQL browser and CSV examples say that they need pyarrow (`pip install
   pyarrow`) when it isn't installed; before, they ended with a traceback.
 

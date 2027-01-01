@@ -86,6 +86,7 @@ app.run()
 `fk.show(frame)` opens any data frame (Polars, pandas, pyarrow) in a
 native window: every row, sortable, with search and a filter editor. In a
 Jupyter notebook it opens in a separate process, so the kernel stays free.
+It needs pyarrow, whichever frame you give it: `pip install pyarrow`.
 
 ```python
 import pyarrow as pa

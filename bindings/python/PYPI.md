@@ -31,6 +31,8 @@ import ferrokit as fk
 fk.show(pl.read_parquet("trips.parquet"))   # any Polars, pandas or pyarrow frame
 ```
 
+`fk.show` needs pyarrow (`pip install pyarrow`), whichever frame you give it.
+
 A window of your own:
 
 ```python

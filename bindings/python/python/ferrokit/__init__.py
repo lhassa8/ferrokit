@@ -328,8 +328,13 @@ def show(data, title="Data", *, process=None):
     bundle` has no interpreter to start, so there it's a RuntimeError."""
     import sys
 
-    import pyarrow as pa
-    import pyarrow.compute as pc
+    try:
+        import pyarrow as pa
+        import pyarrow.compute as pc
+    except ModuleNotFoundError as e:
+        if e.name != "pyarrow":
+            raise
+        raise ModuleNotFoundError("fk.show needs pyarrow: `pip install pyarrow`", name="pyarrow") from None
 
     tbl = data if isinstance(data, pa.Table) else pa.table(data)
     if process is None:

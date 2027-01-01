@@ -239,3 +239,22 @@ def test_the_sql_browser_finishes_statements_that_return_no_rows(tmp_path):
     ''')
     assert r["said"] == [[False, "2 rows changed"], [False, "0 rows changed"], [False, "2 rows"]]
     assert r["columns"] == [["a", "INTEGER"]]
+
+
+def test_show_without_pyarrow_says_what_to_install(monkeypatch):
+    import sys
+
+    import pytest
+
+    import ferrokit as fk
+
+    class Missing:
+        def find_spec(self, name, path=None, target=None):
+            if name == "pyarrow":
+                raise ModuleNotFoundError("No module named 'pyarrow'", name="pyarrow")
+
+    for name in [n for n in sys.modules if n.split(".")[0] == "pyarrow"]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setattr(sys, "meta_path", [Missing(), *sys.meta_path])
+    with pytest.raises(ModuleNotFoundError, match="fk.show needs pyarrow: `pip install pyarrow`"):
+        fk.show(object())

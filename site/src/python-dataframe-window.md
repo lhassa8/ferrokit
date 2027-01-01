@@ -5,8 +5,10 @@
 `fk.show(df)` opens any Polars, pandas or pyarrow frame in a native Mac window: every row, sorting by any column, a search over the text columns, a filter editor over every column, and the selected row in an inspector.
 
 ```bash
-pip install --pre ferrokit polars
+pip install --pre ferrokit polars pyarrow
 ```
+
+`fk.show` needs pyarrow, whichever frame you give it.
 
 ```python
 import polars as pl
