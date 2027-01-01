@@ -12,7 +12,8 @@ Two of the example apps that come with the package, Habits and a trip
 budget, in light and dark mode, then a million rows (57 seconds, no
 sound). Every control is AppKit's own; the progress ring is drawn in
 Python. Run them with `python -m ferrokit.examples.habits` and
-`python -m ferrokit.examples.components`.
+`python -m ferrokit.examples.components`. Two more, `sql_browser` and
+`native_csv`, need pyarrow: `pip install pyarrow`.
 
 https://github.com/user-attachments/assets/53375410-0442-4c16-b04f-7429cd9f02bf
 
@@ -22,6 +23,8 @@ import ferrokit as fk
 
 fk.show(pl.read_parquet("trips.parquet"))   # any Polars, pandas or pyarrow frame
 ```
+
+`fk.show` needs pyarrow (`pip install pyarrow`), whichever frame you give it.
 
 `fk.show(df)` on a million-row Polars frame: scrolling, a sort, a search
 and the inspector, all real AppKit controls; then `ferrokit bundle` makes

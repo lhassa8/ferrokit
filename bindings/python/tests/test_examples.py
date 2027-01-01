@@ -68,6 +68,20 @@ def test_components():
     assert out.count(" PASS ") == 28, out
 
 
+def test_an_example_without_pyarrow_says_what_to_install():
+    for name in ("sql_browser", "native_csv"):
+        code = ("import runpy, sys; sys.modules.pop('pyarrow', None)\n"
+                "class Missing:\n"
+                "    def find_spec(self, name, path=None, target=None):\n"
+                "        if name == 'pyarrow':\n"
+                "            raise ModuleNotFoundError(\"No module named 'pyarrow'\", name='pyarrow')\n"
+                "sys.meta_path.insert(0, Missing())\n"
+                f"runpy.run_module('ferrokit.examples.{name}', run_name='__main__')")
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+        assert out.returncode == 1, out.stdout + out.stderr
+        assert out.stderr.strip() == "This example needs pyarrow: `pip install pyarrow`"
+
+
 def _skip_if_never_in_front(log: str) -> None:
     """The soak pauses while another app is in front (someone using the Mac,
     a system prompt): a run that never got the front tested nothing."""

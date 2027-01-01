@@ -3,6 +3,8 @@
     python -m ferrokit.examples.native_csv           # the app (opens a 200,000-row sample)
     CHECK=all python -m ferrokit.examples.native_csv # its self-checks, then quits
 
+It needs pyarrow (`pip install pyarrow`), which reads and holds the file.
+
 Open a CSV (⌘O, or the toolbar's Open), filter it from the toolbar's search
 field, narrow it by a sidebar group, sort by any column, press Return (or
 use the row's menu) for a record's details in a sheet, and keep a note per
@@ -13,9 +15,14 @@ from __future__ import annotations
 import os
 import time
 
-import pyarrow as pa
-import pyarrow.compute as pc
-import pyarrow.csv as pacsv
+try:
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.csv as pacsv
+except ModuleNotFoundError as e:
+    if e.name != "pyarrow":
+        raise
+    raise SystemExit("This example needs pyarrow: `pip install pyarrow`") from None
 
 import ferrokit as fk
 from ferrokit import testing as t

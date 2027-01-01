@@ -3,6 +3,8 @@
     python -m ferrokit.examples.sql_browser [file.sqlite]  # the app (a sample database by default)
     CHECK=all python -m ferrokit.examples.sql_browser      # its self-checks, then quits
 
+It needs pyarrow (`pip install pyarrow`), which holds the results.
+
 The sidebar lists the database's tables, views and indexes; picking one
 shows its rows. Type SQL in the editor and press Run (the toolbar, or ⌘R):
 results show in a native table sorted by the database (click a header), a
@@ -19,7 +21,12 @@ import tempfile
 import time
 from contextlib import closing
 
-import pyarrow as pa
+try:
+    import pyarrow as pa
+except ModuleNotFoundError as e:
+    if e.name != "pyarrow":
+        raise
+    raise SystemExit("This example needs pyarrow: `pip install pyarrow`") from None
 
 import ferrokit as fk
 from ferrokit import testing as t

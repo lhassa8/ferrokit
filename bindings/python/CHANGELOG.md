@@ -1,5 +1,10 @@
 # Changelog: Ferrokit for Python
 
+## Unreleased
+
+- The SQL browser and CSV examples say that they need pyarrow (`pip install
+  pyarrow`) when it isn't installed; before, they ended with a traceback.
+
 ## 0.1.0a11 (2027-01-01): a full review of the code
 
 Fixes for data:
