@@ -41,7 +41,7 @@ The `ferrokit` command makes, runs, checks, bundles and notarises a Python app a
 
 ## From Rust
 
-It's built on [objc2](https://github.com/madsmtm/objc2) and `objc2-app-kit`, the Rust bindings generated from Apple's SDK headers, so when you need an AppKit class Ferrokit doesn't wrap, you can still reach it. SwiftUI-only views, such as Swift Charts and MapKit's `Map`, go in too: `ferrokit-build` compiles your Swift into the app. It's Mac only, and an alpha (0.17).
+It's built on [objc2](https://github.com/madsmtm/objc2) and `objc2-app-kit`, the Rust bindings generated from Apple's SDK headers, so when you need an AppKit class Ferrokit doesn't wrap, you can still reach it. SwiftUI-only views, such as Swift Charts and MapKit's `Map`, go in too: `ferrokit-build` compiles your Swift into the app. It's Mac only, and an alpha (0.18).
 
 ![The SQL browser example: a schema sidebar, a highlighted query, its results table, a bar chart of them and an inspector](assets/sql-browser.png)
 
@@ -177,12 +177,12 @@ If Claude Code, Cursor or Codex writes most of your code, it can learn Ferrokit 
 
 **Not yet, if:**
 - you need Windows or Linux. Ferrokit is Mac only for now; Windows is a possible second platform later, not planned yet. Cross-platform toolkits such as Tauri, egui, Iced, Slint and GPUI are the tools for that today; they draw their own widgets or use a web view.
-- you need a stable API. It's an alpha (0.17), and the API will still change.
+- you need a stable API. It's an alpha (0.18), and the API will still change.
 - you're happy in Swift and have no Rust or Python code to reuse, or you want iOS too. Then Swift with AppKit or SwiftUI is the better choice: Apple's own tools, documentation and sample code, and a stable API.
 
 ## Testing it like you mean it
 
-Ferrokit tests itself with real apps. About 630 self-checks across 19 example apps and `cargo ferrokit`'s templates click real buttons, type into real text views and read back what AppKit did. They run in release and debug builds and in the App Sandbox, on macOS 15, 26 and the newest beta. Your app gets the same tools: `ferrokit::testing` and `cargo ferrokit check`.
+Ferrokit tests itself with real apps. About 650 self-checks across 19 example apps and `cargo ferrokit`'s templates click real buttons, type into real text views and read back what AppKit did. They run in release and debug builds and in the App Sandbox, on macOS 15, 26 and the newest beta. Your app gets the same tools: `ferrokit::testing` and `cargo ferrokit check`.
 
 ## Built something?
 
@@ -201,11 +201,11 @@ Use [`ferrokit`](crates/ferrokit), with [`cargo ferrokit`](crates/cargo-ferrokit
 | [`ferrokit-build`](crates/ferrokit-build) | Compiles your app's Swift (and SwiftUI) code from `build.rs`, for views only SwiftUI has. |
 | [`ferrokit-core`](crates/ferrokit-core) | The AppKit layer under `ferrokit`. You don't need to depend on it yourself. |
 
-The crates share one version number and are released together, so use matching versions. The current version is **0.17.4**. It needs macOS 15 or later.
+The crates share one version number and are released together, so use matching versions. The current version is **0.18.0**. It needs macOS 15 or later.
 
 ## Stability
 
-Ferrokit is an alpha (0.17), and its API is the one proposed for 1.0 (settled in 0.15; later releases mostly add to it). [STABILITY.md](STABILITY.md) says what's promised:
+Ferrokit is an alpha (0.18), and its API is the one proposed for 1.0 (settled in 0.15; later releases mostly add to it). [STABILITY.md](STABILITY.md) says what's promised:
 - semver: from 1.0, breaking changes wait for 2.0;
 - macOS 15 or later, always the current release and the one before;
 - how fast fixes come: a reply to a security report within 3 days, and a patch within 2 weeks for what a new macOS breaks.

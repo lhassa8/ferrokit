@@ -4,8 +4,9 @@ Where Ferrokit is going, roughly in order. It changes as people tell us what the
 
 ## Now
 
-Ferrokit is at 0.17.4, with the API proposed for 1.0 (settled in 0.15; later releases mostly add to it). What each release brought is in the [CHANGELOG](CHANGELOG.md). What's being worked on:
+Ferrokit is at 0.18.0, with the API proposed for 1.0 (settled in 0.15; later releases mostly add to it). What each release brought is in the [CHANGELOG](CHANGELOG.md). What's being worked on:
 
+- **Released in 0.18.0:** a review of all the code, with fixes for text, files and callbacks that could lose data or end the app; and `cargo ferrokit preview` keeps your place across a save.
 - **Released in 0.17.4:** three fixes: a cell or field still being typed in is saved, or asked about, when its document is saved, closed or the app quits; and right-click menus reach views built later and clickable views.
 - **Released in 0.17.3:** two fixes: a tab's contents follow the window when it's resized, and a sheet on an alert or another sheet closes when that one ends first.
 - **Released in 0.17.2:** `Column::grouped`, digits grouped as the user's region writes them (1,234,567) in number columns.
@@ -17,7 +18,7 @@ Ferrokit is at 0.17.4, with the API proposed for 1.0 (settled in 0.15; later rel
 
 ## Ferrokit for Python
 
-The Python package is alpha (`pip install --pre ferrokit`, 0.1.0a10): `fk.show(df)` opens any Polars, pandas or pyarrow frame in a native table, and the same signals and views as Rust build whole apps; `ferrokit new`, `check` and `bundle` make a Mac app. Beta comes when its API is frozen, its docs and soak pass, and shipping is proven end to end; the [package's CHANGELOG](bindings/python/CHANGELOG.md) tracks it. Not yet bound: `on_frame`, Spotlight and real-input testing.
+The Python package is alpha (`pip install --pre ferrokit`, 0.1.0a11): `fk.show(df)` opens any Polars, pandas or pyarrow frame in a native table, and the same signals and views as Rust build whole apps; `ferrokit new`, `check` and `bundle` make a Mac app. Beta comes when its API is frozen, its docs and soak pass, and shipping is proven end to end; the [package's CHANGELOG](bindings/python/CHANGELOG.md) tracks it. Not yet bound: `on_frame`, Spotlight and real-input testing.
 
 ## Next
 

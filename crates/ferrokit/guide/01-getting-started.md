@@ -43,7 +43,7 @@ By hand, add `ferrokit` to a binary crate:
 
 ```toml
 [dependencies]
-ferrokit = "0.17"
+ferrokit = "0.18"
 ```
 
 ## A first app
@@ -96,7 +96,7 @@ feature, so the tool's build and `cargo install` stay as they are:
 
 ```toml
 [dependencies]
-ferrokit = { version = "0.17", optional = true }
+ferrokit = { version = "0.18", optional = true }
 
 [features]
 gui = ["dep:ferrokit"]

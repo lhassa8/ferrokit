@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.18.0 (2027-01-01): a review of all the code, and a preview that keeps your place
+
+Update with `ferrokit = "0.18"` (and `cargo install cargo-ferrokit`). Nothing in the API changes; worth doing for any app that saves files.
 
 - **Added: `cargo ferrokit preview` keeps your place.** When a save restarts the app, signals made as it starts keep their values if they hold text, numbers or yes-or-no, also in an `Option` or a `Vec`: the text you typed, the tab you were on, the row you chose. A signal whose line you changed starts with its new value, and signals of your own types start afresh. Nothing to add to the app. `--fresh`, or quitting the app and saving, starts everything afresh. It needs this version of both Ferrokit and `cargo ferrokit`; a sandboxed app starts afresh as before.
 
-A review of all the code. No API changes. The faults that could lose data or end the app come first.
+The review's fixes. The faults that could lose data or end the app come first.
 
 - **Fixed: text holding half an emoji read as empty.** An editor or field whose text had one half of a surrogate pair (a broken paste, an undo in the middle of an emoji) gave the app `""`, and a save would have written that. It's now read with a replacement character in its place.
 - **Fixed: a callback that closes its own window or removes its own view.** The closure of a control, menu item, toolbar item, browser, grid, canvas or print could be freed while it still ran. It's kept until it returns.
