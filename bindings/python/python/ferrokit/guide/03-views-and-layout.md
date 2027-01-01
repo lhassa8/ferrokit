@@ -84,7 +84,7 @@ view = fk.vstack(
     fk.checkbox("I agree", agreed),
     fk.button("Continue", lambda: None).disabled(lambda: not agreed.get()),
     fk.checkbox("Show details", details),
-    fk.text("Ferrokit 0.17, macOS 15 or later").hidden(lambda: not details.get()),
+    fk.text("Ferrokit 0.18, macOS 15 or later").hidden(lambda: not details.get()),
     align="start",
 ).padding(16)
 ```

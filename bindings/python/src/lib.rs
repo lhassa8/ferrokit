@@ -1,6 +1,6 @@
 //! Ferrokit for Python: the native module (`ferrokit._ferrokit`). Not published.
 //!
-//! Python describes the interface and handles events; Ferrokit (0.17's
+//! Python describes the interface and handles events; Ferrokit (0.18's
 //! public API, unchanged) builds and updates the AppKit views. Tables read
 //! their cells from Arrow memory in Rust: Python isn't called per cell.
 

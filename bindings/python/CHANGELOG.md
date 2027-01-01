@@ -1,6 +1,6 @@
 # Changelog: Ferrokit for Python
 
-## Unreleased: a full review of the code
+## 0.1.0a11 (2027-01-01): a full review of the code
 
 Fixes for data:
 

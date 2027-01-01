@@ -44,5 +44,5 @@ it). Its API has been reviewed name by name for beta (the changes are in
   later through one abi3 wheel, and the free-threaded 3.14t.
 
 The Rust framework underneath has its own stability policy
-([STABILITY.md](../../STABILITY.md)) and is at 0.17. Ferrokit for Python
+([STABILITY.md](../../STABILITY.md)) and is at 0.18. Ferrokit for Python
 1.0 follows the Rust framework's 1.0.
