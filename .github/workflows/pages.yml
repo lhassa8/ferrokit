@@ -49,6 +49,14 @@ jobs:
         run: cargo install mdbook --locked --version 0.5.4
       - name: Build
         run: scripts/site.sh
+      # On a Mac the agents page's Markdown copy, agents.md, replaces AGENTS.md,
+      # which llms.txt tells agents to read first: give each its own name.
+      - name: Keep AGENTS.md
+        run: |
+          cd target/site
+          cp AGENTS.md for-agents.md
+          cp ../../crates/ferrokit/AGENTS.md AGENTS.md
+          sed -i '' 's|ferrokit/agents\.md|ferrokit/for-agents.md|g' agents.html
       - uses: actions/upload-pages-artifact@v5
         with:
           path: target/site
